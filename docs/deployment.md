@@ -80,6 +80,22 @@ To add it to Claude Code:
 claude mcp add --transport http fox-focus https://focus.example/mcp --header "Authorization: Bearer $(cat /absolute/private/mcp-token)"
 ```
 
+## Logs and errors
+
+The server writes one JSON object per line to stdout, with `time`, `level` and `message`. Each request line adds `request_id`, `method`, `route`, `status` and `duration_ms`. `route` is the matched pattern such as `/api/v1/tasks/:taskId/plan`, never the raw path or query. A valid incoming `X-Request-Id` is reused, otherwise one is generated, and it is returned on every response. `/healthz` is not logged.
+
+Fox runs log `agent run finished` with the job id, outcome, a fixed reason, model call count and duration, and `agent tool call` with the tool name and outcome. They never include prompts, replies, token usage or task text. Errors are logged by type and HTTP status only, because provider messages can quote private data.
+
+Sentry is off until `SENTRY_DSN` is set:
+
+```dotenv
+SENTRY_DSN=https://key@o0.ingest.example/0
+SENTRY_ENVIRONMENT=production
+SENTRY_TRACES_SAMPLE_RATE=0.05
+```
+
+It reports unhandled and request errors with source context, and samples request traces at the given rate. `/healthz` is never traced. Headers, cookies, query strings, bodies, user details, stack locals and Claude prompts and replies are not sent. The Jenkins build sets the release to `fox-focus@<commit>`.
+
 ## Hermes migration boundary
 
 The optional Hermes SQLite mount is a transitional read-only source. Mount the selected board directory read-only and point `HERMES_KANBAN_DB` at its database. The adapter must never open that database for writing or return task bodies, filesystem paths, sessions, provider tokens, or result text.

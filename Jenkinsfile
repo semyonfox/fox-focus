@@ -33,6 +33,7 @@ pipeline {
               --label app=fox-focus \
               --label jenkins-build="$BUILD_NUMBER" \
               --label org.opencontainers.image.revision="$commit" \
+              --build-arg SENTRY_RELEASE="fox-focus@$commit" \
               -t "$image" \
               .
             [ "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$commit" ]

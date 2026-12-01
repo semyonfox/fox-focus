@@ -20,6 +20,8 @@ import { adoptedTaskIdForHermes } from './task-management.ts';
 import { createTaskStatusActionWorker } from './action-worker.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { createAgentWorker, type AgentWorker } from './agent-worker.ts';
+import * as Sentry from '@sentry/node';
+import { errorFields, log } from './log.ts';
 
 const PUSH_REQUEST_TIMEOUT_MS = 10_000;
 
@@ -58,7 +60,7 @@ if (hermesActionUrl && hermesActionTokenFile) {
   const token = readFileSync(hermesActionTokenFile, 'utf8').trim();
   hermesActionClient = createHermesActionClient(hermesActionUrl, token);
 } else if (hermesActionUrl || hermesActionTokenFile) {
-  console.error('Hermes completion needs both HERMES_ACTION_API_URL and HERMES_ACTION_TOKEN_FILE. Completion is disabled.');
+  log('warn', 'Hermes completion needs both HERMES_ACTION_API_URL and HERMES_ACTION_TOKEN_FILE. Completion is disabled.');
 }
 const hermes = hermesPath
   ? createHermesMirrorService(store, { dbPath: hermesPath }, hermesActionClient)
@@ -139,7 +141,13 @@ app.get('/manifest.webmanifest', (c) => manifestSource === null
 app.get('/', (c, next) => { c.header('Cache-Control', 'no-store'); return serveStatic({ path: './dist/index.html' })(c, next); });
 const port = Number(process.env.PORT ?? 8789);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
-const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, () => console.log(`Fox Focus listening on ${port}. Protected workspace at /.`));
+const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, () => log('info', 'Fox Focus listening', {
+  port,
+  release: process.env.SENTRY_RELEASE,
+  sentry: Boolean(Sentry.getClient()),
+  agent: Boolean(agentWorker),
+  mcp: Boolean(mcpToken),
+}));
 let pushTickRunning = false;
 async function sendDuePushNotifications(): Promise<void> {
   if (pushTickRunning) return;
@@ -190,10 +198,11 @@ async function sendDuePushNotifications(): Promise<void> {
       deleteSubscription: store.deletePushSubscription,
     });
     if (summary.due > 0) {
-      console.log(`Push tick: ${summary.due} due, ${summary.sent} sent, ${summary.failed} failed, ${summary.removed} removed.`);
+      log(summary.failed > 0 ? 'warn' : 'info', 'push tick', { ...summary });
     }
-  } catch {
-    console.error('Push tick failed.');
+  } catch (error) {
+    Sentry.captureException(error);
+    log('error', 'push tick failed', errorFields(error));
   } finally {
     pushTickRunning = false;
   }
