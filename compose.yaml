@@ -18,6 +18,10 @@ services:
       # Keep mail dispatch off until the Hermes executor is verified. Enabling
       # it also requires HERMES_STATUS_TOKEN_FILE_HOST.
       EMAIL_SEND_ENABLED: ${EMAIL_SEND_ENABLED:-false}
+      # errors and sampled traces go to Sentry when a DSN is set, nothing is sent without one
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.05}
       # Setting the host file turns on the Fox assistant, which calls the Claude API.
       # The empty default leaves Fox unavailable and makes no API calls.
       ANTHROPIC_API_KEY_FILE: ${ANTHROPIC_API_KEY_FILE_HOST:+/run/secrets/fox-focus/anthropic-api-key}

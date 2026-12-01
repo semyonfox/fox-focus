@@ -1,4 +1,6 @@
+import * as Sentry from '@sentry/node';
 import type { ActionRow } from '../src/row-model.ts';
+import { errorFields, log } from './log.ts';
 import type {
   RowStore,
   TaskCreateSettlement,
@@ -90,8 +92,9 @@ export function createTaskStatusActionWorker(
   const now = options.now ?? (() => new Date());
   const leaseMilliseconds = options.leaseMilliseconds ?? TASK_STATUS_ACTION_LEASE_MS;
   const pollMilliseconds = options.pollMilliseconds ?? TASK_STATUS_ACTION_POLL_MS;
-  const onError = options.onError ?? ((_error: unknown) => {
-    console.error('Task action worker failed.');
+  const onError = options.onError ?? ((error: unknown) => {
+    Sentry.captureException(error);
+    log('error', 'task action worker failed', errorFields(error));
   });
   let timer: ReturnType<typeof setInterval> | null = null;
   let active: Promise<void> | null = null;

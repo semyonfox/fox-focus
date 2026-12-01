@@ -6,6 +6,8 @@ import { basicAuth } from 'hono/basic-auth';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import { HTTPException } from 'hono/http-exception';
+import { routePath } from 'hono/route';
+import * as Sentry from '@sentry/node';
 import { areas, isOneOf, isPrototypeData, isReviewRecommendation, isInboxSourceContext, isRecord, type InboxItem } from '../src/model.ts';
 import { isDateKey } from '../src/calendar-time.ts';
 import { isHermesCompletionInput, isHermesTaskAnnotationInput, type HermesFeed } from '../src/hermes-model.ts';
@@ -36,6 +38,7 @@ import type { IntegrationOverview, IntegrationService } from './integrations.ts'
 import { canonicalHash } from './row-store.ts';
 import { threadEntries } from './agent-worker.ts';
 import { createMcpHandler } from './mcp.ts';
+import { errorFields, log } from './log.ts';
 import {
   buildTaskMigrationPreview,
   migrationIdForIdempotencyKey,
@@ -124,7 +127,26 @@ export function createApp(
   }
   const now = options.now ?? (() => new Date());
   const emailSendEnabled = options.emailSendEnabled === true;
-  const app = new Hono();
+  const app = new Hono<{ Variables: { requestId: string } }>();
+  app.use('*', async (c, next) => {
+    const started = performance.now();
+    const incoming = c.req.header('x-request-id');
+    const requestId = incoming && /^[A-Za-z0-9-]{8,64}$/.test(incoming) ? incoming : randomUUID();
+    c.set('requestId', requestId);
+    Sentry.getIsolationScope().setTag('request_id', requestId);
+    await next();
+    c.header('X-Request-Id', requestId);
+    if (c.req.path === '/healthz') return;
+    const status = c.res.status;
+    // the route pattern, never the raw path or query, so ids and dates stay out of the logs
+    log(status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', 'request', {
+      request_id: requestId,
+      method: c.req.method,
+      route: routePath(c, -1),
+      status,
+      duration_ms: Math.round(performance.now() - started),
+    });
+  });
   app.use('*', secureHeaders());
   const auth = basicAuth({ username: 'fox', password, realm: 'Fox Focus workspace' });
   app.use('/', auth);
@@ -1033,9 +1055,9 @@ export function createApp(
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
-    // Preserve the server-side stack for bounded operational diagnosis without
-    // exposing source data or internal details to the browser response.
-    console.error('Request failed:', error);
+    // the stack goes to Sentry, the log line only says which route failed and with what type
+    Sentry.captureException(error);
+    log('error', 'request failed', { request_id: c.get('requestId'), route: routePath(c, -1), ...errorFields(error) });
     return c.json({ error: 'Request failed' }, 500);
   });
   return app;

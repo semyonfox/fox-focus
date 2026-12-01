@@ -1,10 +1,12 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import * as Sentry from '@sentry/node';
 import { addCalendarDays, dublinDateKey } from '../src/calendar-time.ts';
 import { isRecord } from '../src/model.ts';
 import type { AssistantId, Job, JobPrompt, ThreadEntry } from '../src/row-model.ts';
 import { isRoutineMirror } from '../src/work-threads.ts';
 import type { JobMessageRow } from './row-store.ts';
 import type { Store } from './store.ts';
+import { errorFields, log } from './log.ts';
 
 type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
 type BetaContentBlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
@@ -201,7 +203,10 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
   const now = options.now ?? (() => new Date());
   const leaseMilliseconds = options.leaseMilliseconds ?? AGENT_LEASE_MS;
   const pollMilliseconds = options.pollMilliseconds ?? AGENT_POLL_MS;
-  const onError = options.onError ?? ((_error: unknown) => { console.error('Agent worker failed.'); });
+  const onError = options.onError ?? ((error: unknown) => {
+    Sentry.captureException(error);
+    log('error', 'agent worker failed', errorFields(error));
+  });
   const running = new Set<Promise<void>>();
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -214,53 +219,72 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
     return store.appendAgentMessage(jobId, claimId, message, now().toISOString(), leaseMilliseconds);
   }
 
-  function finish(jobId: string, claimId: string, end: Parameters<AgentStore['finishAgentRun']>[2]): void {
-    store.finishAgentRun(jobId, claimId, end, now().toISOString());
-  }
-
   async function run(job: Job, claimId: string): Promise<void> {
     let calls = 0;
+    const started = performance.now();
+    // ids, counts and fixed reasons only: no prompts, replies, usage or task text
+    function finish(end: Parameters<AgentStore['finishAgentRun']>[2], reason?: string): void {
+      store.finishAgentRun(job.id, claimId, end, now().toISOString());
+      ended(end.kind, reason);
+    }
+    function ended(outcome: string, reason?: string): void {
+      log(outcome === 'failed' || outcome === 'lost_claim' ? 'warn' : 'info', 'agent run finished', {
+        job_id: job.id,
+        assistant,
+        outcome,
+        reason,
+        model_calls: calls,
+        duration_ms: Math.round(performance.now() - started),
+      });
+    }
+    function toolCall(tool: string, outcome: 'ok' | 'invalid_input' | 'unknown_tool'): void {
+      log(outcome === 'ok' ? 'info' : 'warn', 'agent tool call', { job_id: job.id, assistant, tool, outcome });
+    }
     for (;;) {
       const messages = store.listJobMessages(job.id);
       const last = messages.at(-1);
       if (!last) {
-        finish(job.id, claimId, { kind: 'failed', note: 'This thread has no message to work on.' });
+        finish({ kind: 'failed', note: 'This thread has no message to work on.' }, 'no_message');
         return;
       }
       if (last.role === 'assistant') {
         const uses = toolUses(last);
         if (!uses.length) {
-          finish(job.id, claimId, { kind: 'complete' });
+          finish({ kind: 'complete' });
           return;
         }
         const results: BetaToolResultBlockParam[] = [];
         for (const use of uses) {
           if (use.name === ASK_USER) {
             const prompt = parseAskInput(use.id, use.input);
+            toolCall(use.name, prompt ? 'ok' : 'invalid_input');
             if (prompt) {
-              finish(job.id, claimId, { kind: 'ask', prompt });
+              finish({ kind: 'ask', prompt });
               return;
             }
             results.push({ type: 'tool_result', tool_use_id: use.id, is_error: true, content: 'Ask one short question with 2 to 4 short options.' });
           } else if (use.name === SETTLE_THREAD) {
-            if (!append(job.id, claimId, { role: 'user', content: [{ type: 'tool_result', tool_use_id: use.id, content: 'Settled.' }], usage: null, model: null })) return;
-            finish(job.id, claimId, { kind: 'settle' });
+            toolCall(use.name, 'ok');
+            if (!append(job.id, claimId, { role: 'user', content: [{ type: 'tool_result', tool_use_id: use.id, content: 'Settled.' }], usage: null, model: null })) return ended('lost_claim');
+            finish({ kind: 'settle' });
             return;
           } else if (use.name === GET_CONTEXT) {
+            toolCall(use.name, 'ok');
             results.push({ type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(summariseContext(store, job, now())) });
           } else {
+            toolCall(use.name.slice(0, 64), 'unknown_tool');
             results.push({ type: 'tool_result', tool_use_id: use.id, is_error: true, content: `Unknown tool ${use.name}.` });
           }
         }
-        if (!append(job.id, claimId, { role: 'user', content: results, usage: null, model: null })) return;
+        if (!append(job.id, claimId, { role: 'user', content: results, usage: null, model: null })) return ended('lost_claim');
         continue;
       }
       if (calls >= MAX_MODEL_CALLS_PER_RUN) {
-        finish(job.id, claimId, { kind: 'failed', note: `Stopped after ${MAX_MODEL_CALLS_PER_RUN} steps. Reply to let it continue.` });
+        finish({ kind: 'failed', note: `Stopped after ${MAX_MODEL_CALLS_PER_RUN} steps. Reply to let it continue.` }, 'step_limit');
         return;
       }
       if (spentUsd(now()) >= dailyBudgetUsd) {
-        finish(job.id, claimId, { kind: 'failed', note: `The ${dailyBudgetUsd.toFixed(2)} USD spend cap for the last 24 hours is used up. Reply later to try again.` });
+        finish({ kind: 'failed', note: `The ${dailyBudgetUsd.toFixed(2)} USD spend cap for the last 24 hours is used up. Reply later to try again.` }, 'budget');
         return;
       }
       let response: AgentModelResponse;
@@ -276,20 +300,22 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
         });
-      } catch {
-        finish(job.id, claimId, { kind: 'failed', note: 'The model request failed. Reply to try again.' });
+      } catch (error) {
+        Sentry.captureException(error, { tags: { job_id: job.id, assistant } });
+        log('error', 'agent model request failed', { job_id: job.id, assistant, ...errorFields(error) });
+        finish({ kind: 'failed', note: 'The model request failed. Reply to try again.' }, 'model_error');
         return;
       }
       calls += 1;
       const usage = JSON.parse(JSON.stringify(response.usage)) as Record<string, unknown>;
       const content = JSON.parse(JSON.stringify(response.content)) as unknown[];
-      if (!append(job.id, claimId, { role: 'assistant', content, usage, model: response.model })) return;
+      if (!append(job.id, claimId, { role: 'assistant', content, usage, model: response.model })) return ended('lost_claim');
       if (response.stop_reason === 'refusal') {
-        finish(job.id, claimId, { kind: 'failed', note: 'The model declined this request.' });
+        finish({ kind: 'failed', note: 'The model declined this request.' }, 'refusal');
         return;
       }
       if (response.stop_reason === 'max_tokens' || response.stop_reason === 'model_context_window_exceeded') {
-        finish(job.id, claimId, { kind: 'failed', note: 'The reply ran out of room. Reply with a narrower request.' });
+        finish({ kind: 'failed', note: 'The reply ran out of room. Reply with a narrower request.' }, response.stop_reason);
         return;
       }
       // tool_use, end_turn and pause_turn are all handled at the top of the loop from the stored message
