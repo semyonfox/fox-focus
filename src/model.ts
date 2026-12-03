@@ -445,7 +445,8 @@ export function isPrototypeData(value: unknown): value is PrototypeData {
     ? []
     : isRecord(value.listAreas) ? Object.entries(value.listAreas) : null;
 
-  const collectionsAreValid = (
+  // checked inline rather than through a named boolean so value.tasks narrows to Task[] below
+  if (!(
     listAreaEntries !== null &&
     listAreaEntries.length <= 100 &&
     listAreaEntries.every(([key, area]) => key.length >= 1 && key.length <= 300 && isOneOf(area, areas)) &&
@@ -461,10 +462,8 @@ export function isPrototypeData(value: unknown): value is PrototypeData {
     [value.tasks, value.events, value.inboxItems, value.reminders].every(items =>
       new Set(items.map(item => item.id)).size === items.length &&
       items.every(item => item.id.length > 0 && item.id.length <= 200 && item.title.trim().length > 0 && item.title.length <= 500))
-  );
-  if (!collectionsAreValid) return false;
-  const tasks = value.tasks as Task[];
-  const linkedSources = tasks.flatMap(task => task.externalLinks ?? [])
+  )) return false;
+  const linkedSources = value.tasks.flatMap(task => task.externalLinks ?? [])
     .map(link => `${link.provider}:${link.connectionId ?? "legacy"}:${link.containerId}:${link.externalId}`);
   return new Set(linkedSources).size === linkedSources.length;
 }
