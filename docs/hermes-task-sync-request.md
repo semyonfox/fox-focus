@@ -82,7 +82,7 @@ Do not send raw MIME, credentials, or unrelated message bodies in this request.
 
 ### Optional review fields
 
-`PUT /api/v1/inbox/:proposalKey` and the compatibility `POST /api/v1/task-proposals` accept optional `lane` (`review` or `automation`), `recommendation` (`outcome`, `reason`, `nextStep`), and `existingHermesTaskId`. Outcomes are `noise-reference`, `awareness`, `proposed-commitment`, `existing-task-update`, and `needs-decision`. The server stores `recommendation` and `existingHermesTaskId`, but only the offline review view shows them. It shows an existing Personal Tasks reference only when it is verified against the connected feed.
+`PUT /api/v1/inbox/:proposalKey` and the compatibility `POST /api/v1/task-proposals` accept optional `lane` (`review` or `automation`), `recommendation` (`outcome`, `reason`, `nextStep`), and `existingHermesTaskId`. Outcomes are `noise-reference`, `awareness`, `proposed-commitment`, `existing-task-update`, and `needs-decision`. The server stores `recommendation` and `existingHermesTaskId`, but no live view shows them. The only code that renders them is the offline review view, which reads neither the server workspace nor the Hermes feed.
 
 Optional `sourceContext` includes `provider`, `externalId`, `timing` (`confirmed` or `suggested`), and optional `startsAt`, `endsAt`, `dueAt`, `dueOn`, `expiresAt`, and short `evidence`. Instants are normalized to UTC. Exact Google/Microsoft matching also requires `containerId` and `connectionId`; refreshed event boundaries replace stale times without title matching. A distinct confirmed expiry is retained.
 
