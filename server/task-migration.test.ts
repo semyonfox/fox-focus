@@ -702,7 +702,7 @@ test('migration blocks ambiguous IDs, parent flattening, and non-exact Hermes du
       board: {
         slug: 'personal-tasks',
         name: 'Personal tasks',
-        total: 6,
+        total: 7,
         sources: [],
         tasks: [
           {
@@ -721,6 +721,15 @@ test('migration blocks ambiguous IDs, parent flattening, and non-exact Hermes du
             sourceStatus: null, sourceContainerId: null, sourceContainerName: null,
             sourceMatchUnique: false, area: 'University', localState: 'up-next', duration: '30 min',
             due: 'Tomorrow', scheduledAt: null, reminderMode: 'none', reminderFireAt: null,
+            annotationUpdatedAt: NOW,
+          },
+          {
+            id: 'hermes-invalid-date', title: 'Invalid due date', status: 'scheduled', priority: 2,
+            createdAt: NOW, updatedAt: NOW, version: 1, owner: 'human', source: 'Unsorted',
+            parentTitle: null, sourceProvider: null, sourceExternalId: null, sourceDueOn: null,
+            sourceStatus: null, sourceContainerId: null, sourceContainerName: null,
+            sourceMatchUnique: false, area: 'University', localState: 'up-next', duration: '30 min',
+            due: '2026-02-30', scheduledAt: null, reminderMode: 'none', reminderFireAt: null,
             annotationUpdatedAt: NOW,
           },
           {
@@ -767,6 +776,7 @@ test('migration blocks ambiguous IDs, parent flattening, and non-exact Hermes du
     assert.ok(preview.blockers.some(blocker => blocker.sourceKey === 'fox:native-task-1' && blocker.code === 'ambiguous_source'));
     assert.ok(preview.blockers.some(blocker => blocker.sourceKey === 'hermes:personal-tasks:hermes-parented' && blocker.code === 'ambiguous_source'));
     assert.ok(preview.blockers.some(blocker => blocker.sourceKey === 'hermes:personal-tasks:hermes-relative-due' && blocker.code === 'planning_conflict'));
+    assert.ok(preview.blockers.some(blocker => blocker.sourceKey === 'hermes:personal-tasks:hermes-invalid-date' && blocker.code === 'planning_conflict'));
     assert.ok(preview.blockers.some(blocker => blocker.sourceKey === 'hermes:personal-tasks:hermes-bad-duration' && blocker.code === 'planning_conflict'));
     assert.ok(preview.blockers.some(blocker => blocker.sourceKey === 'hermes:personal-tasks:hermes-bad-time' && blocker.code === 'planning_conflict'));
     assert.ok(preview.blockers.some(blocker => blocker.sourceKey === 'hermes:personal-tasks:hermes-long-title' && blocker.code === 'source_missing'));
