@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { HermesFeed, HermesTask } from '../src/hermes-model.ts';
+import { isDateKey } from '../src/calendar-time.ts';
 import { isTask, type Area, type Task, type TaskExternalLink } from '../src/model.ts';
 import {
   taskCreateNotes,
@@ -71,7 +72,7 @@ function utcInstant(value: string | null): string | null | undefined {
 
 function hermesDueOn(value: string, year: number): string | null {
   const due = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(due)) return due;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(due)) return isDateKey(due) ? due : null;
   const match = due.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i);
   if (!match) return null;
   const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };

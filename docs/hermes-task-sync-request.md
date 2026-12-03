@@ -80,6 +80,12 @@ A draft must match the source account, thread, and message. Fox Focus appends im
 
 Do not send raw MIME, credentials, or unrelated message bodies in this request.
 
+### Optional review fields
+
+`PUT /api/v1/inbox/:proposalKey` and the compatibility `POST /api/v1/task-proposals` accept optional `lane` (`review` or `automation`), `recommendation` (`outcome`, `reason`, `nextStep`), and `existingHermesTaskId`. Outcomes are `noise-reference`, `awareness`, `proposed-commitment`, `existing-task-update`, and `needs-decision`. The server stores `recommendation` and `existingHermesTaskId`, but no live view shows them. The only code that renders them is the offline review view, which reads neither the server workspace nor the Hermes feed.
+
+Optional `sourceContext` includes `provider`, `externalId`, `timing` (`confirmed` or `suggested`), and optional `startsAt`, `endsAt`, `dueAt`, `dueOn`, `expiresAt`, and short `evidence`. Instants are normalized to UTC. Exact Google/Microsoft matching also requires `containerId` and `connectionId`; refreshed event boundaries replace stale times without title matching. A distinct confirmed expiry is retained.
+
 ## Jobs
 
 The owner creates a job, optionally linked to a task or Inbox item. Fox Focus allows one unsettled job per linked task or Inbox item. Only jobs assigned to Hermes appear in `/context` and can be claimed. Jobs for the in-process Fox assistant are invisible to the bearer token and return `404` from the claim route. Its states are:
