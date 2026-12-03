@@ -7,7 +7,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
     "export:android": "expo export --platform android",
     "update": "eas update --channel production"
   },
@@ -37,7 +37,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.3",
-    "typescript": "~6.0.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-7": "npm:typescript@^7.0.2"
   },
   "overrides": {
     "uuid": "^11.1.1"
