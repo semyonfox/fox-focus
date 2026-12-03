@@ -7,11 +7,7 @@ declare module 'web-push' {
 
   export type WebPushError = Error & { statusCode?: number };
 
-  const webPush: {
-    generateVAPIDKeys(): { publicKey: string; privateKey: string };
-    setVapidDetails(subject: string, publicKey: string, privateKey: string): void;
-    sendNotification(subscription: PushSubscription, payload?: string, options?: { timeout?: number }): Promise<unknown>;
-  };
-
-  export default webPush;
+  export function generateVAPIDKeys(): { publicKey: string; privateKey: string };
+  export function setVapidDetails(subject: string, publicKey: string, privateKey: string): void;
+  export function sendNotification(subscription: PushSubscription, payload?: string, options?: { timeout?: number }): Promise<unknown>;
 }
