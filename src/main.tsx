@@ -2,7 +2,6 @@ import { reviewItemFromRow } from './inbox-review.ts';
 import { enrichInboxSource, expireInboxItems } from './inbox-time.ts';
 import { InboxTiming } from './inbox-timing.tsx';
 import { ReviewDecision } from './review-decision.tsx';
-import { Calendar } from './calendar.tsx';
 import type { CalendarEntry } from './calendar-layout.ts';
 import { inboxLane, importedTaskArea, isUniversityWork, localTaskArea, type InboxLane } from './workspace-rules.ts';
 import "@fontsource-variable/instrument-sans";
@@ -33,7 +32,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { telemetry } from "./web-telemetry.ts";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -49,7 +48,6 @@ import {
 } from "./calendar-time.ts";
 import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
-import { IntegrationsDrawer } from './integrations.tsx';
 import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 import { areaForList, type ImportedRecord } from './integration-model.ts';
 import {
@@ -94,7 +92,6 @@ import { taskCreateNotes } from "./row-model.ts";
 import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, JobUpdate, TaskPlanRow, TaskRow, ThreadEntry } from "./row-model.ts";
 import { ThreadBoard, ThreadSidebar, type AssistantFilter } from "./thread-sidebar.tsx";
 import { ThreadView } from "./thread-view.tsx";
-import { AssistantsPage } from "./assistants-page.tsx";
 import {
   buildWorkThreads,
   inboxSourceLabel,
@@ -108,6 +105,14 @@ import {
 } from "./work-threads.ts";
 
 import { type Area, type Priority, type TaskState, type ActiveTaskState, type InboxStatus, type ThemeMode, type ResolvedTheme, type SectionAnchor, type ReminderMode, type ReminderState, type TaskFilter, type TaskSort, type Task, type TimelineEvent, type InboxItem, type Reminder, type PrototypeData, type TaskDraft, type EventDraft, type Modal, areas, priorities, activeTaskStates, reminderModes, taskFilters, taskSorts, storageKey, defaultTaskDraft, defaultEventDraft, isOneOf, isRecord, isTask, isPrototypeData, compareTasksByCreatedAt, compareTasksByDue, createInitialData } from "./model.ts";
+
+// views that are not on the Today page load on demand, and are fetched on idle so switching stays instant
+const loadCalendar = () => import("./calendar.tsx");
+const loadIntegrations = () => import("./integrations.tsx");
+const loadAssistants = () => import("./assistants-page.tsx");
+const Calendar = lazy(() => loadCalendar().then((module) => ({ default: module.Calendar })));
+const IntegrationsDrawer = lazy(() => loadIntegrations().then((module) => ({ default: module.IntegrationsDrawer })));
+const AssistantsPage = lazy(() => loadAssistants().then((module) => ({ default: module.AssistantsPage })));
 
 function loadData(): PrototypeData {
   if (typeof window === "undefined") return createInitialData();
@@ -793,6 +798,19 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [adoptingHermesId, setAdoptingHermesId] = useState<string | null>(null);
   const [reviewUndo, setReviewUndo] = useState<ReviewUndo | null>(null);
   const [showIntegrations, setShowIntegrations] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("integration"));
+  // the drawer renders nothing while closed, so it only needs mounting once it has been opened
+  const [integrationsMounted, setIntegrationsMounted] = useState(showIntegrations);
+  if (showIntegrations && !integrationsMounted) setIntegrationsMounted(true);
+  useEffect(() => {
+    // a failed preload is retried by the view itself when it is opened
+    const preload = () => { void Promise.all([loadCalendar(), loadIntegrations(), loadAssistants()]).catch(() => undefined); };
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(preload, { timeout: 5_000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = window.setTimeout(preload, 2_000);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   useEffect(() => {
@@ -3328,10 +3346,10 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   function renderWorkspaceView() {
-    if (activeSection === "agenda") return renderCalendarView();
+    if (activeSection === "agenda") return <Suspense fallback={null}>{renderCalendarView()}</Suspense>;
     if (activeSection === "tasks") return renderTasksView();
     if (activeSection === "review") return initial ? renderWorkInboxView() : renderLegacyReviewView();
-    if (activeSection === "assistants") return renderAssistantsView();
+    if (activeSection === "assistants") return <Suspense fallback={null}>{renderAssistantsView()}</Suspense>;
     return renderTodayView();
   }
 
@@ -3619,16 +3637,18 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         </DialogFrame>
       ) : null}
 
-      <IntegrationsDrawer
-        open={showIntegrations}
-        onClose={() => setShowIntegrations(false)}
-        overviewState={integrations}
-        listAreas={data.listAreas}
-        onListAreaChange={changeListArea}
-        beforeWorkspaceMutation={waitForWorkspaceSaves}
-        onWorkspaceChanged={applyServerSnapshot}
-        localTasks={data.tasks}
-      />
+      {integrationsMounted ? <Suspense fallback={null}>
+        <IntegrationsDrawer
+          open={showIntegrations}
+          onClose={() => setShowIntegrations(false)}
+          overviewState={integrations}
+          listAreas={data.listAreas}
+          onListAreaChange={changeListArea}
+          beforeWorkspaceMutation={waitForWorkspaceSaves}
+          onWorkspaceChanged={applyServerSnapshot}
+          localTasks={data.tasks}
+        />
+      </Suspense> : null}
     </div>
   );
 }
