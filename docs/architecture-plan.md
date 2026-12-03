@@ -89,14 +89,15 @@ Email Inbox identity is account plus message ID. Thread ID remains context, so a
 
 Inbox outcomes are `sent`, `task`, `dismissed`, `noise`, and `read`. Sending and task creation have dedicated approval paths. Snooze keeps an item waiting until its UTC instant. Noise is feedback, not a Gmail spam or delete operation.
 
-A job moves through this owner-controlled sequence:
+A job moves through this sequence:
 
 ```text
 queued -> working
 working -> needs_you -> working
 working -> review
+working -> settled   Fox, on the owner's word
 review -> queued     owner sends it back
-review -> settled    owner settles it
+review -> settled    owner settles or drops it
 ```
 
 Hermes can claim a job, add progress, ask one short question, or submit a result. Settle is one local action with no provider side effect. To complete a linked Google task, the owner uses the task's checkbox.
