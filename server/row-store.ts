@@ -1297,7 +1297,7 @@ function scopeKey(input: {
   return [input.provider, input.resourceKind, input.accountId, input.containerId].join(':');
 }
 
-export type ProviderScopePublication = {
+type ProviderScopePublication = {
   provider: Provider;
   resourceKind: 'task-list' | 'calendar';
   accountId: string;
@@ -1310,7 +1310,7 @@ export type ProviderScopePublication = {
   fetchedAt: string;
 };
 
-export type TaskStatusRemoteSnapshot = {
+type TaskStatusRemoteSnapshot = {
   title: string;
   notes: string | null;
   state: 'open' | 'completed';
@@ -1340,9 +1340,9 @@ export type TaskStatusSettlement =
     }
   | { outcome: 'failed'; notice: string; retryable: boolean };
 
-export type TaskCreateRemoteSnapshot = Omit<TaskStatusRemoteSnapshot, 'version'> & { version: string };
+type TaskCreateRemoteSnapshot = Omit<TaskStatusRemoteSnapshot, 'version'> & { version: string };
 
-export type TaskCreateCandidate = {
+type TaskCreateCandidate = {
   externalId: string;
   title: string;
   state: 'open' | 'completed';
@@ -1357,20 +1357,20 @@ export type TaskCreateSettlement =
   | { outcome: 'unknown'; notice: string; candidateExternalId?: string }
   | { outcome: 'conflict'; notice: string; candidates: readonly TaskCreateCandidate[] };
 
-export type TaskCreateActionPayload =
+type TaskCreateActionPayload =
   | Extract<ActionRow['payload'], { kind: 'task-create' }>
   | (MigrationPayload & { operation: 'create'; nonce: string });
 
-export type TaskCreateAction = ActionRow & { payload: TaskCreateActionPayload };
+type TaskCreateAction = ActionRow & { payload: TaskCreateActionPayload };
 
 export type TaskCreateClaim = {
   action: TaskCreateAction;
   mode: 'create' | 'reconcile';
 };
 
-export type TaskCreateQueueInput = TaskCreateInput & { destinationName: string; finalNotes: string };
+type TaskCreateQueueInput = TaskCreateInput & { destinationName: string; finalNotes: string };
 
-export type TaskCreateQueueResult =
+type TaskCreateQueueResult =
   | {
       outcome: 'queued' | 'replayed';
       task: TaskRow;
@@ -1384,28 +1384,28 @@ export type TaskCreateQueueResult =
   | { outcome: 'inbox_conflict'; inbox: InboxItemRow }
   | { outcome: 'invalid_reminder'; reminder: null };
 
-export type BriefingUpsertResult =
+type BriefingUpsertResult =
   | { outcome: 'created' | 'updated' | 'replayed'; briefing: BriefingRow }
   | { outcome: 'conflict'; current: BriefingRow | null }
   | { outcome: 'expired'; current: BriefingRow | null };
 
-export type TaskMigrationApprovalResult =
+type TaskMigrationApprovalResult =
   | { outcome: 'queued' | 'replayed'; migrationId: string; actions: ActionRow[] }
   | { outcome: 'conflict'; migrationId: string; actions: ActionRow[] };
 
-export type EmailSendAction = ActionRow & { payload: EmailSendPayload };
+type EmailSendAction = ActionRow & { payload: EmailSendPayload };
 
-export type EmailSendQueueResult =
+type EmailSendQueueResult =
   | { outcome: 'queued' | 'replayed'; action: EmailSendAction; item: InboxItemRow }
   | { outcome: 'not_found'; item: null }
   | { outcome: 'conflict' | 'not_email' | 'invalid_draft' | 'unavailable'; item: InboxItemRow };
 
-export type EmailSendClaimResult =
+type EmailSendClaimResult =
   | { outcome: 'claimed'; action: EmailSendAction; mode: 'send' | 'reconcile'; claimId: string }
   | { outcome: 'not_found'; action: null }
   | { outcome: 'disabled' | 'unavailable'; action: EmailSendAction };
 
-export type EmailSendSettlementResult =
+type EmailSendSettlementResult =
   | { outcome: 'settled' | 'replayed'; action: EmailSendAction; item: InboxItemRow }
   | { outcome: 'not_found'; action: null }
   | { outcome: 'invalid_claim' | 'hash_mismatch' | 'receipt_conflict' | 'invalid_receipt'; action: EmailSendAction };
@@ -4420,7 +4420,7 @@ export function createRowStore(db: DatabaseSync) {
           result.current.dueOn !== action.payload.doOn;
         settled = invalid
           ? transitionTaskCreateAction(action, 'unknown', now, {
-              ...(action.receipt ?? {}),
+              ...action.receipt,
               providerId: result.externalId || null,
               candidateExternalId: result.externalId || null,
               verifiedAt: now,
@@ -4436,7 +4436,7 @@ export function createRowStore(db: DatabaseSync) {
       } else if (result.outcome === 'unknown') {
         const nextAttemptAt = new Date(Date.parse(now) + Math.min(60_000, 2_000 * 2 ** Math.min(5, action.attemptCount))).toISOString();
         settled = transitionTaskCreateAction(action, 'unknown', now, {
-          ...(action.receipt ?? {}),
+          ...action.receipt,
           ...(result.candidateExternalId ? { candidateExternalId: result.candidateExternalId } : {}),
           lastCheckedAt: now,
         }, result.notice, nextAttemptAt);

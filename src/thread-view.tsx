@@ -4,7 +4,7 @@ import type { Job, ThreadEntry } from "./row-model.ts";
 import { assistantName, relativeTime, snoozePresets } from "./work-threads.ts";
 import { assistantInitial } from "./thread-sidebar.tsx";
 
-export type ThreadViewProps = {
+type ThreadViewProps = {
   job: Job;
   entries: ThreadEntry[] | null;
   busy: boolean;

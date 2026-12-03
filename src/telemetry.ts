@@ -1,4 +1,4 @@
-export type TelemetryRoute = "app" | "home" | "workspace" | "settings";
+type TelemetryRoute = "app" | "home" | "workspace" | "settings";
 type CountName = "app_open" | "screen_view" | "action_completed" | "action_failed";
 type ErrorName = "unexpected_error" | "request_failed" | "render_failed" | "storage_failed" | "permission_failed" | "media_failed" | "validation_failed";
 type Event = { kind: "count"; name: CountName } | { kind: "error"; name: ErrorName };

@@ -15,7 +15,7 @@ import type {
 
 const PREVIEW_LIFETIME_MS = 15 * 60_000;
 
-export type TaskManagementErrorCode =
+type TaskManagementErrorCode =
   | 'not_found'
   | 'already_adopted'
   | 'not_linked'

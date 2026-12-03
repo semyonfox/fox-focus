@@ -2,11 +2,11 @@ import type { EmailSendUiState } from "./inbox-client.ts";
 import type { ActionRow, AssistantId, InboxItemRow, Job, JobUpdate, ThreadEntry } from "./row-model.ts";
 
 // shared by the web Inbox and the Android app so both group and label work the same way
-export type WorkThreadGroup = "needs_you" | "working" | "settled" | "noise";
+type WorkThreadGroup = "needs_you" | "working" | "settled" | "noise";
 
 // T3-style sidebar placement: active threads, then the collapsed shelves
 export type WorkThreadShelf = "active" | "snoozed" | "settled" | "noise";
-export type WorkThreadTone = "working" | "input" | "approval" | "done" | "failed" | "quiet";
+type WorkThreadTone = "working" | "input" | "approval" | "done" | "failed" | "quiet";
 
 export type WorkThread = {
   key: string;
@@ -220,7 +220,7 @@ export function hermesThreadEntries(job: Job, updates: JobUpdate[]): ThreadEntry
   return entries;
 }
 
-export type SnoozePreset = { id: string; label: string; until: string };
+type SnoozePreset = { id: string; label: string; until: string };
 
 // presets follow T3: later today, tomorrow morning, next Monday morning, in local (Dublin) time
 export function snoozePresets(now: Date): SnoozePreset[] {

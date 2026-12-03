@@ -19,7 +19,7 @@ const MAX_PAGES_PER_READ = 1_000;
 
 export type Provider = "google" | "microsoft";
 
-export type ProviderOperation =
+type ProviderOperation =
   | "google.calendar-list"
   | "google.calendar-events"
   | "google.calendar-snapshot"
@@ -44,7 +44,7 @@ export interface ProviderReadClient {
   readonly signal?: AbortSignal;
 }
 
-export type ProviderReadFailureStatus =
+type ProviderReadFailureStatus =
   | "invalid-request"
   | "reauthorization-required"
   | "permission-denied"
@@ -65,7 +65,7 @@ export interface ProviderReadFailure {
   readonly retryAfterSeconds?: number;
 }
 
-export interface ProviderReadSuccess<T> {
+interface ProviderReadSuccess<T> {
   readonly status: "ok";
   readonly provider: Provider;
   readonly operation: ProviderOperation;
@@ -75,14 +75,14 @@ export interface ProviderReadSuccess<T> {
 
 export type ProviderReadResult<T> = ProviderReadSuccess<T> | ProviderReadFailure;
 
-export type ProviderWriteFailureStatus =
+type ProviderWriteFailureStatus =
   | ProviderReadFailureStatus
   | "conflict"
   | "verification-failed";
 
-export type ProviderWritePhase = "preflight" | "update" | "readback";
+type ProviderWritePhase = "preflight" | "update" | "readback";
 
-export interface ProviderWriteFailure {
+interface ProviderWriteFailure {
   readonly status: ProviderWriteFailureStatus;
   readonly provider: Provider;
   readonly operation: ProviderOperation;
@@ -95,17 +95,17 @@ export interface ProviderWriteFailure {
   readonly currentTask?: ImportedTask;
 }
 
-export interface ProviderWriteSuccess<T> {
+interface ProviderWriteSuccess<T> {
   readonly status: "ok";
   readonly provider: Provider;
   readonly operation: ProviderOperation;
   readonly value: T;
 }
 
-export type ProviderWriteResult<T> = ProviderWriteSuccess<T> | ProviderWriteFailure;
+type ProviderWriteResult<T> = ProviderWriteSuccess<T> | ProviderWriteFailure;
 
 /** A source time intentionally distinguishes a date-only value from an instant. */
-export type ImportedTime =
+type ImportedTime =
   | { readonly kind: "date"; readonly value: string }
   | { readonly kind: "instant"; readonly value: string };
 
@@ -124,7 +124,7 @@ interface ImportedCalendarEventBase {
   readonly updatedAt: string | null;
 }
 
-export interface ImportedActiveCalendarEvent extends ImportedCalendarEventBase {
+interface ImportedActiveCalendarEvent extends ImportedCalendarEventBase {
   readonly state: "active";
   readonly start: ImportedTime;
   readonly end: ImportedTime;
@@ -132,7 +132,7 @@ export interface ImportedActiveCalendarEvent extends ImportedCalendarEventBase {
 }
 
 /** Cancelled event tombstones can legally omit event timing and title fields. */
-export interface ImportedCancelledCalendarEvent extends ImportedCalendarEventBase {
+interface ImportedCancelledCalendarEvent extends ImportedCalendarEventBase {
   readonly state: "cancelled";
   readonly start: null;
   readonly end: null;
@@ -143,7 +143,7 @@ export type ImportedCalendarEvent =
   | ImportedActiveCalendarEvent
   | ImportedCancelledCalendarEvent;
 
-export interface ImportedTaskList {
+interface ImportedTaskList {
   readonly provider: Provider;
   readonly externalId: string;
   readonly title: string;
@@ -174,27 +174,27 @@ export interface ImportedTask {
   readonly completionWritable?: boolean;
 }
 
-export interface GoogleCalendarEventsInput {
+interface GoogleCalendarEventsInput {
   readonly calendarId: string;
   readonly timeMin: string;
   readonly timeMax: string;
 }
 
-export interface GoogleCalendarChangesInput {
+interface GoogleCalendarChangesInput {
   readonly calendarId: string;
   readonly syncToken: string;
 }
 
 /** A complete source snapshot used solely to establish a Google sync cursor. */
-export interface GoogleCalendarSnapshotInput {
+interface GoogleCalendarSnapshotInput {
   readonly calendarId: string;
 }
 
-export interface GoogleTaskListTasksInput {
+interface GoogleTaskListTasksInput {
   readonly taskListId: string;
 }
 
-export interface GoogleTaskStatusUpdateInput {
+interface GoogleTaskStatusUpdateInput {
   readonly taskListId: string;
   readonly taskId: string;
   readonly state: "open" | "completed";
@@ -204,21 +204,21 @@ export interface GoogleTaskStatusUpdateInput {
   readonly expectedContentHash?: string;
 }
 
-export interface GoogleTaskCreateInput {
+interface GoogleTaskCreateInput {
   readonly taskListId: string;
   readonly title: string;
   readonly notes: string;
   readonly dueOn: string | null;
 }
 
-export interface GoogleTaskCreate {
+interface GoogleTaskCreate {
   readonly taskListId: string;
   readonly taskId: string;
   /** Exact task returned by a GET after the insert completed. */
   readonly task: ImportedTask;
 }
 
-export type GoogleTaskCreateResult =
+type GoogleTaskCreateResult =
   | ProviderWriteSuccess<GoogleTaskCreate>
   | {
       readonly status: "failed";
@@ -237,7 +237,7 @@ export type GoogleTaskCreateResult =
       readonly candidateTaskId?: string;
     };
 
-export interface GoogleTaskCreateReconcileInput {
+interface GoogleTaskCreateReconcileInput {
   readonly taskListId: string;
   readonly nonce: string;
   readonly candidateTaskId?: string;
@@ -248,7 +248,7 @@ export type GoogleTaskCreateCandidate = Pick<
   "externalId" | "title" | "state" | "dueDate" | "updatedAt" | "version"
 >;
 
-export type GoogleTaskCreateReconcileResult =
+type GoogleTaskCreateReconcileResult =
   | ProviderWriteSuccess<GoogleTaskCreate>
   | {
       readonly status: "failed";
@@ -271,7 +271,7 @@ export type GoogleTaskCreateReconcileResult =
       readonly candidateTaskId?: string;
     };
 
-export interface GoogleTaskStatusUpdate {
+interface GoogleTaskStatusUpdate {
   readonly taskListId: string;
   readonly taskId: string;
   readonly requestedState: "open" | "completed";
@@ -280,23 +280,23 @@ export interface GoogleTaskStatusUpdate {
   readonly task: ImportedTask;
 }
 
-export interface MicrosoftCalendarViewInput {
+interface MicrosoftCalendarViewInput {
   readonly calendarId: string;
   readonly startDateTime: string;
   readonly endDateTime: string;
 }
 
-export interface MicrosoftTodoTasksInput {
+interface MicrosoftTodoTasksInput {
   readonly taskListId: string;
 }
 
-export interface GoogleCalendarEventsBatch {
+interface GoogleCalendarEventsBatch {
   readonly events: readonly ImportedCalendarEvent[];
   /** Save this only after a complete, successful snapshot or incremental read. */
   readonly nextSyncToken: string | null;
 }
 
-export interface ProviderCollection<T> {
+interface ProviderCollection<T> {
   readonly records: readonly T[];
 }
 

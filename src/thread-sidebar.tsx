@@ -75,7 +75,7 @@ function Shelf(props: { label: string; count: number; open: boolean; onToggle: (
   </li>;
 }
 
-export type ThreadSidebarProps = {
+type ThreadSidebarProps = {
   threads: WorkThread[];
   assistants: AssistantInfo[];
   filter: AssistantFilter;

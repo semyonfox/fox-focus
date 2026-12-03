@@ -11,7 +11,7 @@ export type TaskRowsSnapshot = {
   actions: TaskStatusActionRow[];
 };
 
-export type TaskConflictSnapshot = {
+type TaskConflictSnapshot = {
   title: string;
   notes: string | null;
   state: "open" | "completed";
@@ -104,26 +104,71 @@ export function taskConflictFromAction(action: TaskStatusActionRow): TaskConflic
   return isTaskConflictSnapshot(action.receipt.conflict) ? action.receipt.conflict : null;
 }
 
-function mergeVersioned<T extends { version: number }>(current: T[], incoming: T[], key: (row: T) => string): T[] {
+// rows arrive as parsed JSON, so structural equality is enough to spot an unchanged row
+function jsonEqual(first: unknown, second: unknown): boolean {
+  if (first === second) return true;
+  if (Array.isArray(first)) {
+    return Array.isArray(second) && first.length === second.length && first.every((item, index) => jsonEqual(item, second[index]));
+  }
+  if (!isRecord(first) || !isRecord(second)) return false;
+  const keys = Object.keys(first);
+  return keys.length === Object.keys(second).length &&
+    keys.every((key) => Object.hasOwn(second, key) && jsonEqual(first[key], second[key]));
+}
+
+// an unchanged poll returns the current array and rows, so React has nothing new to render
+function mergeKeyed<T>(
+  current: T[],
+  incoming: T[],
+  key: (row: T) => string,
+  replaces: (row: T, existing: T) => boolean,
+  compare: (first: T, second: T) => number,
+): T[] {
   const merged = new Map(current.map((row) => [key(row), row]));
   for (const row of incoming) {
     const id = key(row);
     const existing = merged.get(id);
-    if (!existing || row.version >= existing.version) merged.set(id, row);
+    if (existing === undefined || (replaces(row, existing) && !jsonEqual(row, existing))) merged.set(id, row);
   }
-  return [...merged.values()];
+  const next = [...merged.values()].sort(compare);
+  return next.length === current.length && next.every((row, index) => row === current[index]) ? current : next;
+}
+
+export function mergeVersioned<T extends { version: number }>(
+  current: T[],
+  incoming: T[],
+  key: (row: T) => string,
+  compare: (first: T, second: T) => number,
+): T[] {
+  return mergeKeyed(current, incoming, key, (row, existing) => row.version >= existing.version, compare);
+}
+
+export function mergeLatest<T>(
+  current: T[],
+  incoming: T[],
+  key: (row: T) => string,
+  compare: (first: T, second: T) => number,
+): T[] {
+  return mergeKeyed(current, incoming, key, () => true, compare);
+}
+
+export function keepEqual<T>(current: T, incoming: T): T {
+  return jsonEqual(current, incoming) ? current : incoming;
 }
 
 export function mergeTaskRows(current: TaskRowsSnapshot | null, incoming: TaskRowsSnapshot): TaskRowsSnapshot {
   if (!current) return incoming;
-  return {
-    tasks: mergeVersioned(current.tasks, incoming.tasks, (task) => task.id)
-      .sort((first, second) => second.createdAt.localeCompare(first.createdAt) || first.id.localeCompare(second.id)),
-    taskPlans: mergeVersioned(current.taskPlans, incoming.taskPlans, (plan) => plan.taskId)
-      .sort((first, second) => first.taskId.localeCompare(second.taskId)),
-    actions: mergeVersioned(current.actions, incoming.actions, (action) => action.id)
-      .sort((first, second) => first.createdAt.localeCompare(second.createdAt) || first.id.localeCompare(second.id)),
+  const next: TaskRowsSnapshot = {
+    tasks: mergeVersioned(current.tasks, incoming.tasks, (task) => task.id,
+      (first, second) => second.createdAt.localeCompare(first.createdAt) || first.id.localeCompare(second.id)),
+    taskPlans: mergeVersioned(current.taskPlans, incoming.taskPlans, (plan) => plan.taskId,
+      (first, second) => first.taskId.localeCompare(second.taskId)),
+    actions: mergeVersioned(current.actions, incoming.actions, (action) => action.id,
+      (first, second) => first.createdAt.localeCompare(second.createdAt) || first.id.localeCompare(second.id)),
   };
+  return next.tasks === current.tasks && next.taskPlans === current.taskPlans && next.actions === current.actions
+    ? current
+    : next;
 }
 
 export function parseTaskRows(value: unknown): TaskRowsSnapshot {
@@ -138,7 +183,7 @@ export function parseTaskRows(value: unknown): TaskRowsSnapshot {
   };
 }
 
-export type TaskPlanInput = Pick<TaskPlanRow, "priority" | "waiting" | "deadlineOn" | "plannedOn" | "plannedAt" | "estimateMinutes"> & {
+type TaskPlanInput = Pick<TaskPlanRow, "priority" | "waiting" | "deadlineOn" | "plannedOn" | "plannedAt" | "estimateMinutes"> & {
   version: number;
 };
 
@@ -160,9 +205,10 @@ export function requestTaskPlan(taskId: string, plan: TaskPlanInput): Promise<Ro
   return sendRow(`/api/v1/tasks/${encodeURIComponent(taskId)}/plan`, "PUT", plan);
 }
 
-export async function loadTaskRows(signal?: AbortSignal): Promise<TaskRowsSnapshot> {
+// one read feeds both the task and Inbox snapshots, which parseTaskRows and parseWorkRows validate separately
+export async function loadRows(signal?: AbortSignal): Promise<unknown> {
   const response = await apiFetch("/api/v1/rows", { cache: "no-store", signal });
   const value: unknown = await response.json();
-  if (!response.ok) throw new Error("Could not load task rows");
-  return parseTaskRows(value);
+  if (!response.ok) throw new Error("Could not load rows");
+  return value;
 }

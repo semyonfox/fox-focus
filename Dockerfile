@@ -3,11 +3,11 @@ WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY index.html tsconfig.json vite.config.ts ./
+COPY index.html tsconfig.json vite.config.ts .oxlintrc.json ./
 COPY public ./public
 COPY src ./src
 COPY server ./server
-RUN pnpm test && pnpm build
+RUN pnpm lint && pnpm test && pnpm build
 RUN pnpm prune --prod
 
 FROM node:24-bookworm-slim

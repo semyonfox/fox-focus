@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Link2, Plus, X } from 'lucide-react';
 import { addCalendarDays, addCalendarMonths, calendarDateWindow, dublinDateKey, dublinTimeValue, formatDublinDateKey } from './calendar-time.ts';
 import { calendarEntries, daySegment, layoutDay, minuteOfDay, type CalendarEntry } from './calendar-layout.ts';
 import type { TimelineEvent } from './model.ts';
-import type { OverviewState } from './integrations.tsx';
+import type { OverviewState } from './overview.ts';
 import './calendar.css';
 
 type Entry = CalendarEntry;
@@ -192,6 +192,8 @@ export function Calendar({ events, overview, date, onDate, selectedId, onEdit, o
   useEffect(() => {
     const event = entries.find(entry => entry.id === selectedId);
     if (scroller.current) scroller.current.scrollTop = Math.max(0, (event ? minuteOfDay(event.time) : dates.includes(today) ? nowMinute : 480) - 120);
+    // scrolls only on navigation, so a poll or the clock never yanks the view
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [date, mode, selectedId]);
   function move(direction: number) {
     if (mode !== 'month') { setSelection(null); onDate(addCalendarDays(date, direction * (mode === 'week' ? 7 : 1))); return; }

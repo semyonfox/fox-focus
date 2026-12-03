@@ -15,7 +15,7 @@ export const hermesStatuses = [
 
 export type HermesStatus = (typeof hermesStatuses)[number];
 export type HermesOwner = "human" | "agent" | "unassigned";
-export type HermesSourceProvider = "google";
+type HermesSourceProvider = "google";
 
 export type HermesRemoteTask = {
   id: string;
@@ -61,7 +61,7 @@ export type HermesMirrorSnapshot = {
   };
 };
 
-export type HermesBoard = {
+type HermesBoard = {
   slug: string;
   name: string;
   total: number;

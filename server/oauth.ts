@@ -7,9 +7,9 @@ import {
 } from "node:crypto";
 
 /** Providers Fox Focus currently supports through delegated OAuth. */
-export type OAuthProvider = "google" | "microsoft";
+type OAuthProvider = "google" | "microsoft";
 
-export type OAuthSecurityErrorCode =
+type OAuthSecurityErrorCode =
   | "invalid_input"
   | "invalid_callback"
   | "invalid_state"
@@ -209,7 +209,7 @@ export type OAuthAttempt = Readonly<{
   consumedAt: string | null;
 }>;
 
-export type CreateOAuthAuthorizationRequestInput = Readonly<{
+type CreateOAuthAuthorizationRequestInput = Readonly<{
   provider: OAuthProvider;
   authorizationEndpoint: string;
   clientId: string;
@@ -221,13 +221,13 @@ export type CreateOAuthAuthorizationRequestInput = Readonly<{
   now?: Date;
 }>;
 
-export type OAuthAuthorizationRequest = Readonly<{
+type OAuthAuthorizationRequest = Readonly<{
   authorizationUrl: string;
   attempt: OAuthAttempt;
 }>;
 
 /** Derives the RFC 7636 S256 challenge for a verified PKCE verifier. */
-export function codeChallengeForVerifier(codeVerifier: string): string {
+function codeChallengeForVerifier(codeVerifier: string): string {
   const verifier = assertCodeVerifier(codeVerifier);
   return createHash("sha256").update(verifier, "ascii").digest("base64url");
 }
@@ -329,7 +329,7 @@ export function consumeOAuthAttempt(
   return attemptFromValues({ ...verified, consumedAt });
 }
 
-export type OAuthCallback =
+type OAuthCallback =
   | Readonly<{ kind: "code"; state: string; code: string }>
   | Readonly<{ kind: "error"; state: string; error: string; errorDescription?: string }>;
 
@@ -372,7 +372,7 @@ export function parseOAuthCallback(params: URLSearchParams): OAuthCallback {
  * A verifier is encrypted separately from access and refresh tokens because
  * it exists only until the one-time callback is exchanged.
  */
-export type OAuthVerifierEnvelopeContext = Readonly<{
+type OAuthVerifierEnvelopeContext = Readonly<{
   provider: OAuthProvider;
   stateHash: string;
   nonce: string | null;
@@ -486,7 +486,7 @@ function normalizedTokenSet(value: OAuthTokenSet): OAuthTokenSet {
 }
 
 /** Strictly validates tokens supplied by application code or an opened envelope. */
-export function parseOAuthTokenSet(value: unknown): OAuthTokenSet {
+function parseOAuthTokenSet(value: unknown): OAuthTokenSet {
   if (!isPlainRecord(value)) fail();
   return normalizedTokenSet(value as OAuthTokenSet);
 }
@@ -529,12 +529,12 @@ export function mergeOAuthTokenSets(current: OAuthTokenSet, fresh: OAuthTokenSet
   });
 }
 
-export type OAuthTokenEnvelopeContext = Readonly<{
+type OAuthTokenEnvelopeContext = Readonly<{
   provider: OAuthProvider;
   connectionId: string;
 }>;
 
-export type OAuthTokenEnvelope = Readonly<{
+type OAuthTokenEnvelope = Readonly<{
   version: 1;
   algorithm: "AES-256-GCM";
   iv: string;

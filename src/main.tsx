@@ -2,7 +2,6 @@ import { reviewItemFromRow } from './inbox-review.ts';
 import { enrichInboxSource, expireInboxItems } from './inbox-time.ts';
 import { InboxTiming } from './inbox-timing.tsx';
 import { ReviewDecision } from './review-decision.tsx';
-import { Calendar } from './calendar.tsx';
 import type { CalendarEntry } from './calendar-layout.ts';
 import { inboxLane, importedTaskArea, isUniversityWork, localTaskArea, type InboxLane } from './workspace-rules.ts';
 import "@fontsource-variable/instrument-sans";
@@ -33,7 +32,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { telemetry } from "./web-telemetry.ts";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -49,7 +48,7 @@ import {
 } from "./calendar-time.ts";
 import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
-import { IntegrationsDrawer, providerLabel, useOverview, type OverviewState } from './integrations.tsx';
+import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 import { areaForList, type ImportedRecord } from './integration-model.ts';
 import {
   answerJob,
@@ -65,8 +64,8 @@ import {
   isTaskCreateActionRow,
   loadJobThread,
   loadTaskDestinations,
-  loadWorkRows,
   mergeWorkRows,
+  parseWorkRows,
   preferredTaskDestination,
   sendBackJob,
   settleJob,
@@ -80,8 +79,9 @@ import {
   isTaskPlanRow,
   isTaskRow as isRowTask,
   isTaskStatusActionRow,
-  loadTaskRows,
+  loadRows,
   mergeTaskRows,
+  parseTaskRows,
   requestTaskPlan,
   requestTaskStatus,
   taskConflictFromAction,
@@ -92,7 +92,6 @@ import { taskCreateNotes } from "./row-model.ts";
 import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, JobUpdate, TaskPlanRow, TaskRow, ThreadEntry } from "./row-model.ts";
 import { ThreadBoard, ThreadSidebar, type AssistantFilter } from "./thread-sidebar.tsx";
 import { ThreadView } from "./thread-view.tsx";
-import { AssistantsPage } from "./assistants-page.tsx";
 import {
   buildWorkThreads,
   inboxSourceLabel,
@@ -106,6 +105,14 @@ import {
 } from "./work-threads.ts";
 
 import { type Area, type Priority, type TaskState, type ActiveTaskState, type InboxStatus, type ThemeMode, type ResolvedTheme, type SectionAnchor, type ReminderMode, type ReminderState, type TaskFilter, type TaskSort, type Task, type TimelineEvent, type InboxItem, type Reminder, type PrototypeData, type TaskDraft, type EventDraft, type Modal, areas, priorities, activeTaskStates, reminderModes, taskFilters, taskSorts, storageKey, defaultTaskDraft, defaultEventDraft, isOneOf, isRecord, isTask, isPrototypeData, compareTasksByCreatedAt, compareTasksByDue, createInitialData } from "./model.ts";
+
+// views that are not on the Today page load on demand, and are fetched on idle so switching stays instant
+const loadCalendar = () => import("./calendar.tsx");
+const loadIntegrations = () => import("./integrations.tsx");
+const loadAssistants = () => import("./assistants-page.tsx");
+const Calendar = lazy(() => loadCalendar().then((module) => ({ default: module.Calendar })));
+const IntegrationsDrawer = lazy(() => loadIntegrations().then((module) => ({ default: module.IntegrationsDrawer })));
+const AssistantsPage = lazy(() => loadAssistants().then((module) => ({ default: module.AssistantsPage })));
 
 function loadData(): PrototypeData {
   if (typeof window === "undefined") return createInitialData();
@@ -786,12 +793,24 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [taskPlanBusy, setTaskPlanBusy] = useState(false);
   const [taskConflictActionId, setTaskConflictActionId] = useState<string | null>(null);
   const [taskCreateConflictActionId, setTaskCreateConflictActionId] = useState<string | null>(null);
-  const taskRowsRefresh = useRef<Promise<void> | null>(null);
-  const workRowsRefresh = useRef<Promise<void> | null>(null);
+  const rowsRefresh = useRef<Promise<void> | null>(null);
   const [hermesAdoption, setHermesAdoption] = useState<HermesAdoptionPreview | null>(null);
   const [adoptingHermesId, setAdoptingHermesId] = useState<string | null>(null);
   const [reviewUndo, setReviewUndo] = useState<ReviewUndo | null>(null);
   const [showIntegrations, setShowIntegrations] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("integration"));
+  // the drawer renders nothing while closed, so it only needs mounting once it has been opened
+  const [integrationsMounted, setIntegrationsMounted] = useState(showIntegrations);
+  if (showIntegrations && !integrationsMounted) setIntegrationsMounted(true);
+  useEffect(() => {
+    // a failed preload is retried by the view itself when it is opened
+    const preload = () => { void Promise.all([loadCalendar(), loadIntegrations(), loadAssistants()]).catch(() => undefined); };
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(preload, { timeout: 5_000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = window.setTimeout(preload, 2_000);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   useEffect(() => {
@@ -811,10 +830,12 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const focusBeforeOverlay = useRef<HTMLElement | null>(null);
   const firedTransientReminderIds = useRef(new Set<string>());
   const hermesBoard = hermes.feed && hermes.feed.state !== "unavailable" ? hermes.feed.board : null;
-  const adoptedHermesIds = new Set(data.tasks.flatMap((task) => task.externalLinks ?? [])
-    .filter((link) => link.provider === "hermes")
-    .map((link) => link.externalId));
-  const hermesTasks = (hermesBoard?.tasks ?? []).filter((task) => !adoptedHermesIds.has(task.id));
+  const hermesTasks = useMemo(() => {
+    const adoptedHermesIds = new Set(data.tasks.flatMap((task) => task.externalLinks ?? [])
+      .filter((link) => link.provider === "hermes")
+      .map((link) => link.externalId));
+    return (hermesBoard?.tasks ?? []).filter((task) => !adoptedHermesIds.has(task.id));
+  }, [data.tasks, hermesBoard]);
   const hermesReminders = useMemo<DisplayReminder[]>(() =>
     (hermes.feed?.state === "connected" ? hermesTasks : []).flatMap(task =>
     task.status !== "done" && task.reminderMode !== "none"
@@ -906,35 +927,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     action.state === "queued" || action.state === "running" ||
     (action.state === "failed" && action.nextAttemptAt !== null)) === true;
 
-  useEffect(() => {
-    if (!initial) return;
-    const controller = new AbortController();
-    let active = true;
-    const refresh = () => {
-      if (taskRowsRefresh.current) return taskRowsRefresh.current;
-      const request = loadTaskRows(controller.signal).then((rows) => {
-        if (!active) return;
-        setTaskRows((current) => mergeTaskRows(current, rows));
-        setTaskRowsError(false);
-      }).catch((error: unknown) => {
-        if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
-        setTaskRowsError(true);
-        telemetry.emit({ kind: "error", name: "request_failed" }, "workspace");
-      }).finally(() => {
-        if (taskRowsRefresh.current === request) taskRowsRefresh.current = null;
-      });
-      taskRowsRefresh.current = request;
-      return request;
-    };
-    void refresh();
-    const interval = window.setInterval(refresh, hasUnsettledTaskAction ? 800 : 15_000);
-    return () => {
-      active = false;
-      controller.abort();
-      window.clearInterval(interval);
-    };
-  }, [hasUnsettledTaskAction, initial, rowsRetry]);
-
   const hasLiveWork = workRows?.jobs.some((job) => job.state === "queued" || job.state === "working") === true ||
     workRows?.actions.some((action) => (action.payload.kind === "task-create" || action.payload.kind === "email-send") &&
       (action.state === "queued" || action.state === "running" ||
@@ -944,30 +936,68 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     if (!initial) return;
     const controller = new AbortController();
     let active = true;
+    // each half is validated on its own, so a bad Inbox payload never blanks the task list
+    const updateTaskRows = (value: unknown) => {
+      let rows: TaskRowsSnapshot;
+      try {
+        rows = parseTaskRows(value);
+      } catch {
+        setTaskRowsError(true);
+        telemetry.emit({ kind: "error", name: "request_failed" }, "workspace");
+        return;
+      }
+      setTaskRows((current) => mergeTaskRows(current, rows));
+      setTaskRowsError(false);
+    };
+    const updateWorkRows = (value: unknown) => {
+      let rows: WorkRowsSnapshot;
+      try {
+        rows = parseWorkRows(value);
+      } catch {
+        setWorkRowsError(true);
+        return;
+      }
+      setWorkRows((current) => mergeWorkRows(current, rows));
+      setWorkRowsError(false);
+    };
+    let lastStarted = 0;
     const refresh = () => {
-      if (workRowsRefresh.current) return workRowsRefresh.current;
-      const request = loadWorkRows(controller.signal).then((rows) => {
+      if (rowsRefresh.current) return rowsRefresh.current;
+      lastStarted = Date.now();
+      const request = loadRows(controller.signal).then((value) => {
         if (!active) return;
-        setWorkRows((current) => mergeWorkRows(current, rows));
-        setWorkRowsError(false);
+        updateTaskRows(value);
+        updateWorkRows(value);
       }).catch((error: unknown) => {
         if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
-        setWorkRowsError(true);
+        updateTaskRows(null);
+        updateWorkRows(null);
       }).finally(() => {
-        if (workRowsRefresh.current === request) workRowsRefresh.current = null;
+        if (rowsRefresh.current === request) rowsRefresh.current = null;
       });
-      workRowsRefresh.current = request;
+      rowsRefresh.current = request;
       return request;
     };
+    // a background tab still reads once a minute so reminders made elsewhere arrive, and catches up on return
+    const tick = () => {
+      if (document.hidden && Date.now() - lastStarted < 60_000) return;
+      void refresh();
+    };
+    const refreshWhenVisible = () => {
+      if (!document.hidden) void refresh();
+    };
     void refresh();
-    const interval = window.setInterval(refresh, hasLiveWork ? 800 : 15_000);
+    const interval = window.setInterval(tick, hasUnsettledTaskAction || hasLiveWork ? 800 : 15_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       active = false;
       controller.abort();
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [hasLiveWork, initial, rowsRetry]);
+  }, [hasUnsettledTaskAction, hasLiveWork, initial, rowsRetry]);
 
+  const creatingTask = modal?.kind === "task" && !modal.taskId;
   useEffect(() => {
     if (!initial) return;
     const controller = new AbortController();
@@ -983,7 +1013,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       setTaskDestinationError(error instanceof Error ? error.message : "Google task lists are unavailable");
     }).finally(() => { if (active) setDestinationsLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [initial, destinationsRetry, modal?.kind === "task" && !modal.taskId, showIntegrations]);
+  }, [initial, destinationsRetry, creatingTask, showIntegrations]);
 
   useEffect(() => {
     if (!initial || modal?.kind !== "task" || modal.taskId) return;
@@ -1478,8 +1508,11 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const activeReminder = allReminders.find((reminder) => reminder.id === activeReminderId) ?? null;
   const microsoftConfigured = integrations.overview?.providers.some((status) =>
     status.provider === "microsoft" && status.configured) === true;
-  const importedTasks = (taskRows ? providerTaskRecords.filter((record) => record.provider !== "google") : providerTaskRecords)
-    .filter((record) => !record.adoptedTaskId && (record.provider !== "microsoft" || microsoftConfigured));
+  const hasTaskRows = taskRows !== null;
+  const importedTasks = useMemo(() =>
+    (hasTaskRows ? providerTaskRecords.filter((record) => record.provider !== "google") : providerTaskRecords)
+      .filter((record) => !record.adoptedTaskId && (record.provider !== "microsoft" || microsoftConfigured)),
+  [hasTaskRows, providerTaskRecords, microsoftConfigured]);
   const providerIsAvailable = (provider: ImportedRecord["provider"]) =>
     importedTasks.some((task) => task.provider === provider) ||
     integrations.overview?.providers.some((status) => status.provider === provider && status.connection?.state === "connected") === true;
@@ -1500,21 +1533,21 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       latestActionByTask.set(action.payload.taskId, action);
     }
   }
-  const categoryLocalTasks = taskCategory === allTaskCategories
+  const categoryLocalTasks = useMemo(() => taskCategory === allTaskCategories
     ? displayTasks
     : taskCategory === unclassifiedTaskCategory
       ? []
-      : displayTasks.filter((task) => task.area === taskCategory);
-  const categoryHermesTasks = taskCategory === allTaskCategories
+      : displayTasks.filter((task) => task.area === taskCategory), [displayTasks, taskCategory]);
+  const categoryHermesTasks = useMemo(() => taskCategory === allTaskCategories
     ? hermesTasks
     : taskCategory === unclassifiedTaskCategory
       ? hermesTasks.filter(task => hermesTaskArea(task, data.listAreas) === null)
-      : hermesTasks.filter(task => hermesTaskArea(task, data.listAreas) === taskCategory);
-  const categoryImportedTasks = taskCategory === allTaskCategories
+      : hermesTasks.filter(task => hermesTaskArea(task, data.listAreas) === taskCategory), [data.listAreas, hermesTasks, taskCategory]);
+  const categoryImportedTasks = useMemo(() => taskCategory === allTaskCategories
     ? importedTasks
     : taskCategory === unclassifiedTaskCategory
       ? []
-      : importedTasks.filter((task) => importedTaskArea(data.listAreas, task) === taskCategory);
+      : importedTasks.filter((task) => importedTaskArea(data.listAreas, task) === taskCategory), [data.listAreas, importedTasks, taskCategory]);
   const taskCategoryOptions: Array<{ id: TaskCategory; label: string }> = [
     { id: allTaskCategories, label: "All" },
     ...areas.map((area) => ({ id: area, label: area })),
@@ -1657,7 +1690,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   useEffect(() => {
     if ((taskFilter === "planned" || taskFilter === "waiting") && isExternalOnlyScope) setTaskSource(allTaskSources);
-  }, [taskFilter, taskSource]);
+  }, [isExternalOnlyScope, taskFilter]);
 
   function openWorkspaceView(section: WorkspaceView) {
     if (section === activeSection) {
@@ -2078,7 +2111,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   async function refreshRowSnapshots(): Promise<void> {
-    const [tasks, work] = await Promise.all([loadTaskRows(), loadWorkRows()]);
+    const value = await loadRows();
+    const tasks = parseTaskRows(value);
+    const work = parseWorkRows(value);
     setTaskRows((current) => mergeTaskRows(current, tasks));
     setWorkRows((current) => mergeWorkRows(current, work));
     setTaskRowsError(false);
@@ -3311,10 +3346,10 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   function renderWorkspaceView() {
-    if (activeSection === "agenda") return renderCalendarView();
+    if (activeSection === "agenda") return <Suspense fallback={null}>{renderCalendarView()}</Suspense>;
     if (activeSection === "tasks") return renderTasksView();
     if (activeSection === "review") return initial ? renderWorkInboxView() : renderLegacyReviewView();
-    if (activeSection === "assistants") return renderAssistantsView();
+    if (activeSection === "assistants") return <Suspense fallback={null}>{renderAssistantsView()}</Suspense>;
     return renderTodayView();
   }
 
@@ -3602,16 +3637,18 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         </DialogFrame>
       ) : null}
 
-      <IntegrationsDrawer
-        open={showIntegrations}
-        onClose={() => setShowIntegrations(false)}
-        overviewState={integrations}
-        listAreas={data.listAreas}
-        onListAreaChange={changeListArea}
-        beforeWorkspaceMutation={waitForWorkspaceSaves}
-        onWorkspaceChanged={applyServerSnapshot}
-        localTasks={data.tasks}
-      />
+      {integrationsMounted ? <Suspense fallback={null}>
+        <IntegrationsDrawer
+          open={showIntegrations}
+          onClose={() => setShowIntegrations(false)}
+          overviewState={integrations}
+          listAreas={data.listAreas}
+          onListAreaChange={changeListArea}
+          beforeWorkspaceMutation={waitForWorkspaceSaves}
+          onWorkspaceChanged={applyServerSnapshot}
+          localTasks={data.tasks}
+        />
+      </Suspense> : null}
     </div>
   );
 }

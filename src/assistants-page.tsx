@@ -5,7 +5,7 @@ import { assistantInitial } from "./thread-sidebar.tsx";
 import { ThreadView } from "./thread-view.tsx";
 import { assistantCapabilities, relativeTime, routineField, type WorkThread } from "./work-threads.ts";
 
-export type AssistantsPageProps = {
+type AssistantsPageProps = {
   assistants: AssistantInfo[];
   threads: WorkThread[];
   routines: InboxItemRow[];

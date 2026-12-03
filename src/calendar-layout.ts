@@ -3,8 +3,8 @@ import type { ImportedRecord } from './integration-model.ts';
 import type { Area, TimelineEvent } from './model.ts';
 import { importedTaskArea } from './workspace-rules.ts';
 
-export type TimedEntry = { id: string; date: string; time: string; duration: number; startsAt?: string };
-export type PositionedEntry<T> = { entry: T; start: number; end: number; column: number; columns: number };
+type TimedEntry = { id: string; date: string; time: string; duration: number; startsAt?: string };
+type PositionedEntry<T> = { entry: T; start: number; end: number; column: number; columns: number };
 export const minuteOfDay = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 // clip crossing-midnight events to each displayed Dublin day

@@ -11,6 +11,7 @@ import type {
   HermesTaskAnnotationInput,
 } from "../src/hermes-model.ts";
 import type { Store } from "./store.ts";
+import { errorFields, log } from "./log.ts";
 
 const statuses = new Set<HermesStatus>([
   "triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done",
@@ -59,7 +60,7 @@ function sourceFor(row: HermesRow): string {
   return sourceFromMetadata(row.source_metadata) ?? sourceFromHeading(row.parent_title) ?? "Unsorted";
 }
 
-export type HermesSource = {
+type HermesSource = {
   dbPath: string;
   boardSlug?: string;
   boardName?: string;
@@ -115,7 +116,7 @@ function toTask(row: HermesRow): HermesRemoteTask | null {
   };
 }
 
-export function readHermesSnapshot(source: HermesSource): HermesMirrorSnapshot | null {
+function readHermesSnapshot(source: HermesSource): HermesMirrorSnapshot | null {
   const checkedAt = (source.now ?? (() => new Date()))().toISOString();
   const limit = Math.max(1, Math.min(source.limit ?? 2000, 2000));
   let db: DatabaseSync | undefined;
@@ -175,7 +176,9 @@ export function readHermesSnapshot(source: HermesSource): HermesMirrorSnapshot |
         sources: [...sources].sort((first, second) => first.localeCompare(second)),
       },
     };
-  } catch {
+  } catch (error) {
+    // the board shows as unavailable either way, but the log says why
+    log("warn", "hermes board read failed", errorFields(error));
     if (transactionOpen) {
       try { db?.exec("ROLLBACK"); } catch { /* the source connection is discarded below */ }
     }
@@ -215,7 +218,7 @@ export function readHermesFeed(source: HermesSource): HermesFeed {
   };
 }
 
-export type HermesCompletionRequest = {
+type HermesCompletionRequest = {
   taskId: string;
   expectedVersion: number;
   idempotencyKey: string;
@@ -223,7 +226,7 @@ export type HermesCompletionRequest = {
   change: { status: "done" };
 };
 
-export type HermesRemoteCompletionResponse = {
+type HermesRemoteCompletionResponse = {
   taskId: string;
   board: string;
   before: { id: string; title: string; status: HermesStatus; completedAt: number | null; version: number };
@@ -293,7 +296,8 @@ function readHermesActionReceipt(
       version: row.result_version,
       replayed: true,
     }, request);
-  } catch {
+  } catch (error) {
+    log("warn", "hermes action receipt read failed", errorFields(error));
     return null;
   } finally {
     db?.close();

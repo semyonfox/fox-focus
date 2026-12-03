@@ -190,7 +190,7 @@ function providerIdentity(accountId: string, listId: string, externalId: string)
   return `${accountId}\u0000${listId}\u0000${externalId}`;
 }
 
-export function taskMigrationPreviewHash(value: unknown): string {
+function taskMigrationPreviewHash(value: unknown): string {
   return createHash('sha256').update(canonicalJson(value)).digest('hex');
 }
 

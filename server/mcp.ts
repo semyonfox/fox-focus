@@ -13,7 +13,7 @@ type McpStore = Pick<Store,
   'listInboxItems' | 'listJobs' | 'listActions' | 'listJobUpdates' | 'listDrafts' | 'listJobMessages' | 'getJob' |
   'getInboxItem' | 'createJob' | 'answerJob' | 'sendBackJob' | 'settleJob' | 'snoozeJob' | 'updateInboxDecision' | 'readContext'>;
 
-export type McpOptions = {
+type McpOptions = {
   now: () => Date;
   foxAvailable: boolean;
   kickFox: () => void;
@@ -28,7 +28,7 @@ type Tool = {
 
 const keyProperty = { type: 'string', description: 'Thread key from list_threads, such as "job:..." or "inbox:...".' };
 
-export const MCP_TOOLS: Tool[] = [
+const MCP_TOOLS: Tool[] = [
   {
     name: 'today', readOnly: true,
     description: "Semyon's day: Dublin date and time, today's calendar, tasks due or planned today, and threads waiting on him.",

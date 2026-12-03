@@ -9,12 +9,12 @@ export type InboxStatus = "new" | "draft-ready" | "waiting-on-agent" | "handled"
 export type ThemeMode = "system" | "light" | "black";
 export type ResolvedTheme = Exclude<ThemeMode, "system">;
 export type SectionAnchor = "today" | "agenda" | "tasks" | "review" | "assistants" | "signals";
-export type TaskOrigin = "manual" | "inbox" | "migration";
-export type TaskLinkProvider = "google_tasks" | "microsoft_todo" | "hermes";
-export type TaskLinkPolicy = "read_only" | "completion_only";
-export type EventOrigin = "fixture" | "local" | "task" | "inbox" | "imported";
+type TaskOrigin = "manual" | "inbox" | "migration";
+type TaskLinkProvider = "google_tasks" | "microsoft_todo" | "hermes";
+type TaskLinkPolicy = "read_only" | "completion_only";
+type EventOrigin = "fixture" | "local" | "task" | "inbox" | "imported";
 export type ReminderMode = "none" | "one-hour" | "morning";
-export type ActiveReminderMode = Exclude<ReminderMode, "none">;
+type ActiveReminderMode = Exclude<ReminderMode, "none">;
 export type ReminderState = "scheduled" | "snoozed";
 export type TaskFilter = "all" | "open" | "due-today" | "planned" | "waiting" | "done";
 export type TaskSort = "due" | "created";
@@ -79,7 +79,7 @@ export type TimelineEvent = TimelineEventBase & (
 
 export const reviewOutcomes = ['noise-reference', 'awareness', 'proposed-commitment', 'existing-task-update', 'needs-decision'] as const;
 export type ReviewOutcome = (typeof reviewOutcomes)[number];
-export type ReviewRecommendation = { outcome: ReviewOutcome; reason: string; nextStep: string };
+type ReviewRecommendation = { outcome: ReviewOutcome; reason: string; nextStep: string };
 
 export function isReviewRecommendation(value: unknown): value is ReviewRecommendation {
   return isRecord(value) && isOneOf(value.outcome, reviewOutcomes) &&
@@ -201,16 +201,16 @@ export type Modal =
 
 export const areas = ["University", "Work", "Personal", "Health", "Admin"] as const;
 export const priorities = ["high", "medium", "low"] as const;
-export const taskStates = ["up-next", "scheduled", "waiting", "done"] as const;
+const taskStates = ["up-next", "scheduled", "waiting", "done"] as const;
 export const activeTaskStates = ["up-next", "scheduled", "waiting"] as const;
-export const inboxStatuses = ["new", "draft-ready", "waiting-on-agent", "handled"] as const;
-export const eventOrigins = ["fixture", "local", "task", "inbox", "imported"] as const;
-export const taskOrigins = ["manual", "inbox", "migration"] as const;
-export const taskLinkProviders = ["google_tasks", "microsoft_todo", "hermes"] as const;
-export const taskLinkPolicies = ["read_only", "completion_only"] as const;
+const inboxStatuses = ["new", "draft-ready", "waiting-on-agent", "handled"] as const;
+const eventOrigins = ["fixture", "local", "task", "inbox", "imported"] as const;
+const taskOrigins = ["manual", "inbox", "migration"] as const;
+const taskLinkProviders = ["google_tasks", "microsoft_todo", "hermes"] as const;
+const taskLinkPolicies = ["read_only", "completion_only"] as const;
 export const reminderModes = ["none", "one-hour", "morning"] as const;
-export const activeReminderModes = ["one-hour", "morning"] as const;
-export const reminderStates = ["scheduled", "snoozed"] as const;
+const activeReminderModes = ["one-hour", "morning"] as const;
+const reminderStates = ["scheduled", "snoozed"] as const;
 export const taskFilters = ["all", "open", "due-today", "planned", "waiting", "done"] as const;
 export const taskSorts = ["due", "created"] as const;
 export const storageKey = "fox-focus-prototype-v2";
@@ -288,7 +288,7 @@ export function isTask(value: unknown): value is Task {
   );
 }
 
-export function isTaskExternalLink(value: unknown): value is TaskExternalLink {
+function isTaskExternalLink(value: unknown): value is TaskExternalLink {
   if (!isRecord(value)) return false;
   return isOneOf(value.provider, taskLinkProviders) &&
     typeof value.externalId === "string" && value.externalId.length > 0 && value.externalId.length <= 512 &&
@@ -316,7 +316,7 @@ const monthIndex: Record<string, number> = {
 };
 
 /** Keeps the existing human-readable deadline ordering used by the task UI. */
-export function taskDueWeight(due: string): number {
+function taskDueWeight(due: string): number {
   return dueOrdering[due] ?? 3;
 }
 
@@ -445,7 +445,8 @@ export function isPrototypeData(value: unknown): value is PrototypeData {
     ? []
     : isRecord(value.listAreas) ? Object.entries(value.listAreas) : null;
 
-  const collectionsAreValid = (
+  // checked inline rather than through a named boolean so value.tasks narrows to Task[] below
+  if (!(
     listAreaEntries !== null &&
     listAreaEntries.length <= 100 &&
     listAreaEntries.every(([key, area]) => key.length >= 1 && key.length <= 300 && isOneOf(area, areas)) &&
@@ -461,10 +462,8 @@ export function isPrototypeData(value: unknown): value is PrototypeData {
     [value.tasks, value.events, value.inboxItems, value.reminders].every(items =>
       new Set(items.map(item => item.id)).size === items.length &&
       items.every(item => item.id.length > 0 && item.id.length <= 200 && item.title.trim().length > 0 && item.title.length <= 500))
-  );
-  if (!collectionsAreValid) return false;
-  const tasks = value.tasks as Task[];
-  const linkedSources = tasks.flatMap(task => task.externalLinks ?? [])
+  )) return false;
+  const linkedSources = value.tasks.flatMap(task => task.externalLinks ?? [])
     .map(link => `${link.provider}:${link.connectionId ?? "legacy"}:${link.containerId}:${link.externalId}`);
   return new Set(linkedSources).size === linkedSources.length;
 }

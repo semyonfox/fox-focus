@@ -102,7 +102,7 @@ test('MCP tools start, read, answer, settle, snooze and dismiss threads without 
     store.finishAgentRun(claim.job.id, claim.claimId, { kind: 'ask', prompt: { kind: 'choice', toolUseId: 'toolu_1', question: 'Which slot?', options: ['Thu', 'Mon'] } }, at);
 
     const today = await call('today');
-    assert.deepEqual((today.structuredContent?.waiting_on_you as Array<{ key: string }>).map(thread => thread.key), [key]);
+    assert.deepEqual((today.structuredContent?.waiting_on_you as Array<{ key: string }> | undefined)?.map(thread => thread.key), [key]);
     const read = await call('read_thread', { key });
     assert.deepEqual(read.structuredContent?.waiting_question, { question: 'Which slot?', options: ['Thu', 'Mon'] });
 
@@ -124,7 +124,7 @@ test('MCP tools start, read, answer, settle, snooze and dismiss threads without 
     };
     store.upsertHermesInbox('email:personal:msg-1', canonicalHash(email), email, at);
     const listed = await call('list_threads');
-    const emailKey = (listed.structuredContent?.threads as Array<{ key: string; title: string }>).find(thread => thread.title === 'Review LinkedIn message')?.key;
+    const emailKey = (listed.structuredContent?.threads as Array<{ key: string; title: string }> | undefined)?.find(thread => thread.title === 'Review LinkedIn message')?.key;
     assert.ok(emailKey);
     assert.equal((await call('snooze', { key: emailKey, until: '2026-11-05T09:00:00.000Z' })).structuredContent?.snoozed_until, '2026-11-05T09:00:00.000Z');
     assert.equal((await call('snooze', { key: emailKey, until: 'tomorrow' })).isError, true);
@@ -168,7 +168,7 @@ test('a settled email-linked request stays readable and can be reopened through 
 
     const emailKey = `inbox:${upsert.item.id}`;
     const read = await call('read_thread', { key: emailKey });
-    assert.deepEqual((read.structuredContent?.messages as Array<{ text: string }>).map(message => message.text), ['Draft a yes.', 'Draft ready.']);
+    assert.deepEqual((read.structuredContent?.messages as Array<{ text: string }> | undefined)?.map(message => message.text), ['Draft a yes.', 'Draft ready.']);
     assert.equal((await call('read_thread', { key: `job:${created.job.id}` })).isError, undefined);
     const reopened = await call('reply', { key: emailKey, text: 'Make it shorter' });
     assert.equal(reopened.structuredContent?.state, 'queued');
@@ -189,6 +189,6 @@ test('tasks planned at a time count as today and overdue', async () => {
     }, at);
     assert.ok(timed);
     const today = await call('list_tasks', { filter: 'today' });
-    assert.ok((today.structuredContent?.tasks as Array<{ planned_at: string | null }>).some(entry => entry.planned_at === '2026-11-04T15:00:00.000Z'));
+    assert.ok((today.structuredContent?.tasks as Array<{ planned_at: string | null }> | undefined)?.some(entry => entry.planned_at === '2026-11-04T15:00:00.000Z'));
   } finally { store.close(); }
 });

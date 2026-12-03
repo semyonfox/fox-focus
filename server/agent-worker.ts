@@ -14,7 +14,7 @@ type BetaToolResultBlockParam = Anthropic.Beta.Messages.BetaToolResultBlockParam
 type BetaTool = Anthropic.Beta.Messages.BetaTool;
 type MessageCreateParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 
-export const AGENT_MODEL = 'claude-opus-5-5';
+const AGENT_MODEL = 'claude-opus-5-5';
 const AGENT_LEASE_MS = 10 * 60_000;
 const AGENT_POLL_MS = 30_000;
 const MAX_MODEL_CALLS_PER_RUN = 10;
@@ -28,7 +28,7 @@ export type AgentModelResponse = {
   usage: object;
 };
 
-export type AgentModelClient = {
+type AgentModelClient = {
   create: (params: MessageCreateParams) => Promise<AgentModelResponse>;
 };
 
@@ -41,7 +41,7 @@ export const GET_CONTEXT = 'get_context';
 export const SETTLE_THREAD = 'settle_thread';
 
 // the tool list must stay stable: a suspended thread resumes against the same tools
-export const AGENT_TOOLS: BetaTool[] = [
+const AGENT_TOOLS: BetaTool[] = [
   {
     name: GET_CONTEXT,
     description: "Read Semyon's current open tasks, the next seven days of calendar, Inbox items that need him, the current Dublin date and time, and anything linked to this thread. Read only.",
@@ -132,7 +132,7 @@ function textOf(message: JobMessageRow): string {
     .join('\n\n').trim();
 }
 
-export function parseAskInput(toolUseId: string, input: unknown): JobPrompt | null {
+function parseAskInput(toolUseId: string, input: unknown): JobPrompt | null {
   if (!isRecord(input) || typeof input.question !== 'string' || !Array.isArray(input.options)) return null;
   const question = input.question.trim();
   const options = input.options.flatMap(option => typeof option === 'string' && option.trim() ? [option.trim().replace(/\s+/g, ' ')] : []);
@@ -184,7 +184,7 @@ function summariseContext(store: AgentStore, job: Job, now: Date): Record<string
   };
 }
 
-export type AgentWorkerOptions = {
+type AgentWorkerOptions = {
   assistant?: AssistantId;
   model?: string;
   maxConcurrent?: number;

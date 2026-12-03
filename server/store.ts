@@ -23,9 +23,9 @@ import { createRowStore, initializeRowStore } from './row-store.ts';
 
 export type Snapshot = { revision: number; data: PrototypeData };
 export type Provider = 'google' | 'microsoft';
-export type ProviderConnectionState = 'connected' | 'needs_reconnect';
-export type ProviderRecordKind = 'calendar_event' | 'task';
-export type ProviderSyncState = 'idle' | 'syncing' | 'failed';
+type ProviderConnectionState = 'connected' | 'needs_reconnect';
+type ProviderRecordKind = 'calendar_event' | 'task';
+type ProviderSyncState = 'idle' | 'syncing' | 'failed';
 
 export type ConnectionSummary = {
   provider: Provider;
@@ -94,7 +94,7 @@ export type StoredRecord = ImportedRecord & {
 };
 
 export type TaskActionState = 'open' | 'completed';
-export type TaskActionStatus = 'awaiting_approval' | 'running' | 'succeeded' | 'failed' | 'conflict';
+type TaskActionStatus = 'awaiting_approval' | 'running' | 'succeeded' | 'failed' | 'conflict';
 export const TASK_ACTION_LEASE_MS = 2 * 60_000;
 
 export type TaskActionRequest = {
@@ -122,7 +122,7 @@ export type TaskActionRequest = {
 };
 
 export type TaskAdoptionSource = 'google' | 'microsoft' | 'hermes';
-export type TaskAdoptionStatus = 'awaiting_approval' | 'approved' | 'expired';
+type TaskAdoptionStatus = 'awaiting_approval' | 'approved' | 'expired';
 
 export type TaskAdoptionRequest = {
   id: string;
@@ -148,13 +148,13 @@ export type SyncSummary = {
   lastError: string | null;
 };
 
-export type PushSubscriptionRecord = {
+type PushSubscriptionRecord = {
   subscription: StoredPushSubscription;
   userAgent: string | null;
   createdAt: string;
 };
 
-export type HermesActionRecord = {
+type HermesActionRecord = {
   id: string;
   taskId: string;
   idempotencyKey: string;
@@ -166,7 +166,7 @@ export type HermesActionRecord = {
   state: 'pending' | 'succeeded' | 'failed' | 'readback_failed';
 };
 
-export type BeginHermesCompletionResult =
+type BeginHermesCompletionResult =
   | { outcome: 'ready'; value: { task: HermesTask; action: HermesActionRecord } }
   | { outcome: 'not_found' }
   | { outcome: 'already_done'; task: HermesTask }

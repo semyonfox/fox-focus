@@ -1,11 +1,11 @@
 import { isDateKey } from "./calendar-time.ts";
 import { isIsoInstant, isOneOf, isRecord, isInboxProposalContext, priorities, type Area, type Priority, type InboxProposalContext } from "./model.ts";
 
-export type Instant = string;
-export type DateOnly = string;
-export type TaskStatus = "open" | "completed";
+type Instant = string;
+type DateOnly = string;
+type TaskStatus = "open" | "completed";
 
-export type GoogleTaskRef = {
+type GoogleTaskRef = {
   accountId: string;
   listId: string;
   externalId: string;
@@ -51,7 +51,7 @@ export type TaskPlanRow = {
   updatedAt: Instant;
 };
 
-export type InboxSource =
+type InboxSource =
   | { kind: "email"; accountId: string; messageId: string; threadId: string }
   | { kind: "hermes"; reference: string }
   | { kind: "capture"; reference: string };
@@ -153,12 +153,12 @@ export type EmailSendReceiptInput = {
   providerThreadId: string;
 };
 
-export type EmailSendApprovalInput = {
+type EmailSendApprovalInput = {
   version: number;
   draftId: string;
 };
 
-export type TaskMigrationSource =
+type TaskMigrationSource =
   | { kind: "fox"; taskId: string; version: number }
   | { kind: "hermes"; boardSlug: string; taskId: string; version: number };
 
@@ -171,7 +171,7 @@ export type TaskMigrationPlan = {
   estimateMinutes: number | null;
 };
 
-export type TaskMigrationDestination = {
+type TaskMigrationDestination = {
   accountId: string;
   listId: string;
   listName: string;
@@ -214,7 +214,7 @@ export type TaskMigrationPreviewItem = {
   approvalText: string;
 };
 
-export type TaskMigrationBlockerCode =
+type TaskMigrationBlockerCode =
   | "google_unavailable"
   | "hermes_unavailable"
   | "wrong_board"
@@ -267,8 +267,8 @@ export type MigrationPayload = {
   resumedFromActionId: string | null;
 };
 
-export type ActionPayload = TaskCreatePayload | TaskStatusPayload | EmailSendPayload | MigrationPayload;
-export type ActionState =
+type ActionPayload = TaskCreatePayload | TaskStatusPayload | EmailSendPayload | MigrationPayload;
+type ActionState =
   | "queued"
   | "running"
   | "succeeded"
@@ -296,12 +296,12 @@ export type ActionRow = {
   updatedAt: Instant;
 };
 
-export type JobState = "queued" | "working" | "needs_you" | "review" | "settled";
+type JobState = "queued" | "working" | "needs_you" | "review" | "settled";
 export type JobOutcome = "accepted" | "dropped";
 export type JobResultKind = "complete" | "failed";
 
 // hermes jobs run on the external Hermes bridge, fox jobs on the in-process Claude worker
-export const assistantIds = ["hermes", "fox"] as const;
+const assistantIds = ["hermes", "fox"] as const;
 export type AssistantId = (typeof assistantIds)[number];
 
 export type AssistantInfo = {
@@ -444,7 +444,7 @@ export type TaskWithPlan = {
   pendingAction: ActionRow | null;
 };
 
-export type TaskMigrationMapping = {
+type TaskMigrationMapping = {
   sourceKey: string;
   source: TaskMigrationSource;
   localTaskId: string;
@@ -498,7 +498,7 @@ export function isNullableUtcInstant(value: unknown): value is Instant | null {
   return value === null || isUtcInstant(value);
 }
 
-export function isNullableDateOnly(value: unknown): value is DateOnly | null {
+function isNullableDateOnly(value: unknown): value is DateOnly | null {
   return value === null || isDateKey(value);
 }
 
@@ -513,7 +513,7 @@ function isSafeHttpsUrl(value: unknown): value is string {
   }
 }
 
-export function isBriefingEntry(value: unknown): value is BriefingEntry {
+function isBriefingEntry(value: unknown): value is BriefingEntry {
   return isRecord(value) && hasExactKeys(value, ["kind", "title", "summary", "url", "startsAt"]) &&
     (value.kind === "news" || value.kind === "event") && isOneLineText(value.title, 500) &&
     isShortText(value.summary, 5_000, true) && (value.url === null || isSafeHttpsUrl(value.url)) &&
@@ -679,7 +679,7 @@ export function isJobPrompt(value: unknown): value is JobPrompt {
 // Hermes answers stay one line of 280 characters; the store enforces that per assistant
 export const JOB_MESSAGE_LIMIT = 4_000;
 
-export function isJobMessageText(value: unknown): value is string {
+function isJobMessageText(value: unknown): value is string {
   return isShortText(value, JOB_MESSAGE_LIMIT);
 }
 

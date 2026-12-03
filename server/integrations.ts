@@ -78,7 +78,7 @@ type ProviderOAuthConfig = {
   additionalAuthorizationParameters: Readonly<Record<string, string>>;
 };
 
-export type IntegrationConfig = {
+type IntegrationConfig = {
   appBaseUrl: string;
   tokenMasterKey: string;
   providers: Partial<Record<Provider, ProviderOAuthConfig>>;
@@ -90,7 +90,7 @@ export type IntegrationConfig = {
   taskActionTimeoutMs?: number;
 };
 
-export type IntegrationProviderStatus = {
+type IntegrationProviderStatus = {
   provider: Provider;
   displayName: string;
   configured: boolean;
@@ -105,16 +105,16 @@ export type IntegrationOverview = {
   records: ReturnType<Store['listProviderRecords']>;
 };
 
-export type OAuthCallbackResult =
+type OAuthCallbackResult =
   | { outcome: 'connected'; notice: string }
   | { outcome: 'declined'; notice: string }
   | { outcome: 'failed'; notice: string };
 
-export type SyncResult =
+type SyncResult =
   | { outcome: 'synced'; recordCount: number }
   | { outcome: 'failed'; notice: string };
 
-export type GoogleTaskSnapshot = {
+type GoogleTaskSnapshot = {
   title: string;
   notes: string | null;
   state: 'open' | 'completed';
@@ -144,7 +144,7 @@ export type GoogleTaskWriteResult =
     }
   | { outcome: 'failed'; notice: string; retryable: boolean };
 
-export type GoogleTaskDestination = {
+type GoogleTaskDestination = {
   accountId: string;
   listId: string;
   name: string;
@@ -163,7 +163,7 @@ export type GoogleTaskDestinationCatalogue = {
 
 export type GoogleTaskCreateCandidate = ProviderGoogleTaskCreateCandidate;
 
-export type GoogleTaskCreateWriteResult =
+type GoogleTaskCreateWriteResult =
   | { outcome: 'succeeded'; externalId: string; current: GoogleTaskSnapshot }
   | { outcome: 'failed'; notice: string; retryable: boolean }
   | { outcome: 'unknown'; notice: string; candidateExternalId?: string }

@@ -6,8 +6,10 @@ import {
   dublinLocalReminderInstant,
   emailSendBlocksInboxMutation,
   emailSendUiState,
+  mergeWorkRows,
   preferredTaskDestination,
   type TaskDestination,
+  type WorkRowsSnapshot,
 } from '../src/inbox-client.ts';
 import type { ActionRow, BriefingEntry, DraftRevision, InboxItemRow, ReplyEnvelope } from '../src/row-model.ts';
 
@@ -153,4 +155,25 @@ test('email send controls distinguish disabled, sending, unknown, failed, and se
   assert.equal(emailSendBlocksInboxMutation(sendAction('queued')), true);
   assert.equal(emailSendBlocksInboxMutation(sendAction('unknown')), true);
   assert.equal(emailSendBlocksInboxMutation(sendAction('failed')), false);
+});
+
+test('row polls keep unchanged state and apply only newer or changed rows', () => {
+  const current: WorkRowsSnapshot = {
+    inbox: [emailItem()], drafts: [draft()], jobs: [], jobUpdates: [], actions: [sendAction('queued')],
+    reminders: [], briefings: [], capabilities: { emailSendEnabled: true, assistants: [] },
+  };
+  // the same data parsed again must not hand React a new snapshot
+  assert.equal(mergeWorkRows(current, structuredClone(current)), current);
+
+  const stale = structuredClone(current);
+  stale.inbox[0] = { ...stale.inbox[0], version: 1, title: 'Older' };
+  assert.equal(mergeWorkRows(current, stale), current);
+
+  const updated = structuredClone(current);
+  updated.inbox[0] = { ...updated.inbox[0], version: 3, title: 'Newer' };
+  const merged = mergeWorkRows(current, updated);
+  assert.notEqual(merged, current);
+  assert.equal(merged.inbox[0].title, 'Newer');
+  assert.equal(merged.drafts, current.drafts);
+  assert.equal(merged.actions, current.actions);
 });
