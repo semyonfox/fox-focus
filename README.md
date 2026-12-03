@@ -36,17 +36,11 @@ Fox Focus has no provider delete, Google move or clear, calendar write, Microsof
 - Expiring news and event briefings on Today. Save as task uses normal Google creation; Remind me also creates a local timed reminder.
 - Read-only Google Calendar, Microsoft Calendar, and Microsoft To Do adapters. Microsoft controls stay hidden from daily views while unconfigured.
 - An owner-facing, resumable migration preview for native Fox tasks and `personal-tasks` board items. It is built and fixture-tested, not run against live data.
-- Web Push reminders, an installable PWA, and an offline visual bundle.
-
-## Inbox review
-
-Recommendations contain an outcome, reason, and next step. Accept saves a local review decision and optional note; it does not create a task, send a message, approve a job, or add a reminder. Existing work controls remain available separately. Review metadata is stored in the workspace against the exact Inbox row ID; source and execution records keep their current ownership.
-
-Confirmed event expiries move to local History after 24 hours by default. Per-item rules can change the expiry, grace period, or destination, or disable the move. Restoring an item disables its rule. Expiry runs while the app is open and catches up when the workspace loads. Suggested dates and overdue task deadlines never trigger it.
-
-`PUT /api/v1/inbox/:proposalKey` and the compatibility `POST /api/v1/task-proposals` accept optional `lane` (`review` or `automation`), `recommendation` (`outcome`, `reason`, `nextStep`), and `existingHermesTaskId`. Outcomes are `noise-reference`, `awareness`, `proposed-commitment`, `existing-task-update`, and `needs-decision`. Existing Personal Tasks references are displayed only when verified against the connected feed.
-
-Optional `sourceContext` includes `provider`, `externalId`, `timing` (`confirmed` or `suggested`), and optional `startsAt`, `endsAt`, `dueAt`, `dueOn`, `expiresAt`, and short `evidence`. Instants are normalized to UTC. Exact Google/Microsoft matching also requires `containerId` and `connectionId`; refreshed event boundaries replace stale times without title matching. A distinct confirmed expiry is retained.
+- Fox, an in-process Claude assistant that reads context, asks one question at a time and settles its own thread on the owner's word. It stays off until an API key file is mounted.
+- An optional owner-token `/mcp` endpoint for local Inbox and thread work from any MCP client.
+- JSON request logs and optional Sentry error reporting with request data collection turned off.
+- An Expo Android app in [`mobile/`](mobile/README.md) that shares the row clients and Inbox logic.
+- Web Push reminders, an installable PWA, and an offline visual bundle. The bundle keeps the older review, Automations and History Inbox because it has no server threads.
 
 ## Run locally
 
@@ -99,8 +93,8 @@ This writes `dist/fox-focus.html`. It uses browser-only state and does not conne
 ## System shape
 
 ```text
-Browser owner
-  -> Today, Tasks, Calendar, Inbox
+Browser owner and Android app
+  -> Today, Tasks, Calendar, Inbox, Assistants
   -> Basic-authenticated Hono API
   -> SQLite rows, immutable approvals and action payloads, and ordered changes
 
@@ -112,6 +106,13 @@ Hermes bearer API
   -> context and ordered changes
   <- Inbox upserts, job updates, email receipts, and briefings
   -> no owner decisions and no direct database access
+
+Fox worker
+  -> Claude API with read-only context tools
+  <- questions and settlement of its own threads
+
+MCP client
+  -> owner token on /mcp, local Inbox and thread decisions only
 
 Microsoft OAuth
   -> read-only calendar and To Do imports
@@ -142,6 +143,7 @@ Compatibility workspace, mirror, annotation, adoption, old task-action, task-sta
 - [Hermes integration contract](docs/hermes-task-sync-request.md)
 - [Provider setup and boundaries](docs/integrations.md)
 - [Self-hosting notes](docs/deployment.md)
+- [Android app](mobile/README.md)
 
 Anonymous usage collection is off by default. A web build requires both
 `VITE_ANONYMOUS_STATS_ENABLED=true` and an owner-provided

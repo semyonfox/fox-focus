@@ -1,6 +1,6 @@
 # Fox Focus architecture
 
-Status: implementation contract, updated 14 September 2026. Phases 1 through 6 are built and tested against fixtures. No live task migration or provider verification was performed.
+Status: implementation contract, updated 3 December 2026. The task migration is built and fixture-tested but has not been run against live data.
 
 Fox Focus is a private, single-owner task and time app. Google Tasks is the task home. Fox Focus adds local planning, a small daily view, a work Inbox, reminders, and read-only calendar context.
 
@@ -29,10 +29,10 @@ The browser has five views.
 - Today shows the current calendar context, a short task list, deadlines, and a collapsed briefing card.
 - Tasks shows all current and completed tasks. The checkbox completes or reopens a Google task.
 - Calendar shows read-only provider events and existing local time blocks.
-- Inbox uses one compact thread list with Needs you, Working, and collapsed Settled groups. Likely-noise items stay available in a collapsed group.
+- Inbox is a T3 Code-style thread list, newest first, with collapsed Snoozed, Settled and Likely noise shelves and a board toggle.
 - Assistants shows conversations, routines and permissions for Fox and Hermes.
 
-Inbox detail shows the selected item or job, its draft where relevant, its update timeline, and the actions that apply. It is a handoff loop, not a chat transcript. Each view uses the page scrollbar.
+Inbox detail shows the selected item or job, its draft where relevant, its update timeline, and the actions that apply. Fox threads also show their transcript. Each view uses the page scrollbar. The [handover](task-organisation-and-sync-handover.md#inbox) describes the Inbox rows and shelves in detail.
 
 ## Storage
 
@@ -47,6 +47,7 @@ SQLite stores mutable records as rows rather than rewriting the whole workspace 
 | `actions` | Immutable approved command and operation key, plus versioned execution state, lease, receipt, and error |
 | `jobs` | Current delegated-work state and optional task or Inbox link |
 | `job_updates` | Immutable short progress, question, answer, result, send-back, and settlement entries |
+| `job_messages` | Fox transcript, so a suspended thread can resume after an answer or restart |
 | `reminders` | Local scheduled, fired, or cancelled reminder |
 | `changes` | Ordered immutable snapshots and tombstones with mutation identity |
 | `sync_state` | Freshness, coverage, connection generation, and errors per provider scope |
@@ -95,10 +96,12 @@ queued -> working
 working -> needs_you -> working
 working -> review
 review -> queued     owner sends it back
-review -> settled    owner accepts or drops it
+review -> settled    owner settles it
 ```
 
-Hermes can claim a job, add progress, ask one short question, or submit a result. The owner settles a Hermes job locally. To complete a linked Google task, the owner uses the task's checkbox.
+Hermes can claim a job, add progress, ask one short question, or submit a result. Settle is one local action with no provider side effect. To complete a linked Google task, the owner uses the task's checkbox.
+
+Fox threads are jobs with `assistant: "fox"`, run by an in-process worker on the Claude API. Fox reads context, asks the owner one question at a time and may settle its own thread when the owner says the work is done. It has no tool that writes to a provider or approves an action. The owner-token `/mcp` endpoint follows the same limits. See [the handover](task-organisation-and-sync-handover.md#fox) and [deployment](deployment.md#fox-assistant).
 
 ## Email sending
 
@@ -143,7 +146,7 @@ Keep the Hermes mirror, annotations, completion bridge, and `fox-focus-sync` plu
 ## Hard limits
 
 - No provider delete, Google move or clear, calendar write, Microsoft write, Canvas submit, or direct Gmail access.
-- No assistant approval or settlement of an owner decision.
+- No assistant approval of an owner decision. Fox settles only its own thread, and only on the owner's word.
 - No SQLite write to the Hermes database.
 - No raw credentials, tokens, private email bodies, or database dumps in the repository.
 - No claim that a timeout is success. Unknown Google creates and email sends require reconciliation.
