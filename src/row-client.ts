@@ -160,9 +160,10 @@ export function requestTaskPlan(taskId: string, plan: TaskPlanInput): Promise<Ro
   return sendRow(`/api/v1/tasks/${encodeURIComponent(taskId)}/plan`, "PUT", plan);
 }
 
-export async function loadTaskRows(signal?: AbortSignal): Promise<TaskRowsSnapshot> {
+// one read feeds both the task and Inbox snapshots, which parseTaskRows and parseWorkRows validate separately
+export async function loadRows(signal?: AbortSignal): Promise<unknown> {
   const response = await apiFetch("/api/v1/rows", { cache: "no-store", signal });
   const value: unknown = await response.json();
-  if (!response.ok) throw new Error("Could not load task rows");
-  return parseTaskRows(value);
+  if (!response.ok) throw new Error("Could not load rows");
+  return value;
 }

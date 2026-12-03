@@ -65,8 +65,8 @@ import {
   isTaskCreateActionRow,
   loadJobThread,
   loadTaskDestinations,
-  loadWorkRows,
   mergeWorkRows,
+  parseWorkRows,
   preferredTaskDestination,
   sendBackJob,
   settleJob,
@@ -80,8 +80,9 @@ import {
   isTaskPlanRow,
   isTaskRow as isRowTask,
   isTaskStatusActionRow,
-  loadTaskRows,
+  loadRows,
   mergeTaskRows,
+  parseTaskRows,
   requestTaskPlan,
   requestTaskStatus,
   taskConflictFromAction,
@@ -786,8 +787,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [taskPlanBusy, setTaskPlanBusy] = useState(false);
   const [taskConflictActionId, setTaskConflictActionId] = useState<string | null>(null);
   const [taskCreateConflictActionId, setTaskCreateConflictActionId] = useState<string | null>(null);
-  const taskRowsRefresh = useRef<Promise<void> | null>(null);
-  const workRowsRefresh = useRef<Promise<void> | null>(null);
+  const rowsRefresh = useRef<Promise<void> | null>(null);
   const [hermesAdoption, setHermesAdoption] = useState<HermesAdoptionPreview | null>(null);
   const [adoptingHermesId, setAdoptingHermesId] = useState<string | null>(null);
   const [reviewUndo, setReviewUndo] = useState<ReviewUndo | null>(null);
@@ -906,35 +906,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     action.state === "queued" || action.state === "running" ||
     (action.state === "failed" && action.nextAttemptAt !== null)) === true;
 
-  useEffect(() => {
-    if (!initial) return;
-    const controller = new AbortController();
-    let active = true;
-    const refresh = () => {
-      if (taskRowsRefresh.current) return taskRowsRefresh.current;
-      const request = loadTaskRows(controller.signal).then((rows) => {
-        if (!active) return;
-        setTaskRows((current) => mergeTaskRows(current, rows));
-        setTaskRowsError(false);
-      }).catch((error: unknown) => {
-        if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
-        setTaskRowsError(true);
-        telemetry.emit({ kind: "error", name: "request_failed" }, "workspace");
-      }).finally(() => {
-        if (taskRowsRefresh.current === request) taskRowsRefresh.current = null;
-      });
-      taskRowsRefresh.current = request;
-      return request;
-    };
-    void refresh();
-    const interval = window.setInterval(refresh, hasUnsettledTaskAction ? 800 : 15_000);
-    return () => {
-      active = false;
-      controller.abort();
-      window.clearInterval(interval);
-    };
-  }, [hasUnsettledTaskAction, initial, rowsRetry]);
-
   const hasLiveWork = workRows?.jobs.some((job) => job.state === "queued" || job.state === "working") === true ||
     workRows?.actions.some((action) => (action.payload.kind === "task-create" || action.payload.kind === "email-send") &&
       (action.state === "queued" || action.state === "running" ||
@@ -944,29 +915,54 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     if (!initial) return;
     const controller = new AbortController();
     let active = true;
+    // each half is validated on its own, so a bad Inbox payload never blanks the task list
+    const updateTaskRows = (value: unknown) => {
+      let rows: TaskRowsSnapshot;
+      try {
+        rows = parseTaskRows(value);
+      } catch {
+        setTaskRowsError(true);
+        telemetry.emit({ kind: "error", name: "request_failed" }, "workspace");
+        return;
+      }
+      setTaskRows((current) => mergeTaskRows(current, rows));
+      setTaskRowsError(false);
+    };
+    const updateWorkRows = (value: unknown) => {
+      let rows: WorkRowsSnapshot;
+      try {
+        rows = parseWorkRows(value);
+      } catch {
+        setWorkRowsError(true);
+        return;
+      }
+      setWorkRows((current) => mergeWorkRows(current, rows));
+      setWorkRowsError(false);
+    };
     const refresh = () => {
-      if (workRowsRefresh.current) return workRowsRefresh.current;
-      const request = loadWorkRows(controller.signal).then((rows) => {
+      if (rowsRefresh.current) return rowsRefresh.current;
+      const request = loadRows(controller.signal).then((value) => {
         if (!active) return;
-        setWorkRows((current) => mergeWorkRows(current, rows));
-        setWorkRowsError(false);
+        updateTaskRows(value);
+        updateWorkRows(value);
       }).catch((error: unknown) => {
         if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
-        setWorkRowsError(true);
+        updateTaskRows(null);
+        updateWorkRows(null);
       }).finally(() => {
-        if (workRowsRefresh.current === request) workRowsRefresh.current = null;
+        if (rowsRefresh.current === request) rowsRefresh.current = null;
       });
-      workRowsRefresh.current = request;
+      rowsRefresh.current = request;
       return request;
     };
     void refresh();
-    const interval = window.setInterval(refresh, hasLiveWork ? 800 : 15_000);
+    const interval = window.setInterval(refresh, hasUnsettledTaskAction || hasLiveWork ? 800 : 15_000);
     return () => {
       active = false;
       controller.abort();
       window.clearInterval(interval);
     };
-  }, [hasLiveWork, initial, rowsRetry]);
+  }, [hasUnsettledTaskAction, hasLiveWork, initial, rowsRetry]);
 
   useEffect(() => {
     if (!initial) return;
@@ -2078,7 +2074,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   async function refreshRowSnapshots(): Promise<void> {
-    const [tasks, work] = await Promise.all([loadTaskRows(), loadWorkRows()]);
+    const value = await loadRows();
+    const tasks = parseTaskRows(value);
+    const work = parseWorkRows(value);
     setTaskRows((current) => mergeTaskRows(current, tasks));
     setWorkRows((current) => mergeWorkRows(current, work));
     setTaskRowsError(false);

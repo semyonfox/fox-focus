@@ -307,13 +307,6 @@ export function emailSendBlocksInboxMutation(action: ActionRow | undefined): boo
     (action.state === "queued" || action.state === "running" || action.state === "unknown");
 }
 
-export async function loadWorkRows(signal?: AbortSignal): Promise<WorkRowsSnapshot> {
-  const response = await apiFetch("/api/v1/rows", { cache: "no-store", signal });
-  const value: unknown = await response.json();
-  if (!response.ok) throw new Error("Could not load Inbox rows");
-  return parseWorkRows(value);
-}
-
 export function parseWorkRows(value: unknown): WorkRowsSnapshot {
   if (!isRecord(value) || !Array.isArray(value.inbox) || !value.inbox.every(isInboxItemRow) ||
     !Array.isArray(value.drafts) || !value.drafts.every(isDraftRevision) || !Array.isArray(value.actions) ||
