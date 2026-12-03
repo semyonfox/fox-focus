@@ -2,9 +2,9 @@ import { CalendarDays, CheckCircle2, Link2, ListTodo, RefreshCw, ShieldCheck, X 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { browserTelemetryAllowed } from './telemetry.ts';
 import { setTelemetryAllowed, telemetry } from './web-telemetry.ts';
-import { dublinDateKey, isDateKey } from './calendar-time.ts';
+import { isDateKey } from './calendar-time.ts';
 import {
-  areaForList, filterCalendarContextByDateRange, isOverview, listAreaKey,
+  areaForList, isOverview, listAreaKey,
   type ImportedRecord, type Overview, type Provider, type ProviderStatus,
 } from './integration-model.ts';
 import {
@@ -767,64 +767,4 @@ export function IntegrationsDrawer({
       </section>
     </div>
   );
-}
-
-function calendarContextHeading(startDate: string, endDate: string, today: string): string {
-  if (!isDateKey(startDate) || !isDateKey(endDate) || startDate > endDate) return 'Imported calendar';
-  if (startDate === endDate) return `Imported calendar · ${formatDate(startDate)}`;
-  return startDate >= today ? 'Upcoming imported calendar' : 'Imported calendar range';
-}
-
-function emptyCalendarContextCopy(
-  startDate: string,
-  endDate: string,
-  today: string,
-  hasImportedEvents: boolean,
-): string {
-  if (!isDateKey(startDate) || !isDateKey(endDate) || startDate > endDate) {
-    return 'The selected calendar range is unavailable.';
-  }
-  if (!hasImportedEvents) return 'Connected, but no calendar items have been imported yet.';
-  if (startDate === endDate) {
-    return startDate === today
-      ? 'No imported calendar items today.'
-      : `No imported calendar items on ${formatDate(startDate)}.`;
-  }
-  const prefix = startDate >= today ? 'No upcoming imported calendar items' : 'No imported calendar items';
-  return `${prefix} from ${formatDate(startDate)} to ${formatDate(endDate)}.`;
-}
-
-/** Compact context for the selected calendar range; the drawer remains the full source browser. */
-export function IntegrationCalendarContext({
-  overviewState,
-  startDate,
-  endDate,
-  onOpen,
-}: {
-  overviewState: OverviewState;
-  startDate: string;
-  endDate: string;
-  onOpen: () => void;
-}) {
-  const { overview, loading, failed } = overviewState;
-  const connected = overview?.providers.some(provider => provider.connection?.state === 'connected') ?? false;
-  // Timed imports render in the primary calendar. Keep all-day and malformed
-  // source records here so they remain visible without appearing twice.
-  const allImportedEvents = (overview?.records ?? []).filter(record => record.kind === 'calendar_event');
-  const importedEvents = allImportedEvents.filter(record =>
-    record.allDay || !record.startsAt || !record.endsAt || Date.parse(record.endsAt) <= Date.parse(record.startsAt));
-  const matchingEvents = filterCalendarContextByDateRange(importedEvents, startDate, endDate);
-  const events = matchingEvents.slice(0, 8);
-  const today = dublinDateKey(new Date());
-
-  if (loading && !overview) return <p className="source-boundary">Checking calendar connections…</p>;
-  if (failed && !overview) return <p className="source-boundary source-boundary--warning">Calendar connections could not be checked. <button className="inline-action" type="button" onClick={onOpen}>Open sources</button></p>;
-  if (!connected) return null;
-  if (!matchingEvents.length && allImportedEvents.length > 0) return null;
-  return <div className="provider-calendar-context">
-    <div><span>{calendarContextHeading(startDate, endDate, today)} · read-only</span><button className="inline-action" type="button" onClick={onOpen}>Open sources</button></div>
-    {events.map(record => <p key={record.id}><strong>{record.title}</strong><small>{providerLabel(record.provider)} · {recordWhen(record)}</small></p>)}
-    {matchingEvents.length > events.length ? <p className="provider-calendar-context-empty">{matchingEvents.length - events.length} more imported item{matchingEvents.length - events.length === 1 ? '' : 's'} in this range. Open sources to review them.</p> : null}
-    {!matchingEvents.length && !allImportedEvents.length ? <p className="provider-calendar-context-empty">{emptyCalendarContextCopy(startDate, endDate, today, false)}</p> : null}
-  </div>;
 }
