@@ -26,7 +26,7 @@ export function areaForList(
   return listAreas?.[listAreaKey(provider, containerId)] ?? listAreas?.[`${provider}:${name}`] ?? defaultAreaForList(name);
 }
 
-export type CalendarContextItem = {
+type CalendarContextItem = {
   title: string;
   startsAt: string | null;
   startsOn: string | null;

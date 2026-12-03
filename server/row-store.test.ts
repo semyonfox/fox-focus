@@ -388,7 +388,7 @@ test('briefing upserts are versioned, retry-safe, active by date range, and reta
     const history = store.listChanges(0, 500).changes.filter(change => change.entityKind === 'briefing');
     assert.deepEqual(history.map(change => change.entityVersion), [1, 2]);
     assert.equal(history[0]?.snapshot?.version, 1);
-    assert.equal((history[0]?.snapshot?.entries as Array<{ title: string }>)[0]?.title, 'Dublin systems meetup');
+    assert.equal((history[0]?.snapshot?.entries as Array<{ title: string }> | undefined)?.[0]?.title, 'Dublin systems meetup');
     assert.equal(store.read().revision, workspaceRevision);
   } finally { store.close(); }
 });

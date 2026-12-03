@@ -3,7 +3,7 @@ import { type InboxItem, type ReviewOutcome, reviewOutcomes, isOneOf } from './m
 import type { HermesTask } from './hermes-model.ts';
 import { suggestReview } from './workspace-rules.ts';
 
-export const reviewOutcomeLabels: Record<ReviewOutcome, string> = {
+const reviewOutcomeLabels: Record<ReviewOutcome, string> = {
   'noise-reference': 'Noise / reference', awareness: 'Awareness',
   'proposed-commitment': 'Proposed commitment', 'existing-task-update': 'Existing-task update', 'needs-decision': 'Needs decision',
 };

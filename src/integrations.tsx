@@ -1,11 +1,11 @@
 import { CalendarDays, CheckCircle2, Link2, ListTodo, RefreshCw, ShieldCheck, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { browserTelemetryAllowed } from './telemetry.ts';
 import { setTelemetryAllowed, telemetry } from './web-telemetry.ts';
 import { isDateKey } from './calendar-time.ts';
 import {
-  areaForList, isOverview, listAreaKey,
-  type ImportedRecord, type Overview, type Provider, type ProviderStatus,
+  areaForList, listAreaKey,
+  type ImportedRecord, type Provider, type ProviderStatus,
 } from './integration-model.ts';
 import {
   areas,
@@ -17,13 +17,7 @@ import {
   type Task,
 } from './model.ts';
 import type { TaskMigrationPreview, TaskMigrationPreviewItem } from './row-model.ts';
-
-export type OverviewState = {
-  overview: Overview | null;
-  loading: boolean;
-  failed: boolean;
-  refresh: () => Promise<void>;
-};
+import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 
 type WorkspaceSnapshot = { revision: number; data: PrototypeData };
 type AdoptionPreview = {
@@ -182,10 +176,6 @@ function migrationStateLabel(state: MigrationProgress['state']): string {
   return state.charAt(0).toUpperCase() + state.slice(1);
 }
 
-export function providerLabel(provider: Provider): string {
-  return provider === 'google' ? 'Google' : 'Microsoft';
-}
-
 function formatInstant(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Time unavailable';
@@ -219,51 +209,6 @@ function connectionCopy(provider: ProviderStatus): string {
   if (provider.sync.state === 'failed') return provider.sync.lastError ?? 'The last refresh did not finish.';
   if (provider.connection.lastSyncedAt) return `Last synced ${formatInstant(provider.connection.lastSyncedAt)}.`;
   return 'Connected. First import is waiting to run.';
-}
-
-export function useOverview(open: boolean): OverviewState {
-  const [overview, setOverview] = useState<Overview | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const refreshInFlight = useRef<Promise<void> | null>(null);
-  const refresh = useCallback(() => {
-    if (refreshInFlight.current) return refreshInFlight.current;
-    setLoading(true);
-    const pending = (async () => {
-      try {
-        const response = await fetch('/api/v1/integrations');
-        const value: unknown = await response.json();
-        if (!response.ok || !isOverview(value)) throw new Error('Invalid integrations response');
-        setOverview(value);
-        setFailed(false);
-      } catch {
-        setFailed(true);
-      } finally {
-        setLoading(false);
-      }
-    })();
-    refreshInFlight.current = pending;
-    void pending.finally(() => {
-      if (refreshInFlight.current === pending) refreshInFlight.current = null;
-    });
-    return pending;
-  }, []);
-  useEffect(() => {
-    if (!open) return;
-    void refresh();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') void refresh();
-    };
-    const interval = window.setInterval(refreshWhenVisible, 60_000);
-    document.addEventListener('visibilitychange', refreshWhenVisible);
-    window.addEventListener('focus', refreshWhenVisible);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refreshWhenVisible);
-      window.removeEventListener('focus', refreshWhenVisible);
-    };
-  }, [open, refresh]);
-  return { overview, loading, failed, refresh };
 }
 
 export function IntegrationsDrawer({
@@ -359,6 +304,8 @@ export function IntegrationsDrawer({
     if (!submittedMigration && !migrationApprovalInFlight.current) { setMigrationPreview(null); setMigrationApprovalKey(''); }
     setApprovingAdoption(false);
     approvalInFlight.current = false;
+    // resets the drawer when it closes, reading the latest migration state without rerunning on it
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {
@@ -397,6 +344,8 @@ export function IntegrationsDrawer({
       }
     })();
     return () => controller.abort();
+    // reads history once per open or retry, not each time the submitted migration changes
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [migrationHistoryRetry, open]);
 
   useEffect(() => {
@@ -423,6 +372,8 @@ export function IntegrationsDrawer({
       controller.abort();
       window.clearInterval(interval);
     };
+    // polling restarts only when the migration or its state changes, not on every progress update
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [migrationProgress?.migrationId, migrationProgress?.state, open]);
 
   useEffect(() => {
@@ -564,7 +515,7 @@ export function IntegrationsDrawer({
       setMigrationProgress(value.migration);
       setSubmittedMigration(null);
       setMessage(value.migration.state === 'settled' ? 'Task migration settled.' : 'Task migration approved and queued.');
-    } catch (error) {
+    } catch {
       setMessage('Approval response was not confirmed. Check approval history before any further approval. The exact submitted identity is retained.');
     } finally {
       migrationApprovalInFlight.current = false;

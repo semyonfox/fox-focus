@@ -7,8 +7,8 @@ import type {
   TaskStatusSettlement,
 } from './row-store.ts';
 
-export const TASK_STATUS_ACTION_LEASE_MS = 2 * 60_000;
-export const TASK_STATUS_ACTION_POLL_MS = 5_000;
+const TASK_STATUS_ACTION_LEASE_MS = 2 * 60_000;
+const TASK_STATUS_ACTION_POLL_MS = 5_000;
 
 type TaskStatusConflict = Extract<TaskStatusSettlement, { outcome: 'conflict' }>;
 
@@ -16,7 +16,7 @@ export type TaskStatusExecutionResult =
   | Extract<TaskStatusSettlement, { outcome: 'succeeded' | 'failed' }>
   | Omit<TaskStatusConflict, 'current'> & { current?: TaskStatusConflict['current'] };
 
-export type TaskStatusExecutor = {
+type TaskStatusExecutor = {
   updateGoogleTaskCompletion: (input: {
     accountId: string;
     containerId: string;
@@ -77,7 +77,7 @@ type TaskActionStore = Pick<
   recoverExpiredEmailSendActions?: (now: string) => number;
 };
 
-export type TaskStatusActionWorkerOptions = {
+type TaskStatusActionWorkerOptions = {
   now?: () => Date;
   leaseMilliseconds?: number;
   pollMilliseconds?: number;
@@ -259,4 +259,3 @@ export function createTaskStatusActionWorker(
   return { runOnce, runUntilIdle, kick, start, stop };
 }
 
-export type TaskStatusActionWorker = ReturnType<typeof createTaskStatusActionWorker>;

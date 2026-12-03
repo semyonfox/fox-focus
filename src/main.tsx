@@ -49,7 +49,8 @@ import {
 } from "./calendar-time.ts";
 import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
-import { IntegrationsDrawer, providerLabel, useOverview, type OverviewState } from './integrations.tsx';
+import { IntegrationsDrawer } from './integrations.tsx';
+import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 import { areaForList, type ImportedRecord } from './integration-model.ts';
 import {
   answerJob,
@@ -811,10 +812,12 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const focusBeforeOverlay = useRef<HTMLElement | null>(null);
   const firedTransientReminderIds = useRef(new Set<string>());
   const hermesBoard = hermes.feed && hermes.feed.state !== "unavailable" ? hermes.feed.board : null;
-  const adoptedHermesIds = new Set(data.tasks.flatMap((task) => task.externalLinks ?? [])
-    .filter((link) => link.provider === "hermes")
-    .map((link) => link.externalId));
-  const hermesTasks = (hermesBoard?.tasks ?? []).filter((task) => !adoptedHermesIds.has(task.id));
+  const hermesTasks = useMemo(() => {
+    const adoptedHermesIds = new Set(data.tasks.flatMap((task) => task.externalLinks ?? [])
+      .filter((link) => link.provider === "hermes")
+      .map((link) => link.externalId));
+    return (hermesBoard?.tasks ?? []).filter((task) => !adoptedHermesIds.has(task.id));
+  }, [data.tasks, hermesBoard]);
   const hermesReminders = useMemo<DisplayReminder[]>(() =>
     (hermes.feed?.state === "connected" ? hermesTasks : []).flatMap(task =>
     task.status !== "done" && task.reminderMode !== "none"
@@ -939,8 +942,10 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       setWorkRows((current) => mergeWorkRows(current, rows));
       setWorkRowsError(false);
     };
+    let lastStarted = 0;
     const refresh = () => {
       if (rowsRefresh.current) return rowsRefresh.current;
+      lastStarted = Date.now();
       const request = loadRows(controller.signal).then((value) => {
         if (!active) return;
         updateTaskRows(value);
@@ -955,15 +960,26 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       rowsRefresh.current = request;
       return request;
     };
+    // a background tab still reads once a minute so reminders made elsewhere arrive, and catches up on return
+    const tick = () => {
+      if (document.hidden && Date.now() - lastStarted < 60_000) return;
+      void refresh();
+    };
+    const refreshWhenVisible = () => {
+      if (!document.hidden) void refresh();
+    };
     void refresh();
-    const interval = window.setInterval(refresh, hasUnsettledTaskAction || hasLiveWork ? 800 : 15_000);
+    const interval = window.setInterval(tick, hasUnsettledTaskAction || hasLiveWork ? 800 : 15_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       active = false;
       controller.abort();
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [hasUnsettledTaskAction, hasLiveWork, initial, rowsRetry]);
 
+  const creatingTask = modal?.kind === "task" && !modal.taskId;
   useEffect(() => {
     if (!initial) return;
     const controller = new AbortController();
@@ -979,7 +995,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       setTaskDestinationError(error instanceof Error ? error.message : "Google task lists are unavailable");
     }).finally(() => { if (active) setDestinationsLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [initial, destinationsRetry, modal?.kind === "task" && !modal.taskId, showIntegrations]);
+  }, [initial, destinationsRetry, creatingTask, showIntegrations]);
 
   useEffect(() => {
     if (!initial || modal?.kind !== "task" || modal.taskId) return;
@@ -1474,8 +1490,11 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const activeReminder = allReminders.find((reminder) => reminder.id === activeReminderId) ?? null;
   const microsoftConfigured = integrations.overview?.providers.some((status) =>
     status.provider === "microsoft" && status.configured) === true;
-  const importedTasks = (taskRows ? providerTaskRecords.filter((record) => record.provider !== "google") : providerTaskRecords)
-    .filter((record) => !record.adoptedTaskId && (record.provider !== "microsoft" || microsoftConfigured));
+  const hasTaskRows = taskRows !== null;
+  const importedTasks = useMemo(() =>
+    (hasTaskRows ? providerTaskRecords.filter((record) => record.provider !== "google") : providerTaskRecords)
+      .filter((record) => !record.adoptedTaskId && (record.provider !== "microsoft" || microsoftConfigured)),
+  [hasTaskRows, providerTaskRecords, microsoftConfigured]);
   const providerIsAvailable = (provider: ImportedRecord["provider"]) =>
     importedTasks.some((task) => task.provider === provider) ||
     integrations.overview?.providers.some((status) => status.provider === provider && status.connection?.state === "connected") === true;
@@ -1496,21 +1515,21 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       latestActionByTask.set(action.payload.taskId, action);
     }
   }
-  const categoryLocalTasks = taskCategory === allTaskCategories
+  const categoryLocalTasks = useMemo(() => taskCategory === allTaskCategories
     ? displayTasks
     : taskCategory === unclassifiedTaskCategory
       ? []
-      : displayTasks.filter((task) => task.area === taskCategory);
-  const categoryHermesTasks = taskCategory === allTaskCategories
+      : displayTasks.filter((task) => task.area === taskCategory), [displayTasks, taskCategory]);
+  const categoryHermesTasks = useMemo(() => taskCategory === allTaskCategories
     ? hermesTasks
     : taskCategory === unclassifiedTaskCategory
       ? hermesTasks.filter(task => hermesTaskArea(task, data.listAreas) === null)
-      : hermesTasks.filter(task => hermesTaskArea(task, data.listAreas) === taskCategory);
-  const categoryImportedTasks = taskCategory === allTaskCategories
+      : hermesTasks.filter(task => hermesTaskArea(task, data.listAreas) === taskCategory), [data.listAreas, hermesTasks, taskCategory]);
+  const categoryImportedTasks = useMemo(() => taskCategory === allTaskCategories
     ? importedTasks
     : taskCategory === unclassifiedTaskCategory
       ? []
-      : importedTasks.filter((task) => importedTaskArea(data.listAreas, task) === taskCategory);
+      : importedTasks.filter((task) => importedTaskArea(data.listAreas, task) === taskCategory), [data.listAreas, importedTasks, taskCategory]);
   const taskCategoryOptions: Array<{ id: TaskCategory; label: string }> = [
     { id: allTaskCategories, label: "All" },
     ...areas.map((area) => ({ id: area, label: area })),
@@ -1653,7 +1672,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   useEffect(() => {
     if ((taskFilter === "planned" || taskFilter === "waiting") && isExternalOnlyScope) setTaskSource(allTaskSources);
-  }, [taskFilter, taskSource]);
+  }, [isExternalOnlyScope, taskFilter]);
 
   function openWorkspaceView(section: WorkspaceView) {
     if (section === activeSection) {

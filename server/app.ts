@@ -74,7 +74,7 @@ function providerFrom(value: string): 'google' | 'microsoft' | null {
   return value === 'google' || value === 'microsoft' ? value : null;
 }
 
-export type AppOptions = {
+type AppOptions = {
   pushPublicKey?: string;
   taskStatusToken?: string;
   emailSendEnabled?: boolean;

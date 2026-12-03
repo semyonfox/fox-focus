@@ -12,16 +12,16 @@ export type StoredPushDelivery = {
   endpoint: string;
 };
 
-export type PushDeliverySummary = {
+type PushDeliverySummary = {
   due: number;
   sent: number;
   failed: number;
   removed: number;
 };
 
-export type PushReminder = Pick<Reminder, 'id' | 'title' | 'when' | 'state' | 'fireAt'>;
+type PushReminder = Pick<Reminder, 'id' | 'title' | 'when' | 'state' | 'fireAt'>;
 
-export const PUSH_DELIVERY_GRACE_MS = 24 * 60 * 60_000;
+const PUSH_DELIVERY_GRACE_MS = 24 * 60 * 60_000;
 const pushReminderTimeFormatter = new Intl.DateTimeFormat('en-IE', {
   day: 'numeric',
   month: 'short',

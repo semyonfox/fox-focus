@@ -1,4 +1,5 @@
 import { apiFetch } from "./api-transport.ts";
+import { keepEqual, mergeLatest, mergeVersioned } from "./row-client.ts";
 import { dublinDateKey, dublinDateTimeToInstant, dublinTimeValue, isDateKey } from "./calendar-time.ts";
 import { areas, isOneOf, isRecord, priorities, type Area } from "./model.ts";
 import {
@@ -27,7 +28,7 @@ import {
 
 export type TaskCreateActionRow = ActionRow & { payload: TaskCreatePayload };
 
-export type TaskCreateConflictCandidate = {
+type TaskCreateConflictCandidate = {
   externalId: string;
   title: string;
   state: "open" | "completed";
@@ -58,7 +59,7 @@ export type WorkRowsSnapshot = {
 
 export type EmailSendUiState = "disabled" | "ready" | "sending" | "reconciling" | "unknown" | "failed" | "sent";
 
-export type CreateTaskInput = TaskCreateInput;
+type CreateTaskInput = TaskCreateInput;
 
 export function preferredTaskDestination(
   destinations: readonly TaskDestination[],
@@ -219,38 +220,29 @@ function isTaskDestination(value: unknown): value is TaskDestination {
     typeof value.explicitMapping === "boolean";
 }
 
-function mergeVersioned<T extends { version: number }>(current: T[], incoming: T[], key: (row: T) => string): T[] {
-  const merged = new Map(current.map((row) => [key(row), row]));
-  for (const row of incoming) {
-    const id = key(row);
-    const previous = merged.get(id);
-    if (!previous || row.version >= previous.version) merged.set(id, row);
-  }
-  return [...merged.values()];
-}
-
 export function mergeWorkRows(current: WorkRowsSnapshot | null, incoming: WorkRowsSnapshot): WorkRowsSnapshot {
   if (!current) return incoming;
-  const drafts = new Map(current.drafts.map((draft) => [draft.id, draft]));
-  for (const draft of incoming.drafts) drafts.set(draft.id, draft);
-  const updates = new Map(current.jobUpdates.map((update) => [`${update.jobId}:${update.seq}`, update]));
-  for (const update of incoming.jobUpdates) updates.set(`${update.jobId}:${update.seq}`, update);
-  return {
-    inbox: mergeVersioned(current.inbox, incoming.inbox, (item) => item.id)
-      .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt) || first.id.localeCompare(second.id)),
-    drafts: [...drafts.values()].sort((first, second) =>
-      first.inboxId.localeCompare(second.inboxId) || first.revision - second.revision),
-    jobs: mergeVersioned(current.jobs, incoming.jobs, (job) => job.id)
-      .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt) || first.id.localeCompare(second.id)),
-    jobUpdates: [...updates.values()].sort((first, second) => first.seq - second.seq),
-    actions: mergeVersioned(current.actions, incoming.actions, (action) => action.id)
-      .sort((first, second) => first.createdAt.localeCompare(second.createdAt) || first.id.localeCompare(second.id)),
-    reminders: mergeVersioned(current.reminders, incoming.reminders, (reminder) => reminder.id)
-      .sort((first, second) => first.fireAt.localeCompare(second.fireAt) || first.id.localeCompare(second.id)),
-    briefings: mergeVersioned(current.briefings, incoming.briefings, (briefing) => briefing.day)
-      .sort((first, second) => second.day.localeCompare(first.day)),
-    capabilities: incoming.capabilities,
+  const newestFirst = (first: { updatedAt: string; id: string }, second: { updatedAt: string; id: string }) =>
+    second.updatedAt.localeCompare(first.updatedAt) || first.id.localeCompare(second.id);
+  const next: WorkRowsSnapshot = {
+    inbox: mergeVersioned(current.inbox, incoming.inbox, (item) => item.id, newestFirst),
+    drafts: mergeLatest(current.drafts, incoming.drafts, (draft) => draft.id,
+      (first, second) => first.inboxId.localeCompare(second.inboxId) || first.revision - second.revision),
+    jobs: mergeVersioned(current.jobs, incoming.jobs, (job) => job.id, newestFirst),
+    jobUpdates: mergeLatest(current.jobUpdates, incoming.jobUpdates, (update) => `${update.jobId}:${update.seq}`,
+      (first, second) => first.seq - second.seq),
+    actions: mergeVersioned(current.actions, incoming.actions, (action) => action.id,
+      (first, second) => first.createdAt.localeCompare(second.createdAt) || first.id.localeCompare(second.id)),
+    reminders: mergeVersioned(current.reminders, incoming.reminders, (reminder) => reminder.id,
+      (first, second) => first.fireAt.localeCompare(second.fireAt) || first.id.localeCompare(second.id)),
+    briefings: mergeVersioned(current.briefings, incoming.briefings, (briefing) => briefing.day,
+      (first, second) => second.day.localeCompare(first.day)),
+    capabilities: keepEqual(current.capabilities, incoming.capabilities),
   };
+  const unchanged = next.inbox === current.inbox && next.drafts === current.drafts && next.jobs === current.jobs &&
+    next.jobUpdates === current.jobUpdates && next.actions === current.actions && next.reminders === current.reminders &&
+    next.briefings === current.briefings && next.capabilities === current.capabilities;
+  return unchanged ? current : next;
 }
 
 export function dublinLocalReminderInstant(value: string): string | null {
