@@ -7,7 +7,7 @@ import { createApp } from './app.ts';
 import { createIntegrationService, integrationConfigFromEnvironment } from './integrations.ts';
 import { openStore } from './store.ts';
 import { createHermesActionClient, createHermesMirrorService, type HermesActionClient } from './hermes.ts';
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 import {
   deliverDuePushNotifications,
   deliveryKey,
