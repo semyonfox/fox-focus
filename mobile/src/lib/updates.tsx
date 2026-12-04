@@ -7,6 +7,7 @@ import { colors, radius, space } from "./theme";
 
 const native = Platform.OS !== "web";
 
+// download updates on launch or return to the foreground. Apply them on restart
 export function useAutoUpdate() {
   useEffect(() => {
     if (!native || __DEV__ || !Updates.isEnabled) return;

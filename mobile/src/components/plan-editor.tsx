@@ -69,6 +69,7 @@ export function PlanEditor({ plan, onSave }: { plan: PlanFields; onSave: (next: 
   const plannedAt = day === initialDay && time === initialTime
     ? plan.plannedAt
     : day && time ? dublinDateTimeToInstant(day, time) : null;
+  // the spring-forward gap has no instant and the repeated autumn hour has two
   // ADR-0003
   const ambiguous = Boolean(day && time && !plannedAt);
   const dirty = day !== initialDay || time !== initialTime || deadline !== plan.deadlineOn || estimate !== plan.estimateMinutes;

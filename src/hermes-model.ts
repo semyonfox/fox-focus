@@ -101,6 +101,8 @@ export type HermesCompletionResult = {
 
 export function deduplicatedProviderIdentity(task: HermesRemoteTask): string | null {
   if (!task.sourceMatchUnique || !task.sourceProvider || !task.sourceExternalId) return null;
+  // Show both records whenever their completion states disagree. Hiding one
+  // would make an unfinished action disappear from either Open or Done.
   // ADR-0001
   if (!task.sourceStatus || (task.status === "done") !== (task.sourceStatus === "completed")) return null;
   return `${task.sourceProvider}\u0000${task.sourceExternalId}`;

@@ -52,6 +52,7 @@ test('the MCP endpoint only answers its own bearer token over POST', async () =>
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
     });
     assert.equal(crossOrigin.status, 403);
+    // the owner API is untouched by the MCP token
     assert.equal((await app.request('/api/v1/rows', { headers: { authorization: `Bearer ${token}` } })).status, 401);
   } finally { store.close(); }
 });

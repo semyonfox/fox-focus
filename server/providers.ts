@@ -1,3 +1,5 @@
+// callers own OAuth, persistence and approval. Adapters keep reads field-limited
+// and expose only task creation and status changes, both verified by readback
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
@@ -148,6 +150,7 @@ export interface ImportedTask {
   readonly version: string | null;
   /** Google supplies task tombstones; Microsoft polling does not. */
   readonly isDeleted: boolean;
+  /** False for provider-owned assignments that this app must not mutate. */
   readonly completionWritable?: boolean;
 }
 
@@ -175,6 +178,7 @@ interface GoogleTaskStatusUpdateInput {
   readonly taskListId: string;
   readonly taskId: string;
   readonly state: "open" | "completed";
+  // the ETag comes from the approval preview. A content match can reconcile metadata-only changes
   readonly expectedEtag?: string;
   /** Persisted at owner approval; legacy approvals remain strict about ETags. */
   readonly expectedContentHash?: string;
@@ -815,6 +819,8 @@ async function readGoogleCalendarEventPages(
   if (result.status !== "ok") return result;
   return success("google", operation, result.pageCount, {
     events: result.value.records,
+    // Google prohibits using timeMin/timeMax with a sync token. A bounded UI
+    // window therefore must poll and must never seed the incremental cursor.
     // ADR-0003
     nextSyncToken: retainSyncToken ? result.value.finalMetadata.nextSyncToken : null,
   });
@@ -833,6 +839,8 @@ export async function listGoogleCalendarEvents(
   }, false);
 }
 
+// seed the incremental cursor from a complete snapshot
+// Google rejects time bounds when the cursor is used
 export async function listGoogleCalendarSnapshot(
   client: ProviderReadClient,
   input: GoogleCalendarSnapshotInput,
@@ -952,6 +960,8 @@ function createUnknown(
   };
 }
 
+// reconcile an ambiguous POST by nonce before considering another insert
+// only confirm creation after an exact GET
 export async function createGoogleTask(
   client: ProviderReadClient,
   input: GoogleTaskCreateInput,
@@ -1051,6 +1061,7 @@ function createCandidate(task: ImportedTask): GoogleTaskCreateCandidate {
   };
 }
 
+// search every page for the exact marker line so a retry cannot duplicate a prior insert
 export async function reconcileGoogleTaskCreate(
   client: ProviderReadClient,
   input: GoogleTaskCreateReconcileInput,
@@ -1125,6 +1136,9 @@ export async function reconcileGoogleTaskCreate(
   };
 }
 
+// persist approval before calling. Changed task content requires fresh approval
+// a metadata-only ETag change can proceed with the approved content fingerprint
+// verify the exact task with a GET before reporting success
 // ADR-0001
 export async function updateGoogleTaskStatus(
   client: ProviderReadClient,
@@ -1173,6 +1187,8 @@ export async function updateGoogleTaskStatus(
       title: currentTask.title, notes: currentTask.notes, state: currentTask.state,
       dueOn: currentTask.dueDate, parentId: currentTask.parentId,
     }) === input.expectedContentHash;
+  // Use the fresh ETag only when the persisted approval still describes this
+  // task. If-Match below catches any edit between this read and the PATCH.
   if ((input.expectedContentHash !== undefined && !contentStillMatches) ||
       (input.expectedEtag !== undefined && currentTask.version !== input.expectedEtag && !contentStillMatches)) {
     return writeFailure("conflict", "google", operation, "preflight", {
@@ -1228,7 +1244,7 @@ export async function updateGoogleTaskStatus(
     try {
       await patchResponse.body.cancel();
     } catch {
-      // verification still runs when the unused response body cannot close
+      // the status write may already have committed. Verify it even if the response body cannot close
     }
   }
 
@@ -1271,6 +1287,9 @@ function graphNextUrl(expectedPath: string, cursor: string): string | null {
   try {
     const url = new URL(cursor);
     if (url.origin !== "https://graph.microsoft.com") return null;
+    // Graph IDs are frequently base64-like strings. Its nextLink may encode
+    // those path characters differently from URL's serializer, so compare the
+    // decoded endpoint while still rejecting every other Graph route.
     // ADR-0003
     return decodeURIComponent(url.pathname) === decodeURIComponent(expectedPath)
       ? url.toString()
@@ -1408,6 +1427,8 @@ function parseMicrosoftInstant(value: unknown): string | null {
   return dateTime.timeZone === MICROSOFT_DUBLIN_TIME_ZONE ? dublinLocalInstant(dateTime.dateTime) : null;
 }
 
+// keep To Do due dates in the provider's local zone to avoid shifting the date
+// calendarView supplies Dublin all-day values, so callers must check that zone
 function parseMicrosoftDate(value: unknown, expectedTimeZone?: string): string | null {
   const dateTime = parseMicrosoftDateTime(value);
   if (dateTime === null || (expectedTimeZone !== undefined && dateTime.timeZone !== expectedTimeZone)) return null;
@@ -1533,6 +1554,7 @@ export async function listMicrosoftCalendars(
   return success("microsoft", operation, result.pageCount, { records: result.value.records });
 }
 
+// request Dublin time to preserve all-day dates across DST. Normalise timed events to UTC
 export async function listMicrosoftCalendarView(
   client: ProviderReadClient,
   input: MicrosoftCalendarViewInput,
@@ -1545,6 +1567,9 @@ export async function listMicrosoftCalendarView(
   const encodedCalendarId = encodeURIComponent(input.calendarId);
   const expectedPath = `/v1.0/me/calendars/${encodedCalendarId}/calendarView`;
   const initialUrl = graphUrl(`/me/calendars/${encodedCalendarId}/calendarView`, {
+    // Graph calendarView cannot return lastModifiedDateTime with $select. Keeping
+    // a narrow projection is more important than accepting event bodies just to
+    // obtain that optional timestamp.
     "$select": "id,subject,start,end,isAllDay,isCancelled",
     "$top": "100",
     endDateTime: range.end,
@@ -1589,6 +1614,7 @@ export async function listMicrosoftTodoLists(
   return success("microsoft", operation, result.pageCount, { records: result.value.records });
 }
 
+// keep private To Do note bodies out of the selected fields
 export async function listMicrosoftTodoTasks(
   client: ProviderReadClient,
   input: MicrosoftTodoTasksInput,
@@ -1598,6 +1624,9 @@ export async function listMicrosoftTodoTasks(
   const encodedTaskListId = encodeURIComponent(input.taskListId);
   const expectedPath = `/v1.0/me/todo/lists/${encodedTaskListId}/tasks`;
   const initialUrl = graphUrl(`/me/todo/lists/${encodedTaskListId}/tasks`, {
+    // completedDateTime is a dateTimeTimeZone value. It can carry a Windows
+    // time-zone name, which cannot be safely converted to UTC without an extra
+    // mapping dependency. Task state already tells us whether it is complete.
     "$select": "id,title,status,dueDateTime,lastModifiedDateTime",
     "$top": "100",
   });

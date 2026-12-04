@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+/** Only ignore metadata that cannot change the meaning of a status-only approval. */
 // ADR-0001
 export function taskCompletionFingerprint(task: {
   title: string;

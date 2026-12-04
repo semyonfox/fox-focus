@@ -179,6 +179,7 @@ function readHermesSnapshot(source: HermesSource): HermesMirrorSnapshot | null {
   } catch (error) {
     log("warn", "hermes board read failed", errorFields(error));
     if (transactionOpen) {
+      // the finally block closes this source connection even if rollback fails
       try { db?.exec("ROLLBACK"); } catch {}
     }
     return null;
@@ -365,6 +366,7 @@ export function createHermesMirrorService(
       };
       const receipt = readHermesActionReceipt(source, request);
       if (receipt) {
+        // the immutable receipt proves this exact approval committed even if the task was edited later
         store.finishHermesAction(action.id, "succeeded", receipt);
       }
     }
@@ -373,6 +375,8 @@ export function createHermesMirrorService(
     const snapshot = readHermesSnapshot(source);
     if (snapshot) {
       store.replaceHermesTasks(snapshot);
+      // an HTTP timeout cannot cancel a queued Hermes SQLite write
+      // later polls resolve the approval from its durable receipt
       // ADR-0001
       reconcileCompletedActions();
     } else store.markHermesUnavailable((source.now ?? (() => new Date()))().toISOString());
@@ -426,6 +430,7 @@ export function createHermesMirrorService(
         } catch (error) {
           const retryable = error instanceof HermesServiceError &&
             error.outcomeUnknown;
+          // reuse the same idempotency key because Hermes may already have committed
           if (retryable) {
             ambiguousError = error;
             if (attempt === 0) continue;
@@ -458,6 +463,8 @@ export function createHermesMirrorService(
           }
           throw new HermesServiceError(409, "Hermes applied this completion, but the task changed again. Fox Focus is showing the latest state.");
         }
+        // an unchanged readback can precede a queued write. Leave the approval
+        // unresolved for the 60-second poll to reconcile against its receipt
         store.finishHermesAction(action.id, "readback_failed", null, "remote_outcome_pending");
         throw new HermesServiceError(ambiguousError?.status ?? 502,
           current?.status === "done"
@@ -468,6 +475,7 @@ export function createHermesMirrorService(
       const next = readback.state === "connected"
         ? readback.board.tasks.find(candidate => candidate.id === taskId)
         : undefined;
+      // a validated remote result proves the approval succeeded even if a later edit changed the task
       store.finishHermesAction(action.id, "succeeded", remote);
       if (!next || next.status !== "done" || next.version !== remote.version) {
         throw new HermesServiceError(409, "Hermes applied this completion, but the task changed again. Fox Focus is showing the latest state.");

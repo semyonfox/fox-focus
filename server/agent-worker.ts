@@ -109,6 +109,7 @@ function blocks(message: JobMessageRow): Block[] {
   return message.content.filter(isBlock);
 }
 
+// this worker writes its own transcript in API shape. Check that each entry is a block before replay
 function toMessageParams(messages: JobMessageRow[]): BetaMessageParam[] {
   return messages.map(message => {
     const content = blocks(message);
@@ -219,6 +220,7 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
   async function run(job: Job, claimId: string): Promise<void> {
     let calls = 0;
     const started = performance.now();
+    // prompts, replies, usage and task text stay out of run diagnostics
     function finish(end: Parameters<AgentStore['finishAgentRun']>[2], reason?: string): void {
       store.finishAgentRun(job.id, claimId, end, now().toISOString());
       ended(end.kind, reason);
@@ -351,6 +353,7 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
 
 export type AgentWorker = ReturnType<typeof createAgentWorker>;
 
+// expose only thread entries to clients. Tool plumbing and model thinking stay server-side
 export function threadEntries(messages: JobMessageRow[]): ThreadEntry[] {
   const askIds = new Set<string>();
   const entries: ThreadEntry[] = [];

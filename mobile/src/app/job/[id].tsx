@@ -48,6 +48,7 @@ export default function JobScreen() {
     return ok;
   };
 
+  // settling the thread has no effect on the linked Google task
   const settle = (outcome: JobOutcome) => {
     void act(() => settleJob(job, outcome), outcome === "accepted" ? "Settled" : "Dropped").then(ok => { if (ok) router.back(); });
   };

@@ -11,6 +11,8 @@ if (dsn) {
     dsn,
     environment: process.env.SENTRY_ENVIRONMENT ?? 'production',
     release: process.env.SENTRY_RELEASE || undefined,
+    // tasks, mail and calendars are private. Send stack traces with source context
+    // and exclude request data, locals and model inputs and outputs
     // ADR-0002
     dataCollection: {
       userInfo: false,
@@ -26,6 +28,7 @@ if (dsn) {
     },
     tracesSampleRate,
     integrations: defaults => [
+      // the Anthropic integration would attach Fox prompts and replies to spans
       ...defaults.filter(integration => integration.name !== 'Anthropic_AI' && integration.name !== 'Http'),
       // the container healthcheck hits /healthz every 30 seconds and would eat the span quota
       Sentry.httpIntegration({ ignoreIncomingRequests: url => new URL(url, 'http://local').pathname === '/healthz' }),

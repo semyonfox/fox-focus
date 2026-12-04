@@ -8,6 +8,7 @@ import { DayField } from "./plan-editor";
 import { TaskCreationPreview } from "./task-creation-preview";
 import { Actions, Button, Chip, Field, Panel, T } from "./ui";
 
+// keep the exact outgoing fields and destination visible before the owner approves creation
 export function NewTask({ onClose }: { onClose: () => void }) {
   const { rows } = useStore();
   const [title, setTitle] = useState("");

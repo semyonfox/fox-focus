@@ -157,6 +157,7 @@ export function addCalendarMonths(dateKey: string, delta: number): string {
   return result;
 }
 
+// return null for DST gaps and repeated times so callers cannot silently choose an instant
 // ADR-0003
 export function dublinDateTimeToInstant(dateKey: string, time: string): string | null {
   const date = parseDateKey(dateKey);

@@ -12,19 +12,24 @@ services:
       HERMES_KANBAN_DB: ${HERMES_KANBAN_DB:-}
       HERMES_ACTION_API_URL: ${HERMES_ACTION_API_URL:-}
       HERMES_ACTION_TOKEN_FILE: ${HERMES_ACTION_TOKEN_FILE:-}
-      # an empty service-token file setting leaves the scoped API on owner Basic auth
+      # a host token file lets Hermes call six scoped API routes
+      # leave it empty to require owner Basic auth on those routes
       HERMES_STATUS_TOKEN_FILE: ${HERMES_STATUS_TOKEN_FILE_HOST:+/run/secrets/fox-focus/hermes-status-token}
-      # enable only after verifying the Hermes executor and setting its status-token file
+      # keep mail dispatch off until the Hermes executor is verified
+      # enabling dispatch also requires HERMES_STATUS_TOKEN_FILE_HOST
       EMAIL_SEND_ENABLED: ${EMAIL_SEND_ENABLED:-false}
+      # a DSN enables Sentry errors and sampled traces. Without one, nothing is sent
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
       SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.05}
-      # without a mounted key, the worker stays off and makes no Claude calls
+      # with no mounted key, Fox stays unavailable and makes no Claude API calls
       ANTHROPIC_API_KEY_FILE: ${ANTHROPIC_API_KEY_FILE_HOST:+/run/secrets/fox-focus/anthropic-api-key}
       FOX_AGENT_DAILY_BUDGET_USD: ${FOX_AGENT_DAILY_BUDGET_USD:-5}
       FOX_AGENT_CONCURRENCY: ${FOX_AGENT_CONCURRENCY:-3}
-      # without a mounted owner token, the MCP endpoint stays off
+      # /mcp stays off until you mount a separate owner token for Claude Code or another MCP client
       MCP_TOKEN_FILE: ${MCP_TOKEN_FILE_HOST:+/run/secrets/fox-focus/mcp-token}
+      # OAuth reads individual read-only files. Keep them outside the repository
+      # and avoid mounting an entire credential directory such as Hermes provider state
       # ADR-0002
       APP_BASE_URL: ${APP_BASE_URL:-}
       GOOGLE_OAUTH_CLIENT_FILE: /run/secrets/fox-focus/google-client.json
@@ -35,6 +40,8 @@ services:
       # Set HERMES_BOARD_DIR to a board directory to enable the optional feed.
       # The empty default keeps this public Compose file portable.
       - ${HERMES_BOARD_DIR:-./empty-hermes-board}:/hermes/personal-tasks:ro
+      # bind only the three OAuth files Fox Focus needs
+      # the default placeholders keep OAuth off in a local-only workspace
       - ${GOOGLE_OAUTH_CLIENT_FILE_HOST:-./empty-oauth/google-client.placeholder}:/run/secrets/fox-focus/google-client.json:ro
       - ${MICROSOFT_OAUTH_CLIENT_FILE_HOST:-./empty-oauth/microsoft-client.placeholder}:/run/secrets/fox-focus/microsoft-client.json:ro
       - ${OAUTH_TOKEN_KEY_FILE_HOST:-./empty-oauth/token-key.placeholder}:/run/secrets/fox-focus/token-key:ro

@@ -6,6 +6,7 @@ export function log(level: LogLevel, message: string, fields: LogFields = {}): v
   process.stdout.write(`${JSON.stringify({ ...fields, time: new Date().toISOString(), level, message })}\n`);
 }
 
+// provider error messages can quote private data. Log only the type, code and HTTP status
 export function errorFields(error: unknown): LogFields {
   if (!(error instanceof Error)) return { error: typeof error };
   const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined;

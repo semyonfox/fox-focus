@@ -264,6 +264,9 @@ function eventIsCurrentAt(event: TimelineEvent, now: Date, legacyDate: string): 
 function eventOccursOnDate(event: TimelineEvent, date: string, legacyDate: string): boolean {
   const start = eventStartInstant(event, legacyDate);
   const bounds = dublinDayBounds(date);
+  // Legacy wall times can be ambiguous during the repeated Dublin hour.
+  // Keep those rows on their stored day even though they cannot be labelled
+  // as current until the owner saves an exact instant.
   // ADR-0003
   if (!start) return eventDateKey(event, legacyDate) === date;
   if (!bounds) return false;
@@ -1588,6 +1591,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       : [];
   }, [categoryImportedTasks, taskFilter, todayDate]);
 
+  // Stable provider IDs survive title and list changes. A completed Hermes
+  // mirror must not hide a still-open authoritative provider task.
   // ADR-0001
   const hermesProviderIdentities = new Set(hermesTasks.flatMap(task => {
     const identity = deduplicatedProviderIdentity(task);
@@ -2557,6 +2562,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       return;
     }
     setEditingHermesTaskId(null);
+    // linked mail and tasks default to Hermes, which holds their context
     // ADR-0004
     const foxAvailable = workRows?.capabilities.assistants.some(assistant => assistant.id === "fox" && assistant.available) === true;
     const assistant = input.assistant ?? (input.inboxId || input.taskId || !foxAvailable ? "hermes" : "fox");
@@ -2658,6 +2664,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         : `job:${job.id}`;
   }
 
+  // settling a thread has no effect on the linked Google task
   function settleSelectedJob(job: Job, outcome: "accepted" | "dropped") {
     const threadKey = threadKeyForJob(job);
     void runWorkMutation(threadKey, () => settleJob(job, outcome), outcome === "accepted" ? "Settled." : "Dropped.").then((settled) => {

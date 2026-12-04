@@ -197,6 +197,7 @@ export function assistantAvailable(rows: Rows, assistant: AssistantId): boolean 
   return rows.capabilities.assistants.some(candidate => candidate.id === assistant && candidate.available);
 }
 
+// linked requests default to Hermes because it holds the mail and task context
 export function defaultAssistant(rows: Rows, linked: boolean): AssistantId {
   return linked || !assistantAvailable(rows, "fox") ? "hermes" : "fox";
 }

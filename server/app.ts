@@ -110,6 +110,8 @@ export function createApp(
   integrations?: IntegrationService,
   options: AppOptions = {},
 ) {
+  // keep existing eight-character passwords bootable
+  // new passwords have 43 characters and operator guidance requires at least 24
   // ADR-0002
   if (password.length < 8) throw new Error('Workspace password must have at least 8 characters');
   if (options.taskStatusToken !== undefined && options.taskStatusToken.length < 24) {
@@ -134,6 +136,7 @@ export function createApp(
     c.header('X-Request-Id', requestId);
     if (c.req.path === '/healthz') return;
     const status = c.res.status;
+    // the route pattern, never the raw path or query, so ids and dates stay out of the logs
     log(status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', 'request', {
       request_id: requestId,
       method: c.req.method,
@@ -191,7 +194,8 @@ export function createApp(
   });
   app.use('/api/*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
-    // browser mutations need the owner origin. Non-browser Basic auth clients send no Origin.
+    // browser mutations must come from the owner origin. Basic auth clients can omit Origin
+    // keep cross-origin browser writes and cookie-only writes unsupported
     const origin = c.req.header('Origin');
     const host = c.req.header('Host');
     if (!['GET', 'HEAD'].includes(c.req.method) && origin) {
@@ -713,6 +717,7 @@ export function createApp(
     store.deletePushSubscription(body.endpoint);
     return c.json({ ok: true });
   });
+  // hide frozen Hermes sources once Google Tasks owns their migrated state
   const withoutMigratedHermesTasks = (feed: HermesFeed): HermesFeed => {
     if (!feed.board) return feed;
     const board = feed.board;
@@ -1047,6 +1052,7 @@ export function createApp(
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
+    // send the stack only to Sentry when enabled. Keep the local log to route and error metadata
     Sentry.captureException(error);
     log('error', 'request failed', { request_id: c.get('requestId'), route: routePath(c, -1), ...errorFields(error) });
     return c.json({ error: 'Request failed' }, 500);
