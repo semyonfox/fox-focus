@@ -177,10 +177,9 @@ function readHermesSnapshot(source: HermesSource): HermesMirrorSnapshot | null {
       },
     };
   } catch (error) {
-    // the board shows as unavailable either way, but the log says why
     log("warn", "hermes board read failed", errorFields(error));
     if (transactionOpen) {
-      try { db?.exec("ROLLBACK"); } catch { /* the source connection is discarded below */ }
+      try { db?.exec("ROLLBACK"); } catch {}
     }
     return null;
   } finally {
@@ -188,7 +187,6 @@ function readHermesSnapshot(source: HermesSource): HermesMirrorSnapshot | null {
   }
 }
 
-/** Kept as a small adapter for callers that only need a one-off read. */
 export function readHermesFeed(source: HermesSource): HermesFeed {
   const snapshot = readHermesSnapshot(source);
   if (!snapshot) {
@@ -367,8 +365,6 @@ export function createHermesMirrorService(
       };
       const receipt = readHermesActionReceipt(source, request);
       if (receipt) {
-        // The immutable receipt proves this exact approval committed. Later
-        // task edits affect the current checkbox, not the action's history.
         store.finishHermesAction(action.id, "succeeded", receipt);
       }
     }
@@ -377,9 +373,7 @@ export function createHermesMirrorService(
     const snapshot = readHermesSnapshot(source);
     if (snapshot) {
       store.replaceHermesTasks(snapshot);
-      // A local HTTP timeout cannot cancel Hermes's synchronous SQLite write.
-      // Reconcile its durable receipt on later polls instead of recording a
-      // false failure while the remote request may still be waiting on a lock.
+      // ADR-0001
       reconcileCompletedActions();
     } else store.markHermesUnavailable((source.now ?? (() => new Date()))().toISOString());
     return withCapabilities(store.readHermesFeed());
@@ -432,9 +426,6 @@ export function createHermesMirrorService(
         } catch (error) {
           const retryable = error instanceof HermesServiceError &&
             error.outcomeUnknown;
-          // A timeout or lost response is ambiguous: Hermes may have committed
-          // before transport failed. Replaying this idempotency key is how we
-          // obtain a conclusive result without applying the transition twice.
           if (retryable) {
             ambiguousError = error;
             if (attempt === 0) continue;
@@ -467,10 +458,6 @@ export function createHermesMirrorService(
           }
           throw new HermesServiceError(409, "Hermes applied this completion, but the task changed again. Fox Focus is showing the latest state.");
         }
-        // Even an unchanged readback is not proof of rejection: the aborted
-        // request may still be queued behind Hermes's SQLite writer. Keep the
-        // approval unresolved and let the 60-second poll reconcile its exact
-        // receipt if that request commits later.
         store.finishHermesAction(action.id, "readback_failed", null, "remote_outcome_pending");
         throw new HermesServiceError(ambiguousError?.status ?? 502,
           current?.status === "done"
@@ -481,9 +468,6 @@ export function createHermesMirrorService(
       const next = readback.state === "connected"
         ? readback.board.tasks.find(candidate => candidate.id === taskId)
         : undefined;
-      // A validated response or receipt proves that the exact approved action
-      // committed even when a later edit means it is no longer the current
-      // task version.
       store.finishHermesAction(action.id, "succeeded", remote);
       if (!next || next.status !== "done" || next.version !== remote.version) {
         throw new HermesServiceError(409, "Hermes applied this completion, but the task changed again. Fox Focus is showing the latest state.");

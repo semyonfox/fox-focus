@@ -1,5 +1,3 @@
-// blocks staged files over the token budget, counting tokens as bytes / 4
-// usage: node scripts/check-token-size.mjs [--list | --update-baseline]
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, extname } from "node:path";
@@ -40,7 +38,6 @@ function trackedPaths() {
     return git(["ls-files", "-z"]).toString().split("\0").filter(Boolean);
 }
 
-// staged blob for hook runs, working tree for --list and --update-baseline
 function readContent(path, staged) {
     return staged ? git(["cat-file", "blob", `:${path}`]) : readFileSync(path);
 }
@@ -198,7 +195,6 @@ function listTracked() {
     return 0;
 }
 
-// lowers sizes and drops entries for files now under the limit or deleted, never raises or adds
 function updateBaseline() {
     const baseline = readBaseline(false);
     const current = new Map(oversized(trackedPaths(), false).map(({ path, size }) => [path, size]));

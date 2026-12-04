@@ -52,7 +52,6 @@ test('the MCP endpoint only answers its own bearer token over POST', async () =>
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
     });
     assert.equal(crossOrigin.status, 403);
-    // the owner API is untouched by the MCP token
     assert.equal((await app.request('/api/v1/rows', { headers: { authorization: `Bearer ${token}` } })).status, 401);
   } finally { store.close(); }
 });
@@ -92,7 +91,6 @@ test('MCP tools start, read, answer, settle, snooze and dismiss threads without 
     assert.equal(started.structuredContent?.assistant, 'fox');
     assert.equal(kicks(), 1);
 
-    // simulate Fox asking a question
     const claim = store.claimNextAgentJob('fox', at, 60_000);
     assert.ok(claim);
     store.appendAgentMessage(claim.job.id, claim.claimId, {

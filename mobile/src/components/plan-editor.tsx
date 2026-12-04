@@ -57,7 +57,6 @@ export function DayField({ label, value, onChange }: { label: string; value: str
   );
 }
 
-// planned day, optional Dublin time, deadline and estimate; the server keeps one of plannedOn or plannedAt
 export function PlanEditor({ plan, onSave }: { plan: PlanFields; onSave: (next: PlanFields) => Promise<boolean> }) {
   const initialDay = plan.plannedAt ? dublinDateKey(new Date(plan.plannedAt)) : plan.plannedOn;
   const initialTime = plan.plannedAt ? dublinTimeValue(plan.plannedAt) : null;
@@ -70,7 +69,7 @@ export function PlanEditor({ plan, onSave }: { plan: PlanFields; onSave: (next: 
   const plannedAt = day === initialDay && time === initialTime
     ? plan.plannedAt
     : day && time ? dublinDateTimeToInstant(day, time) : null;
-  // a wall time inside the spring-forward gap or the repeated autumn hour has no single instant
+  // ADR-0003
   const ambiguous = Boolean(day && time && !plannedAt);
   const dirty = day !== initialDay || time !== initialTime || deadline !== plan.deadlineOn || estimate !== plan.estimateMinutes;
 

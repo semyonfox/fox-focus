@@ -1130,9 +1130,6 @@ test('Google completion still rejects an edit racing the rebased conditional wri
   assert.equal(transport.requests.filter(request => request.init.method === 'PATCH').length, 1);
 });
 
-// the only outbound writes are the approved Google task create and status change, the
-// OAuth token exchange and the Hermes completion bridge. a new method here is a new
-// provider write path and needs its own approval flow first
 test("server code sends no provider write beyond the approved ones", () => {
   const dir = new URL("./", import.meta.url);
   const calls: string[] = [];

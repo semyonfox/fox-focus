@@ -9,17 +9,15 @@ import type { Connection } from "./settings";
 const timeoutMs = 15_000;
 
 function basicAuth({ username, password }: Connection): string {
-  // utf-8 safe base64 of user:password
   let binary = "";
   for (const byte of new TextEncoder().encode(`${username}:${password}`)) binary += String.fromCharCode(byte);
   return `Basic ${btoa(binary)}`;
 }
 
-// points the shared web clients at the server with the owner login
 export function configureServer(connection: Connection | null): void {
   setApiFetch(async (path, init = {}) => {
     if (!connection) throw new Error("Connect to Fox Focus in Settings");
-    // react native's fetch turns cache: no-store into a query param, and the server never caches anyway
+    // React Native serialises the browser cache option into the request query
     const { cache: _cache, signal, headers, ...rest } = init;
     const merged = new Headers(headers);
     merged.set("Authorization", basicAuth(connection));
@@ -60,7 +58,6 @@ export function errorText(value: unknown): string | null {
     : null;
 }
 
-// list names and failed scopes come from the freshness rows
 function scopes(value: unknown): Pick<Rows, "listNames" | "failedScopes"> {
   const listNames: Record<string, string> = {};
   const failedScopes: string[] = [];
@@ -77,11 +74,10 @@ function scopes(value: unknown): Pick<Rows, "listNames" | "failedScopes"> {
   return { listNames, failedScopes };
 }
 
-// one read of /api/v1/rows, validated by the same parsers the web app uses
 export async function fetchRows(): Promise<Rows> {
   const response = await apiFetch("/api/v1/rows");
   let value: unknown = null;
-  try { value = await response.json(); } catch { /* handled below */ }
+  try { value = await response.json(); } catch {}
   if (!response.ok) throw new Error(errorText(value) ?? `Fox Focus answered ${response.status}`);
   if (value === null) throw new Error("This server doesn't have the row API");
   const work = parseWorkRows(value);
@@ -95,7 +91,6 @@ export type CalendarSource = {
   legacyTasks: PrototypeData["tasks"];
   listAreas: PrototypeData["listAreas"];
   records: ImportedRecord[];
-  // either source failed; what did load is still shown
   failed: boolean;
 };
 
@@ -108,12 +103,10 @@ async function readJson(path: string): Promise<unknown> {
   return value;
 }
 
-// local blocks from the workspace and read-only imported calendars, the same sources the web calendar uses
 export async function fetchCalendar(): Promise<CalendarSource> {
   const [workspace, integrations] = await Promise.allSettled([readJson("/api/v1/workspace"), readJson("/api/v1/integrations")]);
   const data = workspace.status === "fulfilled" && isRecord(workspace.value) && isPrototypeData(workspace.value.data) ? workspace.value.data : null;
   const overview = integrations.status === "fulfilled" && isOverview(integrations.value) ? integrations.value : null;
-  // the web hides providers this server has not configured
   const configured = new Set(overview?.providers.filter(provider => provider.configured).map(provider => provider.provider) ?? []);
   return {
     events: data?.events ?? [],

@@ -6,7 +6,7 @@ import { buildWorkThreads, hermesThreadEntries, latestSendActions, type WorkThre
 import { threadEntries } from './agent-worker.ts';
 import type { Store } from './store.ts';
 
-// a stateless, tools-only MCP server over Streamable HTTP; JSON responses, no SSE stream
+// ADR-0004
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 type McpStore = Pick<Store,
@@ -120,7 +120,6 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
   function findThread(key: string): WorkThread {
     const thread = threads().find(candidate => candidate.key === key);
     if (thread) return thread;
-    // a settled email-linked request is folded into its email thread in the list; keep its own key usable
     const job = key.startsWith('job:') ? store.getJob(key.slice('job:'.length)) : null;
     if (job) return buildWorkThreads([], [job], new Map(), options.now().getTime())[0] ?? missing(key);
     return missing(key);
@@ -159,7 +158,6 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
     if (thread.job) return store.getJob(thread.job.id);
     const item = thread.item;
     if (!item || !includeSettled) return null;
-    // the latest request about this email, even once settled, so it can be read and reopened
     return store.listJobs().filter(job => job.inboxId === item.id && !job.taskId)
       .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt))[0] ?? null;
   }
@@ -264,7 +262,6 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
     }
   }
 
-  // handles one JSON-RPC message; notifications return null
   function handle(message: unknown): Record<string, unknown> | null {
     if (!isRecord(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
       return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };

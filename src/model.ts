@@ -29,16 +29,13 @@ export type Task = {
   priority: Priority;
   completed: boolean;
   scheduledTime: string | null;
-  /** Retained while dated week-planning rows are migrated to exact event instants. */
   scheduledDate?: string;
   linkedEventId?: string;
   origin: TaskOrigin;
   source?: string;
   /** Creation instant for ordering; omitted on legacy workspace records. */
   createdAt?: string;
-  /** Exact local deadline. The legacy `due` label stays readable during migration. */
   deadlineDate?: string;
-  /** Completion instant retained as part of Fox Focus task history. */
   completedAt?: string;
   /** Optional provenance. Native task behaviour never depends on this being present. */
   externalLinks?: TaskExternalLink[];
@@ -71,7 +68,6 @@ type TimelineEventBase = {
   taskId?: string;
 };
 
-/** New calendar blocks store an exact instant. Dated and time-only legacy rows remain readable. */
 export type TimelineEvent = TimelineEventBase & (
   | { startsAt: string; start?: never; date?: never }
   | { startsAt?: never; start: string; date?: string }
@@ -315,16 +311,11 @@ const monthIndex: Record<string, number> = {
   Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11,
 };
 
-/** Keeps the existing human-readable deadline ordering used by the task UI. */
 function taskDueWeight(due: string): number {
   return dueOrdering[due] ?? 3;
 }
 
-/**
- * Hermes annotations currently store a concise display label rather than a
- * structured deadline. Recognise the date labels produced by Fox Focus so
- * `Due first` remains chronological instead of falling back to creation time.
- */
+// ADR-0003
 function taskDueTimestamp(due: string, referenceDate: string | undefined): number | null {
   if (!referenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) return null;
   const reference = new Date(`${referenceDate}T00:00:00Z`);
@@ -350,7 +341,6 @@ function taskDueTimestamp(due: string, referenceDate: string | undefined): numbe
   return candidates[0]?.getTime() ?? null;
 }
 
-/** Sorts earlier/current deadlines first, then newest-created, then task ID. */
 export function compareTasksByDue(first: Task, second: Task, referenceDate?: string): number {
   if (first.deadlineDate !== undefined || second.deadlineDate !== undefined) {
     if (first.deadlineDate === undefined) return 1;
@@ -369,7 +359,6 @@ export function compareTasksByDue(first: Task, second: Task, referenceDate?: str
     compareTasksByCreatedAt(first, second) || first.id.localeCompare(second.id);
 }
 
-/** Sorts newest tasks first; legacy tasks without timestamps sort after timestamped ones. */
 export function compareTasksByCreatedAt(first: Task, second: Task): number {
   const firstTime = first.createdAt === undefined ? Number.NEGATIVE_INFINITY : Date.parse(first.createdAt);
   const secondTime = second.createdAt === undefined ? Number.NEGATIVE_INFINITY : Date.parse(second.createdAt);

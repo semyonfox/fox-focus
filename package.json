@@ -11,6 +11,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "start": "node --import ./server/instrument.ts server/index.ts",
     "test": "node --test server/*.test.ts",
+    "lint:comments": "node scripts/check-comments.mjs",
     "lint": "oxlint --deny-warnings src server vite.config.ts",
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",

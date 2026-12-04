@@ -80,9 +80,7 @@ type AppOptions = {
   emailSendEnabled?: boolean;
   now?: () => Date;
   actionWorker?: { kick: () => void };
-  // the in-process Claude worker for Fox threads; absent when no API key is configured
   agentWorker?: { kick: () => void };
-  // owner-scoped bearer token for the /mcp endpoint; the endpoint is off without it
   mcpToken?: string;
 };
 
@@ -112,9 +110,7 @@ export function createApp(
   integrations?: IntegrationService,
   options: AppOptions = {},
 ) {
-  // Existing self-hosted workspaces accepted eight-character passwords. Keep
-  // those installations bootable; new passwords are still generated at 43
-  // characters and the operator guidance requires at least 24.
+  // ADR-0002
   if (password.length < 8) throw new Error('Workspace password must have at least 8 characters');
   if (options.taskStatusToken !== undefined && options.taskStatusToken.length < 24) {
     throw new Error('Hermes API token must have at least 24 characters');
@@ -138,7 +134,6 @@ export function createApp(
     c.header('X-Request-Id', requestId);
     if (c.req.path === '/healthz') return;
     const status = c.res.status;
-    // the route pattern, never the raw path or query, so ids and dates stay out of the logs
     log(status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', 'request', {
       request_id: requestId,
       method: c.req.method,
@@ -196,8 +191,7 @@ export function createApp(
   });
   app.use('/api/*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
-    // Browser mutations must originate on this origin. Agents use Basic auth
-    // without an Origin header. No permissive CORS or cookie-only write path.
+    // browser mutations need the owner origin. Non-browser Basic auth clients send no Origin.
     const origin = c.req.header('Origin');
     const host = c.req.header('Host');
     if (!['GET', 'HEAD'].includes(c.req.method) && origin) {
@@ -719,7 +713,6 @@ export function createApp(
     store.deletePushSubscription(body.endpoint);
     return c.json({ ok: true });
   });
-  // migrated tasks live in Google Tasks now and are frozen here, so the board stops listing them
   const withoutMigratedHermesTasks = (feed: HermesFeed): HermesFeed => {
     if (!feed.board) return feed;
     const board = feed.board;
@@ -1027,7 +1020,6 @@ export function createApp(
       })) {
       return c.json({ error: 'Inbox source content uses versioned row routes; only local review decisions can change here' }, 403);
     }
-    // Fixture calendar context stands in for authoritative imported records.
     const imported = current.data.events.filter(e => !e.editable);
     if (imported.some(e => JSON.stringify(data.events.find(next => next.id === e.id)) !== JSON.stringify(e)) ||
       data.events.some(e => !e.editable && !imported.some(previous => previous.id === e.id))) {
@@ -1055,7 +1047,6 @@ export function createApp(
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
-    // the stack goes to Sentry, the log line only says which route failed and with what type
     Sentry.captureException(error);
     log('error', 'request failed', { request_id: c.get('requestId'), route: routePath(c, -1), ...errorFields(error) });
     return c.json({ error: 'Request failed' }, 500);

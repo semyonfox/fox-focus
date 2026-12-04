@@ -7,7 +7,6 @@ type TimedEntry = { id: string; date: string; time: string; duration: number; st
 type PositionedEntry<T> = { entry: T; start: number; end: number; column: number; columns: number };
 export const minuteOfDay = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
-// clip crossing-midnight events to each displayed Dublin day
 export function daySegment(entry: TimedEntry, date: string): { start: number; end: number } | null {
   let endDate: string;
   let endMinute: number;
@@ -56,7 +55,6 @@ export type CalendarEntry = {
   local?: TimelineEvent;
 };
 
-// local blocks and imported calendar records as one list, shared by the web and Android calendars
 export function calendarEntries(events: TimelineEvent[], records: ImportedRecord[], today: string): CalendarEntry[] {
   return [
     ...events.map(event => ({

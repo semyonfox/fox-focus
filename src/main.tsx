@@ -134,13 +134,10 @@ function loadTheme(): ResolvedTheme {
   try {
     const stored = window.localStorage.getItem(themeStorageKey);
     if (stored === "light" || stored === "black") return stored;
-  } catch {
-    // use the system preference when storage is restricted
-  }
+  } catch {}
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "black" : "light";
 }
 
-// a thread title is the first line of the request, kept to one short line
 function threadTitleFrom(text: string): string {
   const line = text.trim().split(/\r?\n/)[0]?.replace(/\s+/g, " ") ?? "";
   return line.length <= 80 ? line || "New thread" : `${line.slice(0, 79)}…`;
@@ -267,9 +264,7 @@ function eventIsCurrentAt(event: TimelineEvent, now: Date, legacyDate: string): 
 function eventOccursOnDate(event: TimelineEvent, date: string, legacyDate: string): boolean {
   const start = eventStartInstant(event, legacyDate);
   const bounds = dublinDayBounds(date);
-  // Legacy wall times can be ambiguous during the repeated Dublin hour.
-  // Keep those rows on their stored day even though they cannot be labelled
-  // as current until the owner saves an exact instant.
+  // ADR-0003
   if (!start) return eventDateKey(event, legacyDate) === date;
   if (!bounds) return false;
   const startTime = Date.parse(start);
@@ -918,9 +913,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     }
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(data));
-    } catch {
-      // A restricted browser can still use the prototype for the current session.
-    }
+    } catch {}
   }, [data, initial]);
 
   const hasUnsettledTaskAction = taskRows?.actions.some((action) =>
@@ -1479,7 +1472,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const selectedWorkIndex = selectedWorkThread
     ? visibleWorkThreads.findIndex((thread) => thread.key === selectedWorkThread.key)
     : -1;
-  // Fox transcripts load on demand; a new job version means the agent or owner moved the thread on
   const foxThreadStamps = useMemo(() => (workRows?.jobs ?? [])
     .filter(job => job.assistant === "fox" && (job.state !== "settled" || job.id === selectedWorkThread?.job?.id))
     .map(job => ({ id: job.id, stamp: `${job.version}:${job.updatedAt}` })), [selectedWorkThread?.job?.id, workRows?.jobs]);
@@ -1491,7 +1483,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       threadLoads.current.add(key);
       loadJobThread(id).then(entries => {
         setThreadEntries(current => ({ ...current, [id]: { stamp, entries } }));
-      }).catch(() => { /* the next rows refresh retries */ }).finally(() => threadLoads.current.delete(key));
+      }).catch(() => {}).finally(() => threadLoads.current.delete(key));
     }
   }, [foxThreadStamps, threadEntries]);
   const selectedWorkItem = selectedWorkThread?.item ?? null;
@@ -1596,8 +1588,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       : [];
   }, [categoryImportedTasks, taskFilter, todayDate]);
 
-  // Stable provider IDs survive title and list changes. A completed Hermes
-  // mirror must not hide a still-open authoritative provider task.
+  // ADR-0001
   const hermesProviderIdentities = new Set(hermesTasks.flatMap(task => {
     const identity = deduplicatedProviderIdentity(task);
     return identity ? [identity] : [];
@@ -2566,7 +2557,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       return;
     }
     setEditingHermesTaskId(null);
-    // linked email and task requests stay with Hermes, which holds the mail and task context
+    // ADR-0004
     const foxAvailable = workRows?.capabilities.assistants.some(assistant => assistant.id === "fox" && assistant.available) === true;
     const assistant = input.assistant ?? (input.inboxId || input.taskId || !foxAvailable ? "hermes" : "fox");
     setJobComposer({ ...input, assistant, idempotencyKey: makeId("job-request") });
@@ -2667,7 +2658,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         : `job:${job.id}`;
   }
 
-  // settle is a single "done and dealt with" action; it never completes the linked Google task
   function settleSelectedJob(job: Job, outcome: "accepted" | "dropped") {
     const threadKey = threadKeyForJob(job);
     void runWorkMutation(threadKey, () => settleJob(job, outcome), outcome === "accepted" ? "Settled." : "Dropped.").then((settled) => {

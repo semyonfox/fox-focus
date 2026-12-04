@@ -292,10 +292,6 @@ function providerConfigFromEnvironment(
   };
 }
 
-/**
- * Reads only named private configuration inputs. It never reports their values
- * and leaves a provider unavailable when its own credentials are absent.
- */
 export function integrationConfigFromEnvironment(environment: NodeJS.ProcessEnv = process.env): IntegrationConfig | null {
   const baseUrl = appBaseUrl(environment.APP_BASE_URL);
   const tokenMasterKey = readSecretText(environment.OAUTH_TOKEN_KEY_FILE);
@@ -355,10 +351,7 @@ function scopesStayWithinRequest(
   requested: readonly string[],
 ): boolean {
   if (granted === undefined) return true;
-  // Semyon explicitly authorises keeping any scopes Google returns from this
-  // account's consent screen. Fox Focus still exposes only its own narrowly
-  // implemented operations; an unused Google scope does not create an API or
-  // executor inside this app.
+  // ADR-0002
   if (provider === 'google') return true;
   return granted.every(scope => requested.includes(scope));
 }
@@ -377,9 +370,6 @@ function connectionToken(
     };
   } catch {
     try {
-      // Before connection generations existed, the provider name was the AAD
-      // connection identifier. Open that authenticated legacy envelope once,
-      // then immediately bind it to the migrated generation identifier.
       const tokens = openOAuthTokenSet(connection.tokenEnvelope, config.tokenMasterKey, { provider, connectionId: provider });
       const migratedConnection = {
         ...connection,
@@ -441,7 +431,7 @@ async function readGoogleAccountId(
     return null;
   }
   if (!response.ok) {
-    try { await response.body?.cancel(); } catch { /* the identity read already failed */ }
+    try { await response.body?.cancel(); } catch {}
     return null;
   }
   try {
@@ -947,9 +937,6 @@ export function createIntegrationService(store: Store, input: IntegrationConfig)
       if (!scopesStayWithinRequest(provider, exchanged.tokens.scopes, settings.scopes)) {
         return { outcome: 'failed', notice: 'The provider returned more access than Fox Focus requested. Review consent and try again.' };
       }
-      // A new authorization-code grant can represent a different account. Do
-      // not silently retain the previous account's refresh token when this
-      // grant did not provide its own offline authorization.
       const tokens = exchanged.tokens;
       if (!tokens.refreshToken) {
         return { outcome: 'failed', notice: 'The provider did not grant offline access. Reconnect and approve access again.' };
@@ -972,7 +959,6 @@ export function createIntegrationService(store: Store, input: IntegrationConfig)
           ? { outcome: 'failed', notice: `${providerNames[provider]} needs to be reconnected before it can import data.` }
           : { outcome: 'connected', notice: `${providerNames[provider]} connected. The first import can be retried from Fox Focus.` };
     } catch (error) {
-      // OAuth failures deliberately stay generic: callbacks can contain codes.
       if (error instanceof OAuthSecurityError) return { outcome: 'failed', notice: 'This connection link could not be verified. Start again.' };
       return { outcome: 'failed', notice: 'The provider connection could not be completed. Try again.' };
     }

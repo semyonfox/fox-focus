@@ -21,6 +21,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '24'
+      - name: Check comment baseline
+        run: |
+          corepack pnpm install --frozen-lockfile --ignore-scripts
+          corepack pnpm lint:comments
       - name: Build and test
         run: docker build --tag fox-focus:test .
       - name: Check isolated runtime

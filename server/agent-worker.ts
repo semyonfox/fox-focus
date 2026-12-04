@@ -20,7 +20,6 @@ const AGENT_POLL_MS = 30_000;
 const MAX_MODEL_CALLS_PER_RUN = 10;
 const SPEND_WINDOW_MS = 24 * 60 * 60_000;
 
-// the worker stores the response content as transcript data and reads only these fields
 export type AgentModelResponse = {
   content: unknown[];
   stop_reason: string | null;
@@ -110,8 +109,6 @@ function blocks(message: JobMessageRow): Block[] {
   return message.content.filter(isBlock);
 }
 
-// the transcript is written by this worker from API responses and owner input, so the stored
-// blocks are already in API shape; this check rejects anything that is not a block at all
 function toMessageParams(messages: JobMessageRow[]): BetaMessageParam[] {
   return messages.map(message => {
     const content = blocks(message);
@@ -222,7 +219,6 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
   async function run(job: Job, claimId: string): Promise<void> {
     let calls = 0;
     const started = performance.now();
-    // ids, counts and fixed reasons only: no prompts, replies, usage or task text
     function finish(end: Parameters<AgentStore['finishAgentRun']>[2], reason?: string): void {
       store.finishAgentRun(job.id, claimId, end, now().toISOString());
       ended(end.kind, reason);
@@ -318,7 +314,6 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
         finish({ kind: 'failed', note: 'The reply ran out of room. Reply with a narrower request.' }, response.stop_reason);
         return;
       }
-      // tool_use, end_turn and pause_turn are all handled at the top of the loop from the stored message
     }
   }
 
@@ -356,7 +351,6 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
 
 export type AgentWorker = ReturnType<typeof createAgentWorker>;
 
-// projects the raw transcript into what the thread view shows; tool plumbing and thinking stay hidden
 export function threadEntries(messages: JobMessageRow[]): ThreadEntry[] {
   const askIds = new Set<string>();
   const entries: ThreadEntry[] = [];

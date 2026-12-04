@@ -8,7 +8,6 @@ import { DayField } from "./plan-editor";
 import { TaskCreationPreview } from "./task-creation-preview";
 import { Actions, Button, Chip, Field, Panel, T } from "./ui";
 
-// a new Google task: the exact outgoing fields are shown in the preview before anything is sent
 export function NewTask({ onClose }: { onClose: () => void }) {
   const { rows } = useStore();
   const [title, setTitle] = useState("");

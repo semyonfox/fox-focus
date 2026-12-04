@@ -1,4 +1,3 @@
-// same dark palette as the web app (src/styles.css)
 export const colors = {
   page: "#171717",
   panel: "#1d1d1d",
@@ -25,7 +24,6 @@ export const radius = 8;
 
 export const font = { title: 20, body: 15, small: 13, tiny: 11 } as const;
 
-// event colours from the web calendar (src/calendar.css)
 export const areaColors = {
   University: "#8fa9e8",
   Personal: "#d9a179",

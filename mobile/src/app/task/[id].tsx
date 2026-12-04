@@ -43,7 +43,6 @@ export default function TaskScreen() {
     plan?.estimateMinutes ? { label: "Estimate", value: `${plan.estimateMinutes} min` } : null,
   ].filter((fact): fact is { label: string; value: string } => fact !== null);
 
-  // the plan is Fox Focus planning only; nothing here writes to Google
   const savePlan = (current: TaskPlanRow, change: Partial<Pick<TaskPlanRow, "priority" | "waiting"> & PlanFields>, done?: string) =>
     run(async () => expectOk(await requestTaskPlan(task.id, {
       version: current.version,

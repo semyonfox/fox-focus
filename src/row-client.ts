@@ -192,7 +192,7 @@ export type RowResponse = { ok: boolean; status: number; value: unknown };
 async function sendRow(path: string, method: "POST" | "PUT", body: unknown): Promise<RowResponse> {
   const response = await apiFetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let value: unknown = null;
-  try { value = await response.json(); } catch { /* the status still identifies the failed request */ }
+  try { value = await response.json(); } catch {}
   return { ok: response.ok, status: response.status, value };
 }
 
@@ -205,7 +205,6 @@ export function requestTaskPlan(taskId: string, plan: TaskPlanInput): Promise<Ro
   return sendRow(`/api/v1/tasks/${encodeURIComponent(taskId)}/plan`, "PUT", plan);
 }
 
-// one read feeds both the task and Inbox snapshots, which parseTaskRows and parseWorkRows validate separately
 export async function loadRows(signal?: AbortSignal): Promise<unknown> {
   const response = await apiFetch("/api/v1/rows", { cache: "no-store", signal });
   const value: unknown = await response.json();

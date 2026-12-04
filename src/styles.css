@@ -221,7 +221,6 @@ p {
   border: 0;
 }
 
-/* header buttons share the nav glass: round and lit along the top edge */
 .quiet-action,
 .capture-button {
   display: inline-flex;
@@ -552,7 +551,6 @@ p {
 
 }
 
-/* Shared workspace controls */
 
 select,
 textarea {
@@ -565,7 +563,6 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-/* glass tray with round sections, the active one raised like a lens */
 .workspace-nav {
   display: flex;
   align-items: center;
@@ -1493,7 +1490,6 @@ textarea:focus-visible {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 
-/* Type refinements */
 
 .brand-lockup span {
   font-size: var(--text-caption);
@@ -1537,7 +1533,6 @@ textarea:focus-visible {
   font-size: var(--text-caption);
 }
 
-/* Metadata tags */
 
 .source-chip {
   padding: 3px 7px;
@@ -1551,7 +1546,6 @@ textarea:focus-visible {
   text-transform: none;
 }
 
-/* Calendar and task controls */
 
 .calendar-view-switch {
   display: inline-flex;
@@ -1755,7 +1749,6 @@ textarea:focus-visible {
 
 }
 
-/* Compact component sizing */
 
 .visually-hidden {
   position: absolute;
@@ -1825,7 +1818,6 @@ body {
   font-size: var(--text-caption);
 }
 
-/* Calendar */
 
 .calendar-view-switch {
   padding: 2px;
@@ -1847,7 +1839,6 @@ body {
   border-radius: 8px;
 }
 
-/* Tasks */
 
 .task-category-strip {
   gap: 6px;
@@ -1957,7 +1948,6 @@ body {
   font-size: var(--text-body);
 }
 
-/* Inbox */
 
 .inbox-list {
   padding: 6px 8px 8px;
@@ -2024,7 +2014,6 @@ body {
   font-size: var(--text-caption);
 }
 
-/* Dialogs */
 
 .editor-dialog {
   padding: 24px;
@@ -2134,7 +2123,6 @@ body {
 
 }
 
-/* Imported task lists */
 
 .imported-task-row {
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -2153,7 +2141,6 @@ body {
   opacity: 0.8;
 }
 
-/* Imported task categories */
 
 .task-category-strip {
   flex: 1 1 480px;
@@ -2493,7 +2480,6 @@ body {
   font-size: var(--text-caption);
 }
 
-/* Reminder notifications */
 
 .reminder-footer-actions {
   align-items: center;
@@ -2506,7 +2492,6 @@ body {
   white-space: nowrap;
 }
 
-/* Page layouts */
 
 .workspace-page {
   width: 100%;
@@ -3284,7 +3269,6 @@ body {
   }
 }
 
-/* Linked-task state and adoption controls. */
 
 .task-action-state {
   display: inline-flex;
@@ -3660,7 +3644,6 @@ body {
   }
 }
 
-/* Server load failure */
 
 .workspace-failure {
   display: grid;
@@ -3714,7 +3697,6 @@ body {
   margin-top: 22px;
 }
 
-/* selected inbox item and its controls */
 
 .review-inbox-column {
   min-width: 0;
@@ -4042,7 +4024,6 @@ body {
   }
 }
 
-/* work inbox */
 
 .work-inbox {
   overflow: hidden;
@@ -4457,7 +4438,6 @@ body {
   }
 }
 
-/* Live calendar position */
 
 .today-event-row--now {
   background: var(--now-soft);
@@ -4473,7 +4453,6 @@ body {
   color: var(--now);
 }
 
-/* Hermes request composer */
 
 .job-composer-context {
   grid-column: 1 / -1;
@@ -4499,7 +4478,6 @@ body {
   padding-inline: 10px;
 }
 
-/* Inbox list/detail navigation */
 
 .review-queue-nav .work-inbox-back {
   display: none;

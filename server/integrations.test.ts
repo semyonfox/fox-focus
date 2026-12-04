@@ -1448,7 +1448,6 @@ test('a failed authorization-code exchange leaves no imported provider data behi
     assert.ok(authorizationUrl);
     const state = new URL(authorizationUrl).searchParams.get('state');
     assert.ok(state);
-    // The initial exchange is deliberately rejected. No record is ever inserted.
     const result = await integrations.completeAuthorization('microsoft', new URLSearchParams({ state, code: 'test-code' }));
     assert.equal(result.outcome, 'failed');
     assert.deepEqual(store.listProviderRecords(), []);

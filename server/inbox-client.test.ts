@@ -162,7 +162,6 @@ test('row polls keep unchanged state and apply only newer or changed rows', () =
     inbox: [emailItem()], drafts: [draft()], jobs: [], jobUpdates: [], actions: [sendAction('queued')],
     reminders: [], briefings: [], capabilities: { emailSendEnabled: true, assistants: [] },
   };
-  // the same data parsed again must not hand React a new snapshot
   assert.equal(mergeWorkRows(current, structuredClone(current)), current);
 
   const stale = structuredClone(current);

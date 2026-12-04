@@ -13,7 +13,6 @@ import { useStore } from "@/lib/store";
 import { colors, space } from "@/lib/theme";
 import { Checkbox, Dot, T } from "./ui";
 
-// the checkbox click is the approval; the server queues the Google change and the row shows it pending
 export function tickTask(task: TaskRow, done: boolean) {
   return async () => expectOk(
     await requestTaskStatus(task.id, task.version, done ? "open" : "completed"),

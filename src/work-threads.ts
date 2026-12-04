@@ -4,7 +4,6 @@ import type { ActionRow, AssistantId, InboxItemRow, Job, JobUpdate, ThreadEntry 
 // shared by the web Inbox and the Android app so both group and label work the same way
 type WorkThreadGroup = "needs_you" | "working" | "settled" | "noise";
 
-// T3-style sidebar placement: active threads, then the collapsed shelves
 export type WorkThreadShelf = "active" | "snoozed" | "settled" | "noise";
 type WorkThreadTone = "working" | "input" | "approval" | "done" | "failed" | "quiet";
 
@@ -20,7 +19,6 @@ export type WorkThread = {
   assistant: AssistantId;
   status: string;
   tone: WorkThreadTone;
-  // counts toward the Inbox badge: the thread is waiting on the owner
   attention: boolean;
   item: InboxItemRow | null;
   job: Job | null;
@@ -94,7 +92,6 @@ export function inboxStateLabel(item: InboxItemRow, sendState: EmailSendUiState,
   return item.currentDraftId ? "Draft ready" : "New";
 }
 
-// newest email-send action per Inbox item
 export function latestSendActions(actions: readonly ActionRow[]): Map<string, ActionRow> {
   const latest = new Map<string, ActionRow>();
   for (const action of actions) {
@@ -202,7 +199,6 @@ export function assistantName(assistant: AssistantId): string {
   return assistant === "fox" ? "Fox" : "Hermes";
 }
 
-// Hermes threads keep their one-line update timeline; show it in the same conversation shape
 export function hermesThreadEntries(job: Job, updates: JobUpdate[]): ThreadEntry[] {
   const entries: ThreadEntry[] = [{ seq: 0, role: "owner", kind: "message", text: job.instruction, options: [], url: null, at: job.createdAt }];
   for (const update of updates) {
@@ -222,7 +218,6 @@ export function hermesThreadEntries(job: Job, updates: JobUpdate[]): ThreadEntry
 
 type SnoozePreset = { id: string; label: string; until: string };
 
-// presets follow T3: later today, tomorrow morning, next Monday morning, in local (Dublin) time
 export function snoozePresets(now: Date): SnoozePreset[] {
   const at = (date: Date, hours: number) => {
     const next = new Date(date);
@@ -241,7 +236,6 @@ export function snoozePresets(now: Date): SnoozePreset[] {
   ];
 }
 
-// the Hermes cron mirror describes each routine in one sentence-per-field summary
 export function routineField(summary: string, field: string): string | null {
   const match = new RegExp(`${field}: ([^.]+)\\.`).exec(summary);
   return match ? match[1].trim() : null;

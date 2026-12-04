@@ -7,7 +7,6 @@ import { buildFacts, checkNow, UpdateBanner } from "@/lib/updates";
 export default function Settings() {
   const { connection, connect, notify } = useStore();
   const [baseUrl, setBaseUrl] = useState(connection?.baseUrl ?? "https://focus.semyon.ie");
-  // the server's owner login is always "fox"
   const [username, setUsername] = useState(connection?.username ?? "fox");
   const [password, setPassword] = useState(connection?.password ?? "");
   const [busy, setBusy] = useState(false);
