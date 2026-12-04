@@ -90,6 +90,15 @@ pnpm bundle
 
 This writes `dist/fox-focus.html`. It uses browser-only state and does not connect to the server, Hermes, or providers.
 
+### File size hook
+
+`pnpm install` points Git at `.githooks/`, whose pre-commit hook blocks staged files over 5,000 tokens (bytes / 4). Lockfiles, binaries, vendored and generated files are skipped. Files that were already too big live in `scripts/token-size-baseline.json` and may not grow. The baseline may only shrink.
+
+```bash
+node scripts/check-token-size.mjs --list             # tracked files over the limit
+node scripts/check-token-size.mjs --update-baseline  # lower entries after shrinking a file
+```
+
 ## System shape
 
 ```text
