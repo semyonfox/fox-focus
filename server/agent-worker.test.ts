@@ -3,6 +3,8 @@ import { rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { ASK_USER, GET_CONTEXT, SETTLE_THREAD, createAgentWorker, threadEntries, usageCostUsd, type AgentModelResponse } from './agent-worker.ts';
+import { Buffer } from 'node:buffer';
+import { createApp } from './app.ts';
 import { openStore } from './store.ts';
 
 type Params = Parameters<Parameters<typeof createAgentWorker>[1]['create']>[0];
@@ -278,5 +280,44 @@ test('a reply after a cut-off tool call answers the dangling call before the new
       { type: 'text', text: 'try a shorter plan' },
     ] });
     assert.equal(store.getJob(job.id)?.resultKind, 'complete');
+  } finally { store.close(); }
+});
+
+// telling Fox a task is done is conversation, not approval. completion goes through the task's own checkbox
+test('an owner reply saying a linked task is finished queues no Google write', async () => {
+  const store = openStore(':memory:');
+  try {
+    store.publishProviderScope({
+      provider: 'google', resourceKind: 'task-list', accountId: 'google-account', connectionGeneration: 'google-account',
+      containerId: 'my-tasks', containerName: 'My Tasks',
+      records: [{
+        provider: 'google', kind: 'task', accountId: 'google-account', containerId: 'my-tasks', containerName: 'My Tasks',
+        externalId: 'google-task-1', title: 'Book dentist', status: 'needsAction', startsAt: null, endsAt: null,
+        startsOn: null, endsOn: null, allDay: false, dueOn: '2026-11-05', completedAt: null,
+        sourceUpdatedAt: '2026-11-04T09:00:00.000Z', sourceVersion: 'etag-1', completionWritable: true, notes: null,
+        parentId: null, position: '0001', sourceUrl: null, sourceTimeZone: null,
+      }],
+      coverageFrom: null, coverageTo: null, fetchedAt: '2026-11-04T09:00:00.000Z',
+    });
+    const task = store.listTasks()[0];
+    assert.ok(task);
+    const created = store.createJob({ title: 'Dentist', instruction: 'Remind me about the dentist', taskId: task.id, inboxId: null, assistant: 'fox' }, '2026-11-04T10:00:00.000Z');
+    assert.equal(created.outcome, 'created');
+    if (created.outcome !== 'created') return;
+    const time = clock('2026-11-04T10:00:00.000Z');
+    await createAgentWorker(store, scriptedClient([text('Booked for Thursday?')]).client, { now: time.now }).runUntilIdle();
+    const review = store.getJob(created.job.id);
+    assert.equal(review?.state, 'review');
+
+    const app = createApp(store, 'owner-password', undefined, undefined, { now: time.now, agentWorker: { kick: () => {} } });
+    const reply = await app.request(`/api/v1/jobs/${created.job.id}/send-back`, {
+      method: 'POST',
+      headers: { authorization: `Basic ${Buffer.from('fox:owner-password').toString('base64')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: review?.version, text: "I've finished the task" }),
+    });
+    assert.equal(reply.status, 200);
+    await createAgentWorker(store, scriptedClient([text('Noted.')]).client, { now: time.now }).runUntilIdle();
+    assert.deepEqual(store.listActions(), []);
+    assert.equal(store.getTask(task.id)?.observed?.status, task.observed?.status);
   } finally { store.close(); }
 });
