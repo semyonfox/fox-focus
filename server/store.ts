@@ -72,8 +72,7 @@ export type ImportedRecord = {
   sourceVersion?: string | null;
   accountId?: string | null;
   connectionGeneration?: string | null;
-  // Kept for the legacy integration UI and workspace-link shape. It is the
-  // stable account identity, not an OAuth connection generation.
+  // this legacy field carries stable account identity across OAuth reconnects
   connectionId?: string | null;
   completionWritable?: boolean;
   notes?: string | null;
@@ -488,13 +487,12 @@ function migrateProviderRecordIdentity(db: DatabaseSync): void {
       ON provider_records(provider, kind, deleted_at, starts_at, due_on);
     COMMIT;`);
   } catch (error) {
-    try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+    try { db.exec('ROLLBACK'); } catch {}
     throw error;
   }
 }
 
-// The workspace document is the native task store. Provider records live in
-// normal tables, so an import cannot be edited through the workspace PUT route.
+// ADR-0003
 export function openStore(path: string, initialData: PrototypeData = createInitialData()) {
   const db = new DatabaseSync(path);
   const versionRow = db.prepare('PRAGMA user_version').get() as Record<string, unknown> | undefined;
@@ -918,9 +916,6 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
           record.notes ?? null, record.parentId ?? null, record.position ?? null,
         );
       }
-      // Each provider read is a complete rolling snapshot. Retain only records
-      // still returned by that snapshot, rather than building a hidden archive
-      // of calendar context that has aged out of the requested window.
       db.prepare('DELETE FROM provider_records WHERE provider=? AND sync_marker != ?').run(provider, marker);
       db.prepare(`INSERT INTO provider_sync_state (provider, state, started_at, completed_at, record_count, last_error)
         VALUES (?, 'idle', ?, ?, ?, NULL)
@@ -1052,8 +1047,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
           task.sourceExternalId, marker, snapshot.checkedAt,
         );
       }
-      // A failed or bounded read must never erase mirrors that the snapshot did
-      // not have a chance to observe.
+      // a failed or bounded read cannot prove that unseen mirror rows were removed
       if (snapshot.complete) {
         db.prepare('DELETE FROM hermes_task_mirrors WHERE board_slug=? AND sync_marker != ?')
           .run(snapshot.board.slug, marker);
@@ -1489,7 +1483,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       if (!action) throw new Error('Task action disappeared');
       return { outcome: 'started', action, snapshot: read() };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1555,7 +1549,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       db.exec('COMMIT');
       return read();
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1629,7 +1623,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       if (!approved) throw new Error('Task adoption disappeared');
       return { request: approved, snapshot: read(), adoptedTaskId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }

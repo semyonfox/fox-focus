@@ -33,7 +33,6 @@ export function planFor(rows: Rows, taskId: string): TaskPlanRow | null {
   return rows.taskPlans.find(plan => plan.taskId === taskId) ?? null;
 }
 
-// newest create or status action for a task
 export function latestTaskAction(rows: Rows, taskId: string): ActionRow | null {
   let latest: ActionRow | null = null;
   for (const action of rows.actions) {
@@ -50,7 +49,6 @@ export const isStuck = (action: ActionRow | null) =>
 
 export const canTick = (task: TaskRow) => Boolean(task.observed?.completionWritable);
 
-// earliest of planned day, google "do on" and deadline
 export function whenKey(rows: Rows, task: TaskRow): string | null {
   const plan = planFor(rows, task.id);
   const planned = plan?.plannedAt ? dublinDateKey(new Date(plan.plannedAt)) : plan?.plannedOn;
@@ -125,7 +123,6 @@ export function threads(rows: Rows, now = Date.now()): WorkThread[] {
   return buildWorkThreads(rows.inbox, rows.jobs, latestSendActions(rows.actions), now);
 }
 
-// same rule as the web Inbox badge
 export const needsCount = (rows: Rows) => threads(rows).filter(thread => thread.attention).length;
 
 export function jobThread(job: Job, now = Date.now()): WorkThread {
@@ -159,14 +156,12 @@ export function threadStatus(rows: Rows, thread: WorkThread): string {
 }
 
 
-// same merge as the web calendar: local blocks, timed task plans, then imported calendars
 export function calendarFor(rows: Rows, calendar: CalendarSource, today = dublinDateKey()): CalendarEntry[] {
   const rowIds = new Set(rows.tasks.map(task => task.id));
   const replaced = new Set(calendar.legacyTasks.flatMap(task => rowIds.has(task.id) && task.linkedEventId ? [task.linkedEventId] : []));
   const local = calendar.events.filter(event => !replaced.has(event.id) && (!event.taskId || !rowIds.has(event.taskId)));
   const planned = rows.taskPlans.flatMap<TimelineEvent>(plan => {
     const task = rows.tasks.find(candidate => candidate.id === plan.taskId);
-    // finished work drops off the calendar
     if (!plan.plannedAt || !task || task.unavailableAt || isDone(task)) return [];
     const title = taskTitle(rows, task);
     const area = importedTaskArea(calendar.listAreas, {
@@ -186,7 +181,6 @@ export const isAllDayOn = (entry: CalendarEntry, day: string) =>
 
 export type DaySlot = { entry: CalendarEntry; start: number; end: number };
 
-// timed entries clipped to one Dublin day, in start order
 export function timedOn(entries: readonly CalendarEntry[], day: string): DaySlot[] {
   return entries.flatMap(entry => {
     if (entry.allDay) return [];
@@ -203,12 +197,10 @@ export function assistantAvailable(rows: Rows, assistant: AssistantId): boolean 
   return rows.capabilities.assistants.some(candidate => candidate.id === assistant && candidate.available);
 }
 
-// as on the web: linked email and task requests stay with Hermes, loose questions go to Fox when it is there
 export function defaultAssistant(rows: Rows, linked: boolean): AssistantId {
   return linked || !assistantAvailable(rows, "fox") ? "hermes" : "fox";
 }
 
-// one unsettled request per task or Inbox item, like the web composer
 export function activeJobFor(rows: Rows, link: { taskId?: string; inboxId?: string }): Job | null {
   return jobsFor(rows, link).find(job => job.state !== "settled") ?? null;
 }

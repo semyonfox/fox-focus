@@ -188,8 +188,7 @@ export type TaskMigrationPreviewItem = {
   status: TaskStatus;
   localTaskId: string;
   operation: "bind" | "create";
-  /** A completed legacy source is created open, then completed by a separate
-   * durable, approval-recorded Google status action after create readback. */
+  // ADR-0001
   completeAfterCreate?: boolean;
   destination: TaskMigrationDestination;
   existingExternalId: string | null;
@@ -300,7 +299,6 @@ type JobState = "queued" | "working" | "needs_you" | "review" | "settled";
 export type JobOutcome = "accepted" | "dropped";
 export type JobResultKind = "complete" | "failed";
 
-// hermes jobs run on the external Hermes bridge, fox jobs on the in-process Claude worker
 const assistantIds = ["hermes", "fox"] as const;
 export type AssistantId = (typeof assistantIds)[number];
 
@@ -342,7 +340,6 @@ export type Job = {
   updatedAt: Instant;
 };
 
-// a display projection of an agent conversation; the raw API transcript stays on the server
 export type ThreadEntry = {
   seq: number;
   role: "owner" | "assistant";
@@ -676,7 +673,6 @@ export function isJobPrompt(value: unknown): value is JobPrompt {
     value.options.length <= 4 && value.options.every(option => isOneLineText(option, 120));
 }
 
-// Hermes answers stay one line of 280 characters; the store enforces that per assistant
 export const JOB_MESSAGE_LIMIT = 4_000;
 
 function isJobMessageText(value: unknown): value is string {
@@ -711,7 +707,6 @@ export function isJobSendBackInput(value: unknown): value is { version: number; 
   return isJobAnswerInput(value);
 }
 
-// settling is a single owner action with no provider side effect
 export function isJobSettleInput(value: unknown): value is { version: number; outcome: JobOutcome } {
   return isRecord(value) && isJobVersion(value.version) &&
     (value.outcome === "accepted" || value.outcome === "dropped");

@@ -83,8 +83,6 @@ const actionWorker = createTaskStatusActionWorker(store, integrations ?? {
     notice: 'Google Tasks is not configured. Reconnect the original account to reconcile this create.',
   }),
 });
-// Fox threads run in-process on the Claude API. Without a key file the worker stays off and Fox
-// shows as unavailable, so a plain deploy changes nothing.
 const anthropicKeyPath = process.env.ANTHROPIC_API_KEY_FILE;
 let agentWorker: AgentWorker | undefined;
 if (anthropicKeyPath) {
@@ -100,7 +98,6 @@ if (anthropicKeyPath) {
     maxConcurrent: concurrency,
   });
 }
-// the /mcp endpoint for Claude Code and other MCP clients; off unless a token file is mounted
 const mcpTokenPath = process.env.MCP_TOKEN_FILE;
 let mcpToken: string | undefined;
 if (mcpTokenPath) {
@@ -117,8 +114,7 @@ const app = createApp(store, password, hermes, integrations, {
 });
 actionWorker.start();
 agentWorker?.start();
-// Establish a current or explicitly stale mirror before the first reminder
-// tick, so persisted rows from a previous run can never fire unchecked.
+// ADR-0003
 if (hermes) await hermes.poll();
 // vite content-hashes every file under /assets, so a name never changes meaning
 app.get('/assets/*', serveStatic({
@@ -185,8 +181,6 @@ async function sendDuePushNotifications(): Promise<void> {
     });
     const notificationReminders = mergeReminderSources(snapshot.data.reminders, rowReminders, hermesReminders);
     const notificationData = { reminders: notificationReminders };
-    // Keep delivery keys for the last good Hermes mirror while polling is
-    // stale or disabled, but never send reminders from that unverified view.
     store.prunePushDeliveries(mergeReminderSources(
       snapshot.data.reminders,
       rowReminders,

@@ -6,7 +6,6 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
-/** Providers Fox Focus currently supports through delegated OAuth. */
 type OAuthProvider = "google" | "microsoft";
 
 type OAuthSecurityErrorCode =
@@ -20,10 +19,7 @@ type OAuthSecurityErrorCode =
   | "invalid_token_envelope"
   | "token_decryption_failed";
 
-/**
- * Errors intentionally contain no provider responses, credentials, state, or
- * token material. Route handlers should return a generic error to browsers.
- */
+// ADR-0002
 export class OAuthSecurityError extends Error {
   readonly code: OAuthSecurityErrorCode;
 
@@ -179,7 +175,6 @@ function masterKeyFromBase64Url(value: string): Buffer {
   return key;
 }
 
-/** Returns whether a value is a canonical 32-byte base64url envelope key. */
 export function isOAuthTokenMasterKey(value: unknown): value is string {
   try {
     if (typeof value !== "string") return false;
@@ -196,7 +191,6 @@ function timingSafeStateEqual(left: string, right: string): boolean {
   return leftBytes.length === rightBytes.length && timingSafeEqual(leftBytes, rightBytes);
 }
 
-/** State that must be persisted only until the OAuth callback is consumed. */
 export type OAuthAttempt = Readonly<{
   state: string;
   provider: OAuthProvider;
@@ -215,7 +209,6 @@ type CreateOAuthAuthorizationRequestInput = Readonly<{
   clientId: string;
   redirectUri: string;
   scopes: readonly string[];
-  /** Provider-specific non-sensitive authorization parameters. */
   additionalParameters?: Readonly<Record<string, string>>;
   ttlSeconds?: number;
   now?: Date;
@@ -226,21 +219,15 @@ type OAuthAuthorizationRequest = Readonly<{
   attempt: OAuthAttempt;
 }>;
 
-/** Derives the RFC 7636 S256 challenge for a verified PKCE verifier. */
 function codeChallengeForVerifier(codeVerifier: string): string {
   const verifier = assertCodeVerifier(codeVerifier);
   return createHash("sha256").update(verifier, "ascii").digest("base64url");
 }
 
-/**
- * Hashes an opaque state before it is persisted. State values are 256-bit
- * random values, so a SHA-256 hash is not feasible to reverse or guess.
- */
 export function hashOAuthState(state: string): string {
   return createHash("sha256").update(assertState(state), "ascii").digest("base64url");
 }
 
-/** A 256-bit nonce for an authorization request that also requests OpenID Connect. */
 export function createOAuthNonce(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -263,10 +250,6 @@ function attemptFromValues(value: OAuthAttempt): OAuthAttempt {
   return Object.freeze({ state, provider, redirectUri, scopes, codeVerifier, codeChallenge, createdAt, expiresAt, consumedAt });
 }
 
-/**
- * Makes a short-lived authorization request. Persist `attempt` before sending
- * its URL to a browser, otherwise a callback cannot be safely verified.
- */
 export function createOAuthAuthorizationRequest(
   input: CreateOAuthAuthorizationRequestInput,
 ): OAuthAuthorizationRequest {
@@ -307,14 +290,6 @@ export function createOAuthAuthorizationRequest(
   return Object.freeze({ authorizationUrl: authorizationEndpoint.toString(), attempt });
 }
 
-/**
- * Verifies a callback state and returns the row state after consumption.
- *
- * The caller must persist `consumedAt` with a conditional, one-row update in
- * the same request, such as `WHERE state=? AND consumed_at IS NULL AND
- * expires_at>?`. If that update affects zero rows, reject the callback even
- * if this function returned an attempt.
- */
 export function consumeOAuthAttempt(
   attempt: OAuthAttempt,
   callbackState: string,
@@ -368,10 +343,6 @@ export function parseOAuthCallback(params: URLSearchParams): OAuthCallback {
     : Object.freeze({ kind: "error", state, error, errorDescription });
 }
 
-/**
- * A verifier is encrypted separately from access and refresh tokens because
- * it exists only until the one-time callback is exchanged.
- */
 type OAuthVerifierEnvelopeContext = Readonly<{
   provider: OAuthProvider;
   stateHash: string;
@@ -401,7 +372,6 @@ function parseVerifierEnvelope(value: unknown): OAuthTokenEnvelope {
   }
 }
 
-/** Seals a PKCE verifier into one SQLite TEXT value, bound to its callback state. */
 export function sealOAuthVerifier(
   codeVerifier: string,
   masterKeyBase64Url: string,
@@ -422,7 +392,6 @@ export function sealOAuthVerifier(
   });
 }
 
-/** Opens the verifier only after a store has atomically consumed its state hash. */
 export function openOAuthVerifier(
   serializedEnvelope: string,
   masterKeyBase64Url: string,
@@ -453,7 +422,6 @@ export function openOAuthVerifier(
   }
 }
 
-/** The normalized token fields that may be persisted inside an envelope. */
 export type OAuthTokenSet = Readonly<{
   accessToken: string;
   refreshToken?: string;
@@ -485,7 +453,6 @@ function normalizedTokenSet(value: OAuthTokenSet): OAuthTokenSet {
   return Object.freeze(result);
 }
 
-/** Strictly validates tokens supplied by application code or an opened envelope. */
 function parseOAuthTokenSet(value: unknown): OAuthTokenSet {
   if (!isPlainRecord(value)) fail();
   return normalizedTokenSet(value as OAuthTokenSet);
@@ -517,7 +484,6 @@ export function tokenSetFromOAuthResponse(value: unknown, now: Date = new Date()
   return normalizedTokenSet({ accessToken, refreshToken, tokenType, scopes, expiresAt });
 }
 
-/** Keeps an existing refresh token when a provider intentionally omits it. */
 export function mergeOAuthTokenSets(current: OAuthTokenSet, fresh: OAuthTokenSet): OAuthTokenSet {
   const previous = normalizedTokenSet(current);
   const next = normalizedTokenSet(fresh);
@@ -562,7 +528,6 @@ function normalizedTokenEnvelope(value: OAuthTokenEnvelope): OAuthTokenEnvelope 
   return Object.freeze({ version: 1, algorithm: "AES-256-GCM", iv, ciphertext, tag });
 }
 
-/** Encrypts a token set for a specific provider connection using AES-256-GCM. */
 export function sealOAuthTokenSet(
   tokens: OAuthTokenSet,
   masterKeyBase64Url: string,
@@ -584,13 +549,11 @@ export function sealOAuthTokenSet(
   });
 }
 
-/** Serializes a validated envelope to one SQLite TEXT value. */
 export function serializeOAuthTokenEnvelope(envelope: OAuthTokenEnvelope): string {
   const verified = normalizedTokenEnvelope(envelope);
   return JSON.stringify(verified);
 }
 
-/** Strictly parses an envelope previously read from a SQLite TEXT column. */
 export function parseOAuthTokenEnvelope(value: unknown): OAuthTokenEnvelope {
   if (typeof value !== "string" || value.length === 0 || value.length > 131_072) fail("invalid_token_envelope");
   let parsed: unknown;
@@ -602,7 +565,6 @@ export function parseOAuthTokenEnvelope(value: unknown): OAuthTokenEnvelope {
   return normalizedTokenEnvelope(parsed as OAuthTokenEnvelope);
 }
 
-/** Opens and strictly validates a token envelope for its original connection. */
 export function openOAuthTokenSet(
   serializedEnvelope: string,
   masterKeyBase64Url: string,

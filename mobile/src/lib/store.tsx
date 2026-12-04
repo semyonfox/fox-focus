@@ -15,7 +15,6 @@ type Store = {
   actionError: string | null;
   loadedAt: string | null;
   refresh: () => Promise<void>;
-  // runs one server change, reports it, then reloads rows
   run: (change: () => Promise<unknown>, done?: string) => Promise<boolean>;
   connect: (connection: Connection | null) => Promise<void>;
   notify: (text: string) => void;

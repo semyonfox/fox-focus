@@ -11,7 +11,6 @@ const hourHeight = 52;
 const gutter = 44;
 const px = (minutes: number) => (minutes / 60) * hourHeight;
 
-// one Dublin day as a 24-hour grid; overlapping entries share the width like the web calendar
 export function DayGrid({ entries, day, nowMinute, selectedId, onSelect }: {
   entries: readonly CalendarEntry[];
   day: string;

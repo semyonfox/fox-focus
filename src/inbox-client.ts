@@ -350,7 +350,7 @@ async function request(path: string, method: "POST" | "PUT", body: unknown): Pro
     body: JSON.stringify(body),
   });
   let value: unknown = null;
-  try { value = await response.json(); } catch { /* the status still identifies the failed request */ }
+  try { value = await response.json(); } catch {}
   if (!response.ok) {
     throw new Error(isRecord(value) && typeof value.error === "string" ? value.error : "The change could not be saved");
   }

@@ -1,4 +1,3 @@
-// the shared clients call through this so the Android app can add its server and login
 type ApiFetch = (path: string, init?: RequestInit) => Promise<Response>;
 
 let current: ApiFetch = (path, init) => fetch(path, init);

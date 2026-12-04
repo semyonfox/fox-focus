@@ -53,10 +53,10 @@ export function createTelemetry(config: TelemetryConfig, environment: TelemetryE
         if (settled) return;
         settled = true;
         inFlight = false;
-        try { if (timer !== undefined) cancel(timer); } catch { /* optional transport cleanup */ }
+        try { if (timer !== undefined) cancel(timer); } catch {}
       };
       timer = (environment.schedule ?? setTimeout)(() => {
-        try { controller.abort(); } catch { /* a failed abort still releases the bounded request */ }
+        try { controller.abort(); } catch {}
         finish();
       }, 2_000);
       if (!environment.allowed()) { finish(); return; }

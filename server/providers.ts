@@ -1,15 +1,4 @@
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
-/**
- * Narrow provider adapters.
- *
- * The callers own OAuth, token persistence, scheduling, database writes, and
- * approval. Reads are intentionally field-limited. Writes can create one exact
- * Google Task or change one task's status, and both require a readback. This
- * module exposes no delete, clear, move, or broad update primitive.
- *
- * An injected fetch implementation keeps the adapter deterministic and means
- * it never discovers, reads, logs, or persists credentials itself.
- */
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 const GOOGLE_TASKS_API = "https://tasks.googleapis.com/tasks/v1";
@@ -37,9 +26,7 @@ type ProviderOperation =
 export type ProviderFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface ProviderReadClient {
-  /** A short-lived access token supplied by the connection layer. */
   readonly accessToken: string;
-  /** Injected to keep this adapter deterministic and independent of token storage. */
   readonly fetch: ProviderFetch;
   readonly signal?: AbortSignal;
 }
@@ -59,9 +46,7 @@ export interface ProviderReadFailure {
   readonly status: ProviderReadFailureStatus;
   readonly provider: Provider;
   readonly operation: ProviderOperation;
-  /** Present only when the provider returned an HTTP response. */
   readonly httpStatus?: number;
-  /** A safe, parsed Retry-After value when the provider supplied one. */
   readonly retryAfterSeconds?: number;
 }
 
@@ -87,11 +72,8 @@ interface ProviderWriteFailure {
   readonly provider: Provider;
   readonly operation: ProviderOperation;
   readonly phase: ProviderWritePhase;
-  /** Present only when the provider returned an HTTP response. */
   readonly httpStatus?: number;
-  /** A safe, parsed Retry-After value when the provider supplied one. */
   readonly retryAfterSeconds?: number;
-  /** The fetched provider record when a preflight conflict can show it safely. */
   readonly currentTask?: ImportedTask;
 }
 
@@ -104,7 +86,6 @@ interface ProviderWriteSuccess<T> {
 
 type ProviderWriteResult<T> = ProviderWriteSuccess<T> | ProviderWriteFailure;
 
-/** A source time intentionally distinguishes a date-only value from an instant. */
 type ImportedTime =
   | { readonly kind: "date"; readonly value: string }
   | { readonly kind: "instant"; readonly value: string };
@@ -159,18 +140,14 @@ export interface ImportedTask {
   readonly position: string | null;
   readonly sourceUrl: string | null;
   readonly state: "open" | "completed";
-  /** The provider's non-sensitive state, retained for deterministic mappings. */
   readonly sourceState: string;
   /** A date-only due value. Neither provider supplies a reliable due instant. */
   readonly dueDate: string | null;
-  /** Only populated when the source provides an unambiguous UTC instant. */
   readonly completedAt: string | null;
   readonly updatedAt: string | null;
-  /** Provider concurrency token. Google supplies the task ETag. */
   readonly version: string | null;
   /** Google supplies task tombstones; Microsoft polling does not. */
   readonly isDeleted: boolean;
-  /** False for provider-owned assignments that this app must not mutate. */
   readonly completionWritable?: boolean;
 }
 
@@ -198,7 +175,6 @@ interface GoogleTaskStatusUpdateInput {
   readonly taskListId: string;
   readonly taskId: string;
   readonly state: "open" | "completed";
-  /** The task ETag captured at approval. Content matching can reconcile metadata-only changes. */
   readonly expectedEtag?: string;
   /** Persisted at owner approval; legacy approvals remain strict about ETags. */
   readonly expectedContentHash?: string;
@@ -214,7 +190,6 @@ interface GoogleTaskCreateInput {
 interface GoogleTaskCreate {
   readonly taskListId: string;
   readonly taskId: string;
-  /** Exact task returned by a GET after the insert completed. */
   readonly task: ImportedTask;
 }
 
@@ -276,7 +251,6 @@ interface GoogleTaskStatusUpdate {
   readonly taskId: string;
   readonly requestedState: "open" | "completed";
   readonly etag: string;
-  /** Exact task returned by a GET after the PATCH completed. */
   readonly task: ImportedTask;
 }
 
@@ -776,7 +750,6 @@ const googleTaskListFields = "items(id,title),nextPageToken";
 const googleTaskResourceFields = "id,title,notes,parent,position,webViewLink,status,due,completed,updated,deleted,etag,assignmentInfo";
 const googleTaskFields = `items(${googleTaskResourceFields}),nextPageToken`;
 
-/** Lists visible Google calendars. No calendar contents are requested here. */
 export async function listGoogleCalendars(
   client: ProviderReadClient,
 ): Promise<ProviderReadResult<ProviderCollection<ImportedCalendar>>> {
@@ -842,13 +815,11 @@ async function readGoogleCalendarEventPages(
   if (result.status !== "ok") return result;
   return success("google", operation, result.pageCount, {
     events: result.value.records,
-    // Google prohibits using timeMin/timeMax with a sync token. A bounded UI
-    // window therefore must poll and must never seed the incremental cursor.
+    // ADR-0003
     nextSyncToken: retainSyncToken ? result.value.finalMetadata.nextSyncToken : null,
   });
 }
 
-/** Reads a bounded Google calendar window, including cancelled-event tombstones. */
 export async function listGoogleCalendarEvents(
   client: ProviderReadClient,
   input: GoogleCalendarEventsInput,
@@ -862,12 +833,6 @@ export async function listGoogleCalendarEvents(
   }, false);
 }
 
-/**
- * Reads a complete Google calendar snapshot and returns the compatible cursor
- * for later `listGoogleCalendarChanges` calls. This is intentionally separate
- * from the bounded context read above because Google forbids time bounds when
- * a sync token is used.
- */
 export async function listGoogleCalendarSnapshot(
   client: ProviderReadClient,
   input: GoogleCalendarSnapshotInput,
@@ -881,7 +846,6 @@ export async function listGoogleCalendarSnapshot(
   );
 }
 
-/** Reads Google event changes using an already-established sync token. */
 export async function listGoogleCalendarChanges(
   client: ProviderReadClient,
   input: GoogleCalendarChangesInput,
@@ -893,7 +857,6 @@ export async function listGoogleCalendarChanges(
   }, true);
 }
 
-/** Lists Google Task lists. Individual tasks are intentionally a separate call. */
 export async function listGoogleTaskLists(
   client: ProviderReadClient,
 ): Promise<ProviderReadResult<ProviderCollection<ImportedTaskList>>> {
@@ -915,7 +878,6 @@ export async function listGoogleTaskLists(
   return success("google", operation, result.pageCount, { records: result.value.records });
 }
 
-/** Reads all Google tasks, including completed, hidden, and deleted task records. */
 export async function listGoogleTasks(
   client: ProviderReadClient,
   input: GoogleTaskListTasksInput,
@@ -990,11 +952,6 @@ function createUnknown(
   };
 }
 
-/**
- * Inserts one approved Google Task, once, then verifies it with an exact GET.
- * Once the POST starts, any ambiguous response is unknown and must be
- * reconciled by nonce before another insert is considered.
- */
 export async function createGoogleTask(
   client: ProviderReadClient,
   input: GoogleTaskCreateInput,
@@ -1027,7 +984,7 @@ export async function createGoogleTask(
 
   if (!response.ok) {
     const retryAfterSeconds = parseRetryAfter(response.headers.get("retry-after"));
-    try { await response.body?.cancel(); } catch { /* the HTTP status is authoritative */ }
+    try { await response.body?.cancel(); } catch { /* cancelling an unused body cannot change the HTTP result */ }
     if (response.status === 408) return createUnknown("dispatch");
     if (response.status >= 400 && response.status < 500) {
       const rejected = httpFailure("google", operation, response);
@@ -1094,7 +1051,6 @@ function createCandidate(task: ImportedTask): GoogleTaskCreateCandidate {
   };
 }
 
-/** Finds a prior uncertain insert by an exact marker line across every page. */
 export async function reconcileGoogleTaskCreate(
   client: ProviderReadClient,
   input: GoogleTaskCreateReconcileInput,
@@ -1169,16 +1125,7 @@ export async function reconcileGoogleTaskCreate(
   };
 }
 
-/**
- * Changes only the completion state of one already-existing Google Task.
- *
- * The caller must perform and persist user approval before invoking this. An
- * imported ETag should be supplied whenever available. With an approved
- * content fingerprint, metadata-only version changes use the fresh ETag.
- * Changed content still requires a new approval. A successful PATCH is never
- * trusted on its own: the exact task is fetched and verified before success is
- * returned.
- */
+// ADR-0001
 export async function updateGoogleTaskStatus(
   client: ProviderReadClient,
   input: GoogleTaskStatusUpdateInput,
@@ -1226,8 +1173,6 @@ export async function updateGoogleTaskStatus(
       title: currentTask.title, notes: currentTask.notes, state: currentTask.state,
       dueOn: currentTask.dueDate, parentId: currentTask.parentId,
     }) === input.expectedContentHash;
-  // Use the fresh ETag only when the persisted approval still describes this
-  // task. If-Match below catches any edit between this read and the PATCH.
   if ((input.expectedContentHash !== undefined && !contentStillMatches) ||
       (input.expectedEtag !== undefined && currentTask.version !== input.expectedEtag && !contentStillMatches)) {
     return writeFailure("conflict", "google", operation, "preflight", {
@@ -1257,7 +1202,7 @@ export async function updateGoogleTaskStatus(
   if (!patchResponse.ok) {
     const patchFailure = writeHttpFailure("google", operation, "update", patchResponse);
     if (patchFailure.status !== "conflict") return patchFailure;
-    try { await patchResponse.body?.cancel(); } catch { /* the readback below is authoritative */ }
+    try { await patchResponse.body?.cancel(); } catch { /* cancelling the body cannot invalidate the readback */ }
     const changed = await fetchJson(client, "google", operation, readUrl, googleHeaders(client.accessToken));
     if ("error" in changed) return writeFailure("verification-failed", "google", operation, "readback");
     const changedTask = parseGoogleTask(input.taskListId, changed.payload);
@@ -1283,8 +1228,7 @@ export async function updateGoogleTaskStatus(
     try {
       await patchResponse.body.cancel();
     } catch {
-      // The status write has already succeeded. Verification below is the
-      // authoritative result even if the unused response body cannot close.
+      // verification still runs when the unused response body cannot close
     }
   }
 
@@ -1327,9 +1271,7 @@ function graphNextUrl(expectedPath: string, cursor: string): string | null {
   try {
     const url = new URL(cursor);
     if (url.origin !== "https://graph.microsoft.com") return null;
-    // Graph IDs are frequently base64-like strings. Its nextLink may encode
-    // those path characters differently from URL's serializer, so compare the
-    // decoded endpoint while still rejecting every other Graph route.
+    // ADR-0003
     return decodeURIComponent(url.pathname) === decodeURIComponent(expectedPath)
       ? url.toString()
       : null;
@@ -1466,14 +1408,6 @@ function parseMicrosoftInstant(value: unknown): string | null {
   return dateTime.timeZone === MICROSOFT_DUBLIN_TIME_ZONE ? dublinLocalInstant(dateTime.dateTime) : null;
 }
 
-/**
- * A To Do due date is a calendar date in the time zone carried by the
- * dateTimeTimeZone value. Keep that local date rather than converting a
- * midnight instant, which could move it across a date boundary.
- *
- * Calendar all-day events are different: calendarView is explicitly asked to
- * render them in Dublin, so require that response zone at the call site.
- */
 function parseMicrosoftDate(value: unknown, expectedTimeZone?: string): string | null {
   const dateTime = parseMicrosoftDateTime(value);
   if (dateTime === null || (expectedTimeZone !== undefined && dateTime.timeZone !== expectedTimeZone)) return null;
@@ -1577,7 +1511,6 @@ function parseMicrosoftTask(taskListId: string, value: unknown): ImportedTask | 
   };
 }
 
-/** Lists Microsoft calendars through Microsoft Graph. */
 export async function listMicrosoftCalendars(
   client: ProviderReadClient,
 ): Promise<ProviderReadResult<ProviderCollection<ImportedCalendar>>> {
@@ -1600,11 +1533,6 @@ export async function listMicrosoftCalendars(
   return success("microsoft", operation, result.pageCount, { records: result.value.records });
 }
 
-/**
- * Lists a bounded Microsoft calendar view. `Prefer` requests the user's Dublin
- * display zone and immutable IDs, preserving all-day dates across DST while
- * the adapter normalizes timed events to UTC.
- */
 export async function listMicrosoftCalendarView(
   client: ProviderReadClient,
   input: MicrosoftCalendarViewInput,
@@ -1617,9 +1545,6 @@ export async function listMicrosoftCalendarView(
   const encodedCalendarId = encodeURIComponent(input.calendarId);
   const expectedPath = `/v1.0/me/calendars/${encodedCalendarId}/calendarView`;
   const initialUrl = graphUrl(`/me/calendars/${encodedCalendarId}/calendarView`, {
-    // Graph calendarView cannot return lastModifiedDateTime with $select. Keeping
-    // a narrow projection is more important than accepting event bodies just to
-    // obtain that optional timestamp.
     "$select": "id,subject,start,end,isAllDay,isCancelled",
     "$top": "100",
     endDateTime: range.end,
@@ -1642,7 +1567,6 @@ export async function listMicrosoftCalendarView(
   return success("microsoft", operation, result.pageCount, { records: result.value.records });
 }
 
-/** Lists Microsoft To Do task lists. */
 export async function listMicrosoftTodoLists(
   client: ProviderReadClient,
 ): Promise<ProviderReadResult<ProviderCollection<ImportedTaskList>>> {
@@ -1665,7 +1589,6 @@ export async function listMicrosoftTodoLists(
   return success("microsoft", operation, result.pageCount, { records: result.value.records });
 }
 
-/** Lists Microsoft To Do tasks without requesting their note/body field. */
 export async function listMicrosoftTodoTasks(
   client: ProviderReadClient,
   input: MicrosoftTodoTasksInput,
@@ -1675,9 +1598,6 @@ export async function listMicrosoftTodoTasks(
   const encodedTaskListId = encodeURIComponent(input.taskListId);
   const expectedPath = `/v1.0/me/todo/lists/${encodedTaskListId}/tasks`;
   const initialUrl = graphUrl(`/me/todo/lists/${encodedTaskListId}/tasks`, {
-    // completedDateTime is a dateTimeTimeZone value. It can carry a Windows
-    // time-zone name, which cannot be safely converted to UTC without an extra
-    // mapping dependency; task state already tells us whether it is complete.
     "$select": "id,title,status,dueDateTime,lastModifiedDateTime",
     "$top": "100",
   });

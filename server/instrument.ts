@@ -11,8 +11,7 @@ if (dsn) {
     dsn,
     environment: process.env.SENTRY_ENVIRONMENT ?? 'production',
     release: process.env.SENTRY_RELEASE || undefined,
-    // v11 collects nearly everything by default. Fox Focus handles private tasks, mail and calendars,
-    // so send stack traces with source context and nothing taken from requests, locals or the model
+    // ADR-0002
     dataCollection: {
       userInfo: false,
       cookies: false,
@@ -27,7 +26,6 @@ if (dsn) {
     },
     tracesSampleRate,
     integrations: defaults => [
-      // the Anthropic integration would attach Fox prompts and replies to spans
       ...defaults.filter(integration => integration.name !== 'Anthropic_AI' && integration.name !== 'Http'),
       // the container healthcheck hits /healthz every 30 seconds and would eat the span quota
       Sentry.httpIntegration({ ignoreIncomingRequests: url => new URL(url, 'http://local').pathname === '/healthz' }),

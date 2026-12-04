@@ -13,7 +13,6 @@ import { useDock } from "@/lib/dock";
 import { useStore } from "@/lib/store";
 import { colors, space } from "@/lib/theme";
 
-// the web sidebar's shelves: active threads, then the collapsed ones
 const titles: Record<WorkThreadShelf, string> = { active: "Active", snoozed: "Snoozed", settled: "Settled", noise: "Likely noise" };
 
 type Collapsible = Exclude<WorkThreadShelf, "active">;

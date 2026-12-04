@@ -10,7 +10,6 @@ import { colors, space } from "@/lib/theme";
 import { Actions, Button, Panel, Section, T } from "./ui";
 import { TaskCreationPreview } from "./task-creation-preview";
 
-// today's Hermes brief: news and upcoming events, collapsed until opened
 export function BriefingCard() {
   const { rows, notify } = useStore();
   const [open, setOpen] = useState(false);

@@ -1,15 +1,12 @@
-# Environment and secrets
 .env
 .env.*
 !.env.example
 
-# Dependencies and builds
 node_modules/
 .next/
 dist/
 coverage/
 
-# Local runtime data
 *.log
 data/
 postgres-data/
@@ -36,7 +33,6 @@ microsoft-client.json
 token-key
 hermes-status-token
 
-# Editor and OS files
 .DS_Store
 .idea/
 .vscode/

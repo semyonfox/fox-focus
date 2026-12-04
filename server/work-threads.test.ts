@@ -186,10 +186,8 @@ test("job status, shelf and attention follow the T3 rules, including an early wa
 
   const snoozed = { state: "needs_you" as const, question: "Which?", snoozedUntil: "2026-09-15T08:00:00.000Z", snoozedAt: "2026-09-14T11:00:00.000Z" };
   assert.equal(jobPresentation(job("quiet", { ...snoozed, attentionAt: "2026-09-14T10:30:00.000Z" }), now).shelf, "snoozed");
-  // the agent asked again after the snooze, so the thread raises its hand early
   assert.deepEqual(jobPresentation(job("raised", { ...snoozed, attentionAt: "2026-09-14T11:30:00.000Z" }), now),
     { shelf: "active", status: "Woke", tone: "input", attention: true });
-  // a snoozed thread that is still working wakes back to Working, not to a decision
   assert.deepEqual(jobPresentation(job("busy", { state: "working", snoozedUntil: "2026-09-14T11:00:00.000Z", snoozedAt: "2026-09-14T10:00:00.000Z" }), now),
     { shelf: "active", status: "Woke", tone: "working", attention: false });
 });

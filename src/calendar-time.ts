@@ -90,7 +90,6 @@ export function isTimeValue(value: unknown): value is string {
   return typeof value === "string" && TIME_VALUE_PATTERN.test(value);
 }
 
-/** Returns the calendar date containing an instant in Europe/Dublin. */
 export function dublinDateKey(value: Date): string {
   const parts = dublinParts(value);
   if (parts === null) throw new RangeError("Expected a valid instant");
@@ -128,7 +127,6 @@ export function addCalendarDays(dateKey: string, delta: number): string {
   return result;
 }
 
-/** Builds an inclusive window ordered from the oldest day to the newest. */
 export function calendarDateWindow(dateKey: string, daysBefore: number, daysAfter: number): string[] {
   assertDateKey(dateKey);
   assertNonNegativeInteger(daysBefore, "daysBefore");
@@ -142,7 +140,6 @@ export function calendarDateWindow(dateKey: string, daysBefore: number, daysAfte
   return dates;
 }
 
-// keep the day where possible, or use the last day of a shorter month
 export function addCalendarMonths(dateKey: string, delta: number): string {
   const parts = assertDateKey(dateKey);
   if (!Number.isSafeInteger(delta)) throw new RangeError("delta must be an integer");
@@ -160,10 +157,7 @@ export function addCalendarMonths(dateKey: string, delta: number): string {
   return result;
 }
 
-/**
- * Resolves a Dublin wall time to an exact UTC instant. DST gaps and ambiguous
- * fall-back times return null instead of silently moving or choosing a side.
- */
+// ADR-0003
 export function dublinDateTimeToInstant(dateKey: string, time: string): string | null {
   const date = parseDateKey(dateKey);
   if (date === null || !isTimeValue(time)) return null;
@@ -194,7 +188,6 @@ export function dublinDateTimeToInstant(dateKey: string, time: string): string |
   return candidates.size === 1 ? new Date([...candidates][0]).toISOString() : null;
 }
 
-/** Returns an instant's HH:mm wall-clock value in Europe/Dublin. */
 export function dublinTimeValue(instant: string | Date): string {
   const date = instant instanceof Date ? instant : new Date(instant);
   const parts = dublinParts(date);

@@ -9,14 +9,13 @@ import { jobThread, taskTitle, threadTone, updatesFor } from "@/lib/derive";
 import { useStore } from "@/lib/store";
 import { colors, radius, space } from "@/lib/theme";
 
-// Fox keeps its transcript server-side; reload it whenever the job moves on
 function useFoxEntries(job: Job | undefined): ThreadEntry[] | null {
   const [loaded, setLoaded] = useState<{ stamp: string; entries: ThreadEntry[] } | null>(null);
   const stamp = job && job.assistant === "fox" ? `${job.id}:${job.version}:${job.updatedAt}` : null;
   useEffect(() => {
     if (!stamp || !job) return;
     let cancelled = false;
-    loadJobThread(job.id).then(entries => { if (!cancelled) setLoaded({ stamp, entries }); }, () => { /* the next poll retries */ });
+    loadJobThread(job.id).then(entries => { if (!cancelled) setLoaded({ stamp, entries }); }, () => {});
     return () => { cancelled = true; };
   }, [stamp]);
   return loaded && stamp && loaded.stamp.startsWith(`${job?.id}:`) ? loaded.entries : null;
@@ -49,7 +48,6 @@ export default function JobScreen() {
     return ok;
   };
 
-  // settling is done and dealt with; it never ticks the linked task
   const settle = (outcome: JobOutcome) => {
     void act(() => settleJob(job, outcome), outcome === "accepted" ? "Settled" : "Dropped").then(ok => { if (ok) router.back(); });
   };

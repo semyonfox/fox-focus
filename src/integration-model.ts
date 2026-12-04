@@ -56,11 +56,6 @@ function compareCalendarContext(first: CalendarContextItem, second: CalendarCont
   return first.title.localeCompare(second.title);
 }
 
-/**
- * Selects records whose start falls within an inclusive calendar-date range.
- * Timed starts are assigned to dates in Europe/Dublin; all-day date keys are
- * already calendar dates and must not be shifted through UTC.
- */
 export function filterCalendarContextByDateRange<T extends CalendarContextItem>(
   items: readonly T[],
   startDate: string,
@@ -76,7 +71,6 @@ export function filterCalendarContextByDateRange<T extends CalendarContextItem>(
     .sort(compareCalendarContext);
 }
 
-/** Puts today and upcoming calendar context ahead of the rolling past window. */
 export function sortTodayCalendarContext<T extends CalendarContextItem>(items: readonly T[], now = new Date()): T[] {
   const today = dublinDateKey(now);
   return [...items].sort((first, second) => {
@@ -90,7 +84,6 @@ export function sortTodayCalendarContext<T extends CalendarContextItem>(items: r
   });
 }
 
-// GET /api/v1/integrations, shared by the web drawer and the Android calendar
 export type Provider = 'google' | 'microsoft';
 type SyncState = 'idle' | 'syncing' | 'failed';
 type ConnectionState = 'connected' | 'needs_reconnect';

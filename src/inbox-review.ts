@@ -14,7 +14,6 @@ export function normalizeInboxProposalContext(input: InboxProposalContext): Inbo
   };
 }
 
-// local review decisions belong to the exact row, independently of execution state
 export function reviewItemFromRow(row: InboxItemRow, existing?: InboxItem): InboxItem {
   return {
     ...existing,

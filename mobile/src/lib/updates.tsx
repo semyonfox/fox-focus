@@ -7,7 +7,6 @@ import { colors, radius, space } from "./theme";
 
 const native = Platform.OS !== "web";
 
-// check on launch and whenever the app returns to the front; the download applies on restart
 export function useAutoUpdate() {
   useEffect(() => {
     if (!native || __DEV__ || !Updates.isEnabled) return;
