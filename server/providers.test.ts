@@ -1,5 +1,6 @@
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   createGoogleTask,
@@ -1127,4 +1128,25 @@ test('Google completion still rejects an edit racing the rebased conditional wri
   });
   assert.equal(result.status, 'conflict');
   assert.equal(transport.requests.filter(request => request.init.method === 'PATCH').length, 1);
+});
+
+// the only outbound writes are the approved Google task create and status change, the
+// OAuth token exchange and the Hermes completion bridge. a new method here is a new
+// provider write path and needs its own approval flow first
+test("server code sends no provider write beyond the approved ones", () => {
+  const dir = new URL("./", import.meta.url);
+  const calls: string[] = [];
+  for (const file of readdirSync(dir).filter(name => name.endsWith(".ts") && !name.endsWith(".test.ts")).sort()) {
+    const source = readFileSync(new URL(file, dir), "utf8");
+    for (const match of source.matchAll(/method:\s*["']([A-Z]+)["']/g)) calls.push(`${file} ${match[1]}`);
+    assert.doesNotMatch(source, /gmail\.googleapis\.com|\/(?:move|clear)\b|["']DELETE["']/, file);
+  }
+  assert.deepEqual(calls, [
+    "hermes.ts POST",
+    "integrations.ts GET",
+    "integrations.ts POST",
+    "providers.ts GET",
+    "providers.ts POST",
+    "providers.ts PATCH",
+  ]);
 });
