@@ -139,7 +139,6 @@ Compatibility workspace, mirror, annotation, adoption, old task-action, task-sta
 ## Documentation
 
 - [Architecture](docs/architecture-plan.md)
-- [Task ownership and workflow handover](docs/task-organisation-and-sync-handover.md)
 - [Hermes integration contract](docs/hermes-task-sync-request.md)
 - [Provider setup and boundaries](docs/integrations.md)
 - [Self-hosting notes](docs/deployment.md)

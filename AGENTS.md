@@ -10,15 +10,15 @@ Google Tasks owns task content and completion, including new tasks created throu
 
 Never commit credentials, tokens, private email bodies, Canvas data, or database dumps.
 
-Fox, the in-process Claude assistant, may read Fox Focus context, ask the owner questions and settle its own thread on the owner's word. Do not give it tools that write to a provider or approve an action. The owner-token `/mcp` endpoint follows the same rule: it reads context and makes local Inbox and thread decisions only.
+Fox and the owner-token `/mcp` endpoint read context and make local Inbox and thread decisions only. Fox may settle its own thread on the owner's word. Neither gets a tool that writes to a provider or approves an action. `server/agent-worker.test.ts` and `server/mcp.test.ts` pin both tool lists.
 
-External writes require a durable human-readable approval record identifying the owner, target account and record, exact before-and-after values, and approval time. For an owner-initiated Google task completion or reopen, the displayed task and explicit status control are the preview; activating that control is approval and needs no second dialog. Task creation requires the destination list and exact outgoing fields to be visible before submission. Agent-proposed writes, bulk migrations, and conflicts with changed remote records require a separate exact preview and approval. Persist approval and the immutable command before dispatch. Keep pending and confirmed state separate. Email sending requires approval of the complete reply envelope and content and execution of the exact stored payload. Unknown create or send outcomes require reconciliation before any further attempt. Do not add unapproved send, delete, calendar-edit, or Canvas-submit paths.
+External writes require a durable human-readable approval record identifying the owner, target account and record, exact before-and-after values, and approval time. For an owner-initiated Google task completion or reopen, the displayed task and explicit status control are the preview, and activating that control is approval with no second dialog. Task creation requires the destination list and exact outgoing fields to be visible before submission. Agent-proposed writes, bulk migrations, and conflicts with changed remote records require a separate exact preview and approval. Persist approval and the immutable command before dispatch. Keep pending and confirmed state separate. Email sending requires approval of the complete reply envelope and content and execution of the exact stored payload. Unknown create or send outcomes require reconciliation before any further attempt.
+
+`server/providers.test.ts` pins every outbound write. Do not add send, delete, move, clear, calendar-edit, Microsoft-write, Canvas-submit or direct Gmail paths. Fox Focus never writes the Hermes SQLite database, which `server/hermes.test.ts` checks.
 
 The existing `personal-tasks` board remains canonical until a migration is explicitly approved.
 
 ## Engineering
 
-- Store instants in UTC and render user-facing dates in `Europe/Dublin`; store date-only values as `YYYY-MM-DD` and test DST boundaries.
+- Store instants in UTC and render user-facing dates in `Europe/Dublin`. Store date-only values as `YYYY-MM-DD` and test DST boundaries.
 - Preserve provenance and stable external identifiers for imported data.
-- Never write to the Hermes SQLite database. Keep Microsoft writes, provider deletes, task moves, completed-list clears, calendar writes, and direct Gmail access out of Fox Focus.
-- Prefer a small, well-tested local app over a dashboard of unfinished integrations.

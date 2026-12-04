@@ -1,6 +1,6 @@
 # Fox Focus architecture
 
-Status: implementation contract, updated 3 December 2026. The task migration is built and fixture-tested but has not been run against live data.
+Status: implementation contract, updated 4 December 2026. The task migration is built and fixture-tested but has not been run against live data.
 
 Fox Focus is a private, single-owner task and time app. Google Tasks is the task home. Fox Focus adds local planning, a small daily view, a work Inbox, reminders, and read-only calendar context.
 
@@ -20,7 +20,9 @@ Fox Focus is a private, single-owner task and time app. Google Tasks is the task
 
 The existing `personal-tasks` board remains canonical because its live migration has not been approved or run. The migration code does not change ownership by itself.
 
-Area is not copied into each task row. Fox Focus derives it from the Google list through `listAreas`. Creation uses the mapped destination list and falls back only to the real My Tasks list ID returned for the connected account.
+The local plan holds priority, waiting, deadline date, a planned date or UTC planned instant, and an estimate in minutes. Plans and reminders are never copied back to Google, because Google Tasks cannot keep a reminder time.
+
+Area is not copied into each task row. Fox Focus derives it from the Google list through `listAreas`. Creation uses the mapped destination list. Without a mapping it falls back only when the connected account has exactly one fresh list named `My Tasks`, otherwise the owner chooses.
 
 ## Application shape
 
@@ -32,28 +34,15 @@ The browser has five views.
 - Inbox is a T3 Code-style thread list, newest first, with collapsed Snoozed, Settled and Likely noise shelves and a board toggle.
 - Assistants shows conversations, routines and permissions for Fox and Hermes.
 
-Inbox detail shows the selected item or job, its draft where relevant, its update timeline, and the actions that apply. Fox threads also show their transcript. Each view uses the page scrollbar. The [handover](task-organisation-and-sync-handover.md#inbox) describes the Inbox rows and shelves in detail.
+Each Inbox row shows the assistant, a status (Working, Awaiting input, Completed, Failed, Woke, New, Draft ready), the title, what it is attached to and its engine. Hovering a row swaps its status for Settle and Snooze. A snoozed thread wakes at its time, or earlier when its assistant asks or finishes. Hermes cron mirrors (`source.reference` starting `cron:`) are routines, not decisions, so they show under the Hermes assistant instead of the Inbox. The Inbox badge counts only threads waiting on the owner.
+
+Inbox detail shows the selected item or job, its draft where relevant, its update timeline, and the actions that apply. Fox threads also show their transcript. Each view uses the page scrollbar.
 
 ## Storage
 
-SQLite stores mutable records as rows rather than rewriting the whole workspace document:
+SQLite stores mutable records as rows rather than rewriting the whole workspace document. `server/store.ts` defines the tables. Task plans, drafts, actions, jobs, reminders and briefings are versioned rows, and drafts, approved commands, job updates and change snapshots are immutable.
 
-| Table | Contract |
-| --- | --- |
-| `tasks` | Stable internal ID and legacy, pending, or Google binding |
-| `task_plans` | One independently versioned local plan per task |
-| `inbox_items` | Structured source identity and owner-controlled state |
-| `reply_drafts` | Immutable owner or Hermes revisions |
-| `actions` | Immutable approved command and operation key, plus versioned execution state, lease, receipt, and error |
-| `jobs` | Current delegated-work state and optional task or Inbox link |
-| `job_updates` | Immutable short progress, question, answer, result, send-back, and settlement entries |
-| `job_messages` | Fox transcript, so a suspended thread can resume after an answer or restart |
-| `reminders` | Local scheduled, fired, or cancelled reminder |
-| `changes` | Ordered immutable snapshots and tombstones with mutation identity |
-| `sync_state` | Freshness, coverage, connection generation, and errors per provider scope |
-| `briefings` | One versioned daily briefing with expiry and source entries |
-
-These tables are `STRICT` and use foreign keys and checks. Domain mutations commit with immutable change snapshots; freshness is held separately in `sync_state`. Provider records, OAuth state, push subscriptions, and compatibility records remain in their existing tables. The legacy workspace document remains only for data that has not moved, including local calendar blocks and compatibility flows. Task and Inbox routes no longer rewrite it.
+The row tables are `STRICT` and use foreign keys and checks. Domain mutations commit with immutable change snapshots; freshness is held separately in `sync_state`. Provider records, OAuth state, push subscriptions, and compatibility records remain in their existing tables. The legacy workspace document remains only for data that has not moved, including local calendar blocks and compatibility flows. Task and Inbox routes no longer rewrite it.
 
 All instants are UTC. Date-only values use `YYYY-MM-DD`. The UI renders time in `Europe/Dublin` and rejects nonexistent or ambiguous local wall times.
 
@@ -102,7 +91,9 @@ review -> settled    owner settles or drops it
 
 Hermes can claim a job, add progress, ask one short question, or submit a result. Settle is one local action with no provider side effect. To complete a linked Google task, the owner uses the task's checkbox.
 
-Fox threads are jobs with `assistant: "fox"`, run by an in-process worker on the Claude API. Fox reads context, asks the owner one question at a time and may settle its own thread when the owner says the work is done. It has no tool that writes to a provider or approves an action. The owner-token `/mcp` endpoint follows the same limits. See [the handover](task-organisation-and-sync-handover.md#fox) and [deployment](deployment.md#fox-assistant).
+Fox threads are jobs with `assistant: "fox"`, run by an in-process worker on the Claude API. Fox reads context, asks the owner one question at a time and may settle its own thread when the owner says the work is done. It has no tool that writes to a provider or approves an action. The owner-token `/mcp` endpoint follows the same limits.
+
+A Fox question suspends the thread with no process running. The answer is stored as the tool result, and the worker continues from the `job_messages` transcript, including after a restart. Every worker write is fenced on its claim, so a run that lost its lease cannot overwrite a newer one. A 24-hour spend cap, a per-run step limit and refusals end the run as a Failed thread that a reply can retry. Setup is in [deployment](deployment.md#fox-assistant).
 
 ## Email sending
 
