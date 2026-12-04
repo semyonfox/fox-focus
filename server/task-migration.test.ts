@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -787,5 +788,54 @@ test('migration blocks ambiguous IDs, parent flattening, and non-exact Hermes du
     assert.equal(store.listActions().length, 0);
   } finally {
     store.close();
+  }
+});
+
+test('a list snapshot settles a completed-task migration only when Google shows it completed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fox-focus-task-migration-'));
+  const path = join(dir, 'focus.sqlite');
+  const store = openStore(path, workspace([nativeTask({ completed: true, completedAt: '2026-09-12T09:00:00.000Z' })]));
+  try {
+    publishList(store);
+    const preview = buildTaskMigrationPreview(store, catalogue(), emptyHermesFeed(), NOW);
+    assert.equal(preview.items[0]?.completeAfterCreate, true);
+    assert.equal(store.approveTaskMigration(preview, 'completed-migration', '2026-09-14T10:00:01.000Z').outcome, 'queued');
+    const claim = store.claimNextTaskCreateAction('2026-09-14T10:00:02.000Z', 120_000);
+    assert.ok(claim?.action.claimId);
+    if (!claim?.action.claimId) return;
+    // the insert landed but the follow-up completion did not confirm, which is what the worker reports as unknown
+    store.settleTaskCreateAction(claim.action.id, claim.action.claimId, {
+      outcome: 'unknown',
+      notice: 'Google creation was verified, but its approved completion needs reconciliation before this migration can settle.',
+      candidateExternalId: 'created-task-1',
+    }, '2026-09-14T10:00:03.000Z');
+    const created = {
+      ...providerTask('created-task-1', claim.action.payload.title),
+      notes: claim.action.payload.notes,
+      sourceUpdatedAt: '2026-09-14T10:00:04.000Z',
+    };
+
+    publishList(store, [created]);
+    assert.equal(store.getAction(claim.action.id)?.state, 'unknown', 'an open Google task does not meet an approved completion');
+    assert.equal(store.getTask('native-task-1')?.binding.kind, 'pending');
+    assert.equal(store.listTasks().length, 1);
+
+    publishList(store, [{ ...created, status: 'completed', completedAt: '2026-09-14T10:00:05.000Z' }]);
+    assert.equal(store.getAction(claim.action.id)?.state, 'succeeded');
+    assert.equal(store.getTask('native-task-1')?.observed?.status, 'completed');
+    assert.equal(store.listTasks().length, 1);
+
+    const db = new DatabaseSync(path);
+    try {
+      assert.throws(
+        () => db.prepare(`UPDATE actions SET state='queued', version=version+1 WHERE id=?`).run(claim.action.id),
+        /illegal task create action transition/,
+      );
+    } finally {
+      db.close();
+    }
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true });
   }
 });

@@ -952,6 +952,15 @@ function ensureSchema(db: DatabaseSync): void {
       OLD.operation_key<>NEW.operation_key OR OLD.request_hash<>NEW.request_hash OR
       OLD.payload_json<>NEW.payload_json OR OLD.approval_json<>NEW.approval_json
     BEGIN SELECT RAISE(ABORT, 'action payloads are immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS task_create_action_transition BEFORE UPDATE OF state ON actions
+    WHEN OLD.kind IN ('task-create', 'task-migration') AND OLD.state<>NEW.state AND NOT (
+      (OLD.state='queued' AND NEW.state IN ('running', 'conflict')) OR
+      (OLD.state='failed' AND NEW.state IN ('running', 'conflict', 'superseded')) OR
+      (OLD.state='unknown' AND NEW.state IN ('running', 'conflict', 'succeeded')) OR
+      (OLD.state='running' AND NEW.state IN ('unknown', 'conflict', 'succeeded', 'failed')) OR
+      (OLD.state='conflict' AND NEW.state='superseded')
+    )
+    BEGIN SELECT RAISE(ABORT, 'illegal task create action transition'); END;
     CREATE TRIGGER IF NOT EXISTS briefings_versioned_update BEFORE UPDATE ON briefings
     WHEN NEW.day<>OLD.day OR NEW.version<>OLD.version+1 OR NEW.created_at<>OLD.created_at
     BEGIN SELECT RAISE(ABORT, 'briefings require a new version'); END;
@@ -1362,6 +1371,39 @@ type TaskCreateActionPayload =
   | (MigrationPayload & { operation: 'create'; nonce: string });
 
 type TaskCreateAction = ActionRow & { payload: TaskCreateActionPayload };
+
+type TaskCreateReadback = 'approved' | 'awaiting-completion' | 'changed' | 'unsafe';
+
+// The worker and the list snapshot both settle creates, so they share this verdict.
+const TASK_CREATE_SNAPSHOT_EFFECT = {
+  approved: 'bind',
+  'awaiting-completion': 'wait',
+  changed: 'conflict',
+  unsafe: 'conflict',
+} as const satisfies Record<TaskCreateReadback, 'bind' | 'wait' | 'conflict'>;
+
+const TASK_CREATE_WORKER_EFFECT = {
+  approved: 'bind',
+  'awaiting-completion': 'unknown',
+  changed: 'conflict',
+  unsafe: 'unknown',
+} as const satisfies Record<TaskCreateReadback, 'bind' | 'unknown' | 'conflict'>;
+
+function taskCreateReadback(
+  action: TaskCreateAction,
+  current: Pick<TaskStatusRemoteSnapshot, 'title' | 'notes' | 'state' | 'completedAt' | 'dueOn' | 'version' | 'completionWritable'>,
+): TaskCreateReadback {
+  const desiredState = action.payload.kind === 'task-migration' && action.payload.completeAfterCreate ? 'completed' : 'open';
+  if (!current.version || !current.completionWritable || (current.state === 'open' && current.completedAt !== null)) {
+    return 'unsafe';
+  }
+  if (desiredState === 'completed' && current.state === 'open') return 'awaiting-completion';
+  if (current.state !== desiredState || current.title !== action.payload.title ||
+    current.notes !== action.payload.notes || current.dueOn !== action.payload.doOn) {
+    return 'changed';
+  }
+  return 'approved';
+}
 
 export type TaskCreateClaim = {
   action: TaskCreateAction;
@@ -2218,6 +2260,7 @@ export function createRowStore(db: DatabaseSync) {
     const marker = randomUUID();
     db.exec('BEGIN IMMEDIATE');
     try {
+      const withheldCreateExternalIds = new Set<string>();
       const upsertProvider = db.prepare(`INSERT INTO provider_records (
         provider, account_id, connection_id, kind, container_id, container_name, external_id, title, status,
         starts_at, ends_at, starts_on, ends_on, all_day, due_on, completed_at, source_updated_at, source_version,
@@ -2264,17 +2307,33 @@ export function createRowStore(db: DatabaseSync) {
           const match = matches[0];
           if (!match) continue;
           const current = taskCreateSnapshotFromRecord(match, input.fetchedAt);
-          const unsafeReadback = current.version === null || !current.completionWritable ||
-            (current.state === 'open' && current.completedAt !== null);
-          const changed = current.state !== 'open' || current.completedAt !== null ||
-            current.title !== action.payload.title || current.notes !== action.payload.notes ||
-            current.dueOn !== action.payload.doOn;
-          const conflict = unsafeReadback
-            ? 'The nonce-matched Google task cannot be safely updated. Review it.'
-            : changed
-              ? 'The nonce-matched Google task changed before creation was confirmed. Review it.'
-              : null;
-          bindCreatedTask(action, match.externalId, current, input.fetchedAt, 'snapshot', conflict);
+          const readback = taskCreateReadback(action, current);
+          const effect = TASK_CREATE_SNAPSHOT_EFFECT[readback];
+          switch (effect) {
+            case 'wait':
+              // The approved completion is still open. Leave the action for the worker and do not adopt a second row.
+              withheldCreateExternalIds.add(match.externalId);
+              break;
+            case 'conflict':
+              bindCreatedTask(
+                action,
+                match.externalId,
+                current,
+                input.fetchedAt,
+                'snapshot',
+                readback === 'unsafe'
+                  ? 'The nonce-matched Google task cannot be safely updated. Review it.'
+                  : 'The nonce-matched Google task changed before creation was confirmed. Review it.',
+              );
+              break;
+            case 'bind':
+              bindCreatedTask(action, match.externalId, current, input.fetchedAt, 'snapshot', null);
+              break;
+            default: {
+              const unreachable: never = effect;
+              throw new Error(`Unhandled snapshot readback effect ${String(unreachable)}`);
+            }
+          }
         }
       }
       for (const record of input.records) {
@@ -2329,6 +2388,7 @@ export function createRowStore(db: DatabaseSync) {
           }
         }
         if (input.provider !== 'google' || record.kind !== 'task') continue;
+        if (withheldCreateExternalIds.has(record.externalId)) continue;
         const existingRow = db.prepare(`SELECT * FROM tasks WHERE binding_kind='google' AND account_id=? AND list_id=? AND external_id=?`)
           .get(input.accountId, record.containerId, record.externalId) as Record<string, unknown> | undefined;
         const existing = existingRow ? taskRowFromSql(existingRow) : null;
@@ -4409,30 +4469,35 @@ export function createRowStore(db: DatabaseSync) {
 
       let settled: ActionRow;
       if (result.outcome === 'succeeded') {
-        const desiredState = action.payload.kind === 'task-migration' && action.payload.completeAfterCreate
-          ? 'completed' as const
-          : 'open' as const;
-        const invalid = !result.externalId || !result.current.version || !result.current.completionWritable ||
-          result.current.state !== desiredState || (desiredState === 'open' && result.current.completedAt !== null);
-        const changed = result.current.state !== desiredState ||
-          (desiredState === 'open' && result.current.completedAt !== null) ||
-          result.current.title !== action.payload.title || result.current.notes !== action.payload.notes ||
-          result.current.dueOn !== action.payload.doOn;
-        settled = invalid
-          ? transitionTaskCreateAction(action, 'unknown', now, {
+        const readback = taskCreateReadback(action, result.current);
+        const effect = !result.externalId ? 'unknown' as const : TASK_CREATE_WORKER_EFFECT[readback];
+        switch (effect) {
+          case 'unknown':
+            settled = transitionTaskCreateAction(action, 'unknown', now, {
               ...action.receipt,
               providerId: result.externalId || null,
               candidateExternalId: result.externalId || null,
               verifiedAt: now,
-            }, 'Google returned an incomplete create readback. Reconciliation is required.', now)
-          : bindCreatedTask(
+            }, 'Google returned an incomplete create readback. Reconciliation is required.', now);
+            break;
+          case 'conflict':
+            settled = bindCreatedTask(
               action,
               result.externalId,
               result.current,
               now,
               'worker',
-              changed ? 'The created Google task changed before reconciliation completed. Review its current values.' : null,
+              'The created Google task changed before reconciliation completed. Review its current values.',
             );
+            break;
+          case 'bind':
+            settled = bindCreatedTask(action, result.externalId, result.current, now, 'worker', null);
+            break;
+          default: {
+            const unreachable: never = effect;
+            throw new Error(`Unhandled worker readback effect ${String(unreachable)}`);
+          }
+        }
       } else if (result.outcome === 'unknown') {
         const nextAttemptAt = new Date(Date.parse(now) + Math.min(60_000, 2_000 * 2 ** Math.min(5, action.attemptCount))).toISOString();
         settled = transitionTaskCreateAction(action, 'unknown', now, {
