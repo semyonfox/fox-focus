@@ -56,6 +56,7 @@ function compareCalendarContext(first: CalendarContextItem, second: CalendarCont
   return first.title.localeCompare(second.title);
 }
 
+// assign timed starts to Dublin dates. All-day date keys must stay on their original date
 export function filterCalendarContextByDateRange<T extends CalendarContextItem>(
   items: readonly T[],
   startDate: string,

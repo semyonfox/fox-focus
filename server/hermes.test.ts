@@ -639,6 +639,7 @@ test("an unavailable action API leaves the mirrored task open and records the fa
   } finally { store.close(); }
 });
 
+// Fox Focus must never write the Hermes database, so every handle on it is read-only
 test("opens the Hermes database read-only and nothing else opens SQLite", () => {
   const dir = new URL("./", import.meta.url);
   for (const file of readdirSync(dir).filter(name => name.endsWith(".ts") && !name.endsWith(".test.ts"))) {

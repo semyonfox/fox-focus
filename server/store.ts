@@ -492,6 +492,8 @@ function migrateProviderRecordIdentity(db: DatabaseSync): void {
   }
 }
 
+// The workspace document is the native task store. Provider records live in
+// normal tables, so an import cannot be edited through the workspace PUT route.
 // ADR-0003
 export function openStore(path: string, initialData: PrototypeData = createInitialData()) {
   const db = new DatabaseSync(path);
@@ -818,6 +820,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     }
   }
 
+  // read and delete in the same transaction so only one callback can use the verifier
   function consumeOAuthAttempt(provider: Provider, stateHash: string, now = new Date().toISOString()): OAuthAttempt | null {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -916,6 +919,9 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
           record.notes ?? null, record.parentId ?? null, record.position ?? null,
         );
       }
+      // Each provider read is a complete rolling snapshot. Retain only records
+      // still returned by that snapshot, rather than building a hidden archive
+      // of calendar context that has aged out of the requested window.
       db.prepare('DELETE FROM provider_records WHERE provider=? AND sync_marker != ?').run(provider, marker);
       db.prepare(`INSERT INTO provider_sync_state (provider, state, started_at, completed_at, record_count, last_error)
         VALUES (?, 'idle', ?, ?, ?, NULL)

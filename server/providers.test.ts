@@ -1130,6 +1130,7 @@ test('Google completion still rejects an edit racing the rebased conditional wri
   assert.equal(transport.requests.filter(request => request.init.method === 'PATCH').length, 1);
 });
 
+// any new provider write needs its own approval flow before it can join this allowlist
 test("server code sends no provider write beyond the approved ones", () => {
   const dir = new URL("./", import.meta.url);
   const calls: string[] = [];

@@ -19,6 +19,8 @@ type OAuthSecurityErrorCode =
   | "invalid_token_envelope"
   | "token_decryption_failed";
 
+// keep provider responses, credentials and state out of errors
+// return a generic failure from browser-facing route handlers
 // ADR-0002
 export class OAuthSecurityError extends Error {
   readonly code: OAuthSecurityErrorCode;
@@ -224,6 +226,7 @@ function codeChallengeForVerifier(codeVerifier: string): string {
   return createHash("sha256").update(verifier, "ascii").digest("base64url");
 }
 
+// persist the hash so a database read cannot recover the 256-bit callback state
 export function hashOAuthState(state: string): string {
   return createHash("sha256").update(assertState(state), "ascii").digest("base64url");
 }
@@ -250,6 +253,7 @@ function attemptFromValues(value: OAuthAttempt): OAuthAttempt {
   return Object.freeze({ state, provider, redirectUri, scopes, codeVerifier, codeChallenge, createdAt, expiresAt, consumedAt });
 }
 
+// persist the attempt before redirecting the browser so the callback can be verified
 export function createOAuthAuthorizationRequest(
   input: CreateOAuthAuthorizationRequestInput,
 ): OAuthAuthorizationRequest {
@@ -343,6 +347,7 @@ export function parseOAuthCallback(params: URLSearchParams): OAuthCallback {
     : Object.freeze({ kind: "error", state, error, errorDescription });
 }
 
+// the one-time verifier has a separate envelope because it is discarded after the callback
 type OAuthVerifierEnvelopeContext = Readonly<{
   provider: OAuthProvider;
   stateHash: string;
@@ -392,6 +397,7 @@ export function sealOAuthVerifier(
   });
 }
 
+// the caller must atomically consume the callback before opening its verifier
 export function openOAuthVerifier(
   serializedEnvelope: string,
   masterKeyBase64Url: string,
@@ -484,6 +490,7 @@ export function tokenSetFromOAuthResponse(value: unknown, now: Date = new Date()
   return normalizedTokenSet({ accessToken, refreshToken, tokenType, scopes, expiresAt });
 }
 
+// refresh responses can omit the refresh token. Preserve the current grant's token in that case
 export function mergeOAuthTokenSets(current: OAuthTokenSet, fresh: OAuthTokenSet): OAuthTokenSet {
   const previous = normalizedTokenSet(current);
   const next = normalizedTokenSet(fresh);

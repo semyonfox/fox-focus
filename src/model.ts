@@ -35,6 +35,7 @@ export type Task = {
   source?: string;
   /** Creation instant for ordering; omitted on legacy workspace records. */
   createdAt?: string;
+  // keep legacy due labels readable while exact local deadlines are adopted
   deadlineDate?: string;
   completedAt?: string;
   /** Optional provenance. Native task behaviour never depends on this being present. */
@@ -68,6 +69,7 @@ type TimelineEventBase = {
   taskId?: string;
 };
 
+// new blocks use an exact instant. Legacy dated and time-only blocks remain readable
 export type TimelineEvent = TimelineEventBase & (
   | { startsAt: string; start?: never; date?: never }
   | { startsAt?: never; start: string; date?: string }
@@ -315,6 +317,8 @@ function taskDueWeight(due: string): number {
   return dueOrdering[due] ?? 3;
 }
 
+// Hermes stores display labels. Parse the dates Fox Focus writes so Due first
+// sorts by deadline even for those rows
 // ADR-0003
 function taskDueTimestamp(due: string, referenceDate: string | undefined): number | null {
   if (!referenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) return null;

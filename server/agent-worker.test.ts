@@ -65,6 +65,7 @@ test('a Fox thread asks, survives a restart, takes the answer, completes, reopen
     assert.equal(first.calls.length, 2);
     assert.deepEqual(first.calls[0].tool_choice, { type: 'auto', disable_parallel_tool_use: true });
     assert.equal(first.calls[0].fallbacks, 'default');
+    // Fox reads, asks and settles its own thread. it gets no tool that writes to a provider or approves an action
     assert.deepEqual(first.calls[0].tools?.map(tool => 'name' in tool ? tool.name : null), [GET_CONTEXT, ASK_USER, SETTLE_THREAD]);
     const contextResult = first.calls[1].messages.at(-1);
     assert.equal(contextResult?.role, 'user');
@@ -280,6 +281,7 @@ test('a reply after a cut-off tool call answers the dangling call before the new
   } finally { store.close(); }
 });
 
+// a typed reply is conversation. Approve completion using the task's status control
 // ADR-0004
 test('an owner reply saying a linked task is finished queues no Google write', async () => {
   const store = openStore(':memory:');

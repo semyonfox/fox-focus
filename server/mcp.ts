@@ -6,6 +6,7 @@ import { buildWorkThreads, hermesThreadEntries, latestSendActions, type WorkThre
 import { threadEntries } from './agent-worker.ts';
 import type { Store } from './store.ts';
 
+// keep MCP stateless and tools-only. Streamable HTTP returns JSON here without opening an SSE stream
 // ADR-0004
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 

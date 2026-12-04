@@ -38,6 +38,7 @@ function trackedPaths() {
     return git(["ls-files", "-z"]).toString().split("\0").filter(Boolean);
 }
 
+// hook runs check the staged blob so unstaged edits cannot hide an oversized file
 function readContent(path, staged) {
     return staged ? git(["cat-file", "blob", `:${path}`]) : readFileSync(path);
 }
@@ -195,6 +196,7 @@ function listTracked() {
     return 0;
 }
 
+// baseline updates can only shrink or drop entries, even if a tracked file has grown
 function updateBaseline() {
     const baseline = readBaseline(false);
     const current = new Map(oversized(trackedPaths(), false).map(({ path, size }) => [path, size]));

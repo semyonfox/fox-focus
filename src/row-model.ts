@@ -188,6 +188,8 @@ export type TaskMigrationPreviewItem = {
   status: TaskStatus;
   localTaskId: string;
   operation: "bind" | "create";
+  /** A completed legacy source is created open, then completed by a separate
+   * durable, approval-recorded Google status action after create readback. */
   // ADR-0001
   completeAfterCreate?: boolean;
   destination: TaskMigrationDestination;
@@ -340,6 +342,7 @@ export type Job = {
   updatedAt: Instant;
 };
 
+// show a projection of the conversation. The raw API transcript stays on the server
 export type ThreadEntry = {
   seq: number;
   role: "owner" | "assistant";
@@ -707,6 +710,7 @@ export function isJobSendBackInput(value: unknown): value is { version: number; 
   return isJobAnswerInput(value);
 }
 
+// settling is a local owner action with no provider side effect
 export function isJobSettleInput(value: unknown): value is { version: number; outcome: JobOutcome } {
   return isRecord(value) && isJobVersion(value.version) &&
     (value.outcome === "accepted" || value.outcome === "dropped");
