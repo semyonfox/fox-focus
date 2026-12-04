@@ -1,8 +1,12 @@
+import { getISO } from "temporal-polyfill/fns/Calendar";
+import { toString as formatInstant } from "temporal-polyfill/fns/Instant";
+import { fromString as parseZonedDateTime, toInstant } from "temporal-polyfill/fns/ZonedDateTime";
+
 export const DUBLIN_TIME_ZONE = "Europe/Dublin";
 
 const DATE_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_VALUE_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const DAY_IN_MILLISECONDS = 86_400_000;
+const LOCAL_DATE_TIME_PATTERN = /^(?!0000)\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/;
 
 type DateParts = Readonly<{
   year: number;
@@ -159,34 +163,23 @@ export function addCalendarMonths(dateKey: string, delta: number): string {
 
 // return null for DST gaps and repeated times so callers cannot silently choose an instant
 // ADR-0003
-export function dublinDateTimeToInstant(dateKey: string, time: string): string | null {
-  const date = parseDateKey(dateKey);
-  if (date === null || !isTimeValue(time)) return null;
-
-  const [hourText, minuteText] = time.split(":");
-  const local = { ...date, hour: Number(hourText), minute: Number(minuteText) };
-  const naive = utcTimestamp(local);
-  const candidates = new Set<number>();
-
-  for (const sample of [naive - DAY_IN_MILLISECONDS, naive, naive + DAY_IN_MILLISECONDS]) {
-    const rendered = dublinParts(new Date(sample));
-    if (rendered === null) return null;
-    const offset = utcTimestamp(rendered) - sample;
-    const candidate = naive - offset;
-    const roundTrip = dublinParts(new Date(candidate));
-    if (
-      roundTrip !== null &&
-      roundTrip.year === local.year &&
-      roundTrip.month === local.month &&
-      roundTrip.day === local.day &&
-      roundTrip.hour === local.hour &&
-      roundTrip.minute === local.minute
-    ) {
-      candidates.add(candidate);
-    }
+export function dublinLocalDateTimeToInstant(value: string): string | null {
+  if (!LOCAL_DATE_TIME_PATTERN.test(value)) return null;
+  const millisecondPrecision = value.slice(0, 23);
+  try {
+    const zoned = parseZonedDateTime(`${millisecondPrecision}[${DUBLIN_TIME_ZONE}]`, getISO, {
+      disambiguation: "reject",
+    });
+    return formatInstant(toInstant(zoned), { fractionalSecondDigits: 3 });
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
   }
+}
 
-  return candidates.size === 1 ? new Date([...candidates][0]).toISOString() : null;
+export function dublinDateTimeToInstant(dateKey: string, time: string): string | null {
+  if (!isTimeValue(time)) return null;
+  return dublinLocalDateTimeToInstant(`${dateKey}T${time}`);
 }
 
 export function dublinTimeValue(instant: string | Date): string {

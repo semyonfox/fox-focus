@@ -84,6 +84,10 @@ test("does not guess between duplicate fall-back times", () => {
   assert.equal(dublinDateTimeToInstant("2026-10-25", "02:30"), "2026-10-25T02:30:00.000Z");
 });
 
+test("resolves Dublin wall times with historical offsets that include seconds", () => {
+  assert.equal(dublinDateTimeToInstant("1916-01-01", "09:00"), "1916-01-01T09:25:21.000Z");
+});
+
 test("rejects malformed wall times without creating an instant", () => {
   assert.equal(dublinDateTimeToInstant("2026-02-29", "09:00"), null);
   assert.equal(dublinDateTimeToInstant("2026-09-11", "24:00"), null);

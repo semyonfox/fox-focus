@@ -1,5 +1,6 @@
 // callers own OAuth, persistence and approval. Adapters keep reads field-limited
 // and expose only task creation and status changes, both verified by readback
+import { dublinLocalDateTimeToInstant } from "../src/calendar-time.ts";
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
@@ -1348,83 +1349,12 @@ function parseMicrosoftDateTime(value: unknown): { readonly dateTime: string; re
   return { dateTime: value.dateTime, timeZone: value.timeZone };
 }
 
-type DublinDateTimeParts = Readonly<{
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  second: number;
-  millisecond: number;
-}>;
-
-const dublinFormatter = new Intl.DateTimeFormat("en-IE", {
-  timeZone: "Europe/Dublin",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-
-function dublinPartNumber(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): number | null {
-  const value = parts.find(part => part.type === type)?.value;
-  return value !== undefined && /^\d+$/.test(value) ? Number(value) : null;
-}
-
-function dublinPartsAt(instant: number): Omit<DublinDateTimeParts, "millisecond"> | null {
-  const parts = dublinFormatter.formatToParts(new Date(instant));
-  const year = dublinPartNumber(parts, "year");
-  const month = dublinPartNumber(parts, "month");
-  const day = dublinPartNumber(parts, "day");
-  const hour = dublinPartNumber(parts, "hour");
-  const minute = dublinPartNumber(parts, "minute");
-  const second = dublinPartNumber(parts, "second");
-  return year === null || month === null || day === null || hour === null || minute === null || second === null
-    ? null
-    : { year, month, day, hour, minute, second };
-}
-
-function parseDublinLocalDateTime(value: string): DublinDateTimeParts | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/.exec(value);
-  if (!match) return null;
-  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
-  const millisecond = match[7] === undefined ? 0 : Number(match[7].slice(0, 3).padEnd(3, "0"));
-  if (![year, month, day, hour, minute, second, millisecond].every(Number.isSafeInteger)) return null;
-  const date = `${match[1]}-${match[2]}-${match[3]}`;
-  if (!isValidDate(date) || hour > 23 || minute > 59 || second > 59 || millisecond > 999) return null;
-  return { year, month, day, hour, minute, second, millisecond };
-}
-
-function dublinLocalInstant(value: string): string | null {
-  const local = parseDublinLocalDateTime(value);
-  if (local === null) return null;
-  const naive = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second, local.millisecond);
-  const candidates = new Set<number>();
-  for (const sample of [naive - 86_400_000, naive, naive + 86_400_000]) {
-    const rendered = dublinPartsAt(sample);
-    if (rendered === null) return null;
-    const wholeSecond = Math.floor(sample / 1_000) * 1_000;
-    const offset = Date.UTC(rendered.year, rendered.month - 1, rendered.day, rendered.hour, rendered.minute, rendered.second) - wholeSecond;
-    const candidate = naive - offset;
-    const check = dublinPartsAt(candidate);
-    if (
-      check !== null && check.year === local.year && check.month === local.month && check.day === local.day &&
-      check.hour === local.hour && check.minute === local.minute && check.second === local.second
-    ) candidates.add(candidate);
-  }
-  if (candidates.size !== 1) return null;
-  return new Date([...candidates][0]).toISOString();
-}
-
 function parseMicrosoftInstant(value: unknown): string | null {
   const dateTime = parseMicrosoftDateTime(value);
   if (dateTime === null) return null;
   if (/(?:Z|[+-]\d{2}:\d{2})$/.test(dateTime.dateTime)) return asCanonicalInstant(dateTime.dateTime);
   if (dateTime.timeZone === "UTC") return asCanonicalInstant(`${dateTime.dateTime}Z`);
-  return dateTime.timeZone === MICROSOFT_DUBLIN_TIME_ZONE ? dublinLocalInstant(dateTime.dateTime) : null;
+  return dateTime.timeZone === MICROSOFT_DUBLIN_TIME_ZONE ? dublinLocalDateTimeToInstant(dateTime.dateTime) : null;
 }
 
 // keep To Do due dates in the provider's local zone to avoid shifting the date

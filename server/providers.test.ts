@@ -921,7 +921,7 @@ test("Microsoft calendar view preserves Dublin all-day dates and normalizes time
       value: [{
         id: "event-1",
         subject: "Team meeting",
-        start: { dateTime: "2026-09-12T09:00:00.0000000", timeZone: "GMT Standard Time" },
+        start: { dateTime: "2026-09-12T09:00:00.1234567", timeZone: "GMT Standard Time" },
         end: { dateTime: "2026-09-12T10:00:00.0000000", timeZone: "GMT Standard Time" },
         isAllDay: false,
         isCancelled: false,
@@ -955,7 +955,7 @@ test("Microsoft calendar view preserves Dublin all-day dates and normalizes time
       externalId: "event-1",
       title: "Team meeting",
       state: "active",
-      start: { kind: "instant", value: "2026-09-12T08:00:00.000Z" },
+      start: { kind: "instant", value: "2026-09-12T08:00:00.123Z" },
       end: { kind: "instant", value: "2026-09-12T09:00:00.000Z" },
       isAllDay: false,
       updatedAt: null,
