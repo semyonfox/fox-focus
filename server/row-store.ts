@@ -1244,7 +1244,7 @@ export function initializeRowStore(
     if (count.total === 0) migrateWorkspace(db, workspace, now);
     db.exec(`PRAGMA user_version=${ROW_SCHEMA_VERSION}; COMMIT;`);
   } catch (error) {
-    try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+    try { db.exec('ROLLBACK'); } catch {}
     throw error;
   }
 }
@@ -1525,7 +1525,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return count;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1664,7 +1664,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: current ? 'updated' : 'created', briefing };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1703,7 +1703,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return getTaskPlan(taskId);
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1747,7 +1747,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return getInboxItem(id);
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1770,7 +1770,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { created: true, item };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1929,7 +1929,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: current ? 'updated' : 'created', item, draft, draftOutcome };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -1992,7 +1992,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', item, draft };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2024,7 +2024,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { created: true, conflict: false, item };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2236,7 +2236,7 @@ export function createRowStore(db: DatabaseSync) {
       db.prepare('DELETE FROM sync_state WHERE provider=? AND account_id=?').run(provider, accountId);
       db.exec('COMMIT');
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2539,7 +2539,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return input.records.length;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2661,7 +2661,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { cursor, tasks, calendar, inbox, jobs, jobUpdates, actions, briefings, freshness };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2788,7 +2788,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'queued', action, item };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2829,7 +2829,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return recovered;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2881,7 +2881,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'claimed', action: claimed as EmailSendAction, mode, claimId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -2966,7 +2966,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'settled', action: settled as EmailSendAction, item: resolved };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -3460,7 +3460,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'queued', migrationId, actions };
     } catch {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       return { outcome: 'conflict', migrationId, actions: migrationActions(migrationId) };
     }
   }
@@ -3627,7 +3627,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'queued', task, plan, action, inbox, reminder };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -3731,12 +3731,11 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'created', job };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
 
-  // the Hermes claim route; in-process assistants are claimed by claimNextAgentJob instead
   function claimJob(id: string, now: string, leaseMilliseconds: number, claimRequestKey?: string):
     | { outcome: 'claimed'; job: Job; claimId: string }
     | { outcome: 'not_found'; job: null }
@@ -3790,7 +3789,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'claimed', job, claimId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -3860,7 +3859,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -3953,12 +3952,11 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
 
-  // replying to a completed, failed or settled thread sends it back to work
   function sendBackJob(id: string, expectedVersion: number, text: string, now: string):
     | { outcome: 'updated'; job: Job; update: JobUpdate | null }
     | { outcome: 'replayed'; job: Job }
@@ -4030,7 +4028,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4070,7 +4068,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'settled', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4108,7 +4106,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4140,7 +4138,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { job, claimId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4171,7 +4169,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return inserted;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4217,7 +4215,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return job;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4334,7 +4332,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return result;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4435,7 +4433,7 @@ export function createRowStore(db: DatabaseSync) {
         mode,
       };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4519,7 +4517,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return settled;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4605,7 +4603,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return null;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
@@ -4713,7 +4711,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return settled;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ }
+      try { db.exec('ROLLBACK'); } catch {}
       throw error;
     }
   }
