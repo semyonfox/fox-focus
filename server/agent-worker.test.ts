@@ -63,6 +63,8 @@ test('a Fox thread asks, survives a restart, takes the answer, completes, reopen
     assert.equal(first.calls.length, 2);
     assert.deepEqual(first.calls[0].tool_choice, { type: 'auto', disable_parallel_tool_use: true });
     assert.equal(first.calls[0].fallbacks, 'default');
+    // Fox reads, asks and settles its own thread. it gets no tool that writes to a provider or approves an action
+    assert.deepEqual(first.calls[0].tools?.map(tool => 'name' in tool ? tool.name : null), [GET_CONTEXT, ASK_USER, SETTLE_THREAD]);
     // the context tool result reached the model on the second call
     const contextResult = first.calls[1].messages.at(-1);
     assert.equal(contextResult?.role, 'user');

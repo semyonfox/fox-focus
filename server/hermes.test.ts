@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -637,4 +637,19 @@ test("an unavailable action API leaves the mirrored task open and records the fa
     assert.equal(store.getHermesTask("t_11111111")?.status, "scheduled");
     assert.equal(store.listHermesActions()[0]?.state, "failed");
   } finally { store.close(); }
+});
+
+// Fox Focus must never write the Hermes database, so every handle on it is read-only
+test("opens the Hermes database read-only and nothing else opens SQLite", () => {
+  const dir = new URL("./", import.meta.url);
+  for (const file of readdirSync(dir).filter(name => name.endsWith(".ts") && !name.endsWith(".test.ts"))) {
+    const opens = [...readFileSync(new URL(file, dir), "utf8").matchAll(/new DatabaseSync\(([^)]*)\)/g)].map(match => match[1]);
+    if (file === "store.ts") continue;
+    if (file === "hermes.ts") {
+      assert.ok(opens.length > 0);
+      for (const args of opens) assert.match(args, /readOnly:\s*true/);
+    } else {
+      assert.deepEqual(opens, [], file);
+    }
+  }
 });
