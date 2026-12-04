@@ -803,7 +803,6 @@ test('a list snapshot settles a completed-task migration only when Google shows 
     const claim = store.claimNextTaskCreateAction('2026-09-14T10:00:02.000Z', 120_000);
     assert.ok(claim?.action.claimId);
     if (!claim?.action.claimId) return;
-    // the insert landed but the follow-up completion did not confirm, which is what the worker reports as unknown
     store.settleTaskCreateAction(claim.action.id, claim.action.claimId, {
       outcome: 'unknown',
       notice: 'Google creation was verified, but its approved completion needs reconciliation before this migration can settle.',
