@@ -16,8 +16,8 @@ import { createTodoistService } from './todoist-sync.ts';
 
 const password = 'test-only-password-at-least-24-characters';
 const basic = `Basic ${Buffer.from(`fox:${password}`).toString('base64')}`;
-const todoistKey = 'tdst-fault-token-0192837465';
-const linearKey = 'lin-fault-token-5647382910';
+const todoistKey = 'fake-todoist-fault-fixture';
+const linearKey = 'fake-linear-fault-fixture';
 const at = '2026-12-11T09:00:00.000Z';
 
 type FailureMode = 'ok' | 'todoist-429' | 'todoist-500' | 'todoist-malformed' | 'todoist-timeout' | 'linear-503' | 'linear-bad';
@@ -275,17 +275,17 @@ test('saved API keys are AES-256-GCM at rest and never appear in an API response
   const dir = mkdtempSync(join(tmpdir(), 'fox-fault-keys-'));
   const path = join(dir, 'workspace.sqlite');
   const master = randomBytes(32).toString('base64url');
-  const secret = 'tdst-saved-secret-9182736450';
-  const linearSecret = 'lin-saved-secret-1029384756';
+  const tdVal = 'fake-saved-todoist-value';
+  const linVal = 'fake-saved-linear-value';
   const store = openStore(path);
   try {
     const keys = store.apiKeys(master, {});
-    keys.save('todoist', secret, at);
-    keys.save('linear', linearSecret, at);
-    assert.equal(keys.token('todoist'), secret);
+    keys.save('todoist', tdVal, at);
+    keys.save('linear', linVal, at);
+    assert.equal(keys.token('todoist'), tdVal);
     const raw = readFileSync(path);
-    assert.equal(raw.includes(secret), false);
-    assert.equal(raw.includes(linearSecret), false);
+    assert.equal(raw.includes(tdVal), false);
+    assert.equal(raw.includes(linVal), false);
     const db = new DatabaseSync(path, { readOnly: true });
     const row = db.prepare('SELECT iv, ciphertext, tag FROM api_keys WHERE provider=?').get('todoist') as {
       iv: string; ciphertext: string; tag: string;
@@ -298,7 +298,7 @@ test('saved API keys are AES-256-GCM at rest and never appear in an API response
     const decipher = createDecipheriv('aes-256-gcm', Buffer.from(master, 'base64url'), iv);
     decipher.setAAD(Buffer.from('fox-focus:api-key:v1:todoist'));
     decipher.setAuthTag(tag);
-    assert.equal(Buffer.concat([decipher.update(Buffer.from(row.ciphertext, 'base64url')), decipher.final()]).toString('utf8'), secret);
+    assert.equal(Buffer.concat([decipher.update(Buffer.from(row.ciphertext, 'base64url')), decipher.final()]).toString('utf8'), tdVal);
     const swapped = createDecipheriv('aes-256-gcm', Buffer.from(master, 'base64url'), iv);
     swapped.setAAD(Buffer.from('fox-focus:api-key:v1:linear'));
     swapped.setAuthTag(tag);
@@ -316,7 +316,7 @@ test('saved API keys are AES-256-GCM at rest and never appear in an API response
     const app = createApp(store, password, undefined, undefined, { connections });
     for (const route of ['/api/v1/connections', '/api/v1/integrations', '/api/v1/rows', '/api/v1/workspace', '/api/v1/hermes', '/api/v1/task-actions', '/api/v1/changes']) {
       const body = await (await app.request(route, { headers: { authorization: basic } })).text();
-      assert.equal(body.includes(secret) || body.includes(linearSecret), false, route);
+      assert.equal(body.includes(tdVal) || body.includes(linVal), false, route);
     }
   } finally {
     store.close();

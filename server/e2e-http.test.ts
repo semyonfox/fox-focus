@@ -11,8 +11,8 @@ import { createTodoistService } from './todoist-sync.ts';
 
 const password = 'test-only-password-at-least-24-characters';
 const basic = `Basic ${Buffer.from(`fox:${password}`).toString('base64')}`;
-const todoistKey = 'tdst-e2e-token-0192837465';
-const linearKey = 'lin-e2e-token-5647382910';
+const todoistKey = 'fake-todoist-e2e-fixture';
+const linearKey = 'fake-linear-e2e-fixture';
 const mcpToken = 'mcp-e2e-token-at-least-24-characters';
 const hermesToken = 'hermes-e2e-token-at-least-24-chars';
 const at = '2026-12-11T09:00:00.000Z';
