@@ -23,6 +23,14 @@ import { createRowStore, initializeRowStore } from './row-store.ts';
 import { apiStores } from './connections.ts';
 import { configureSqlitePragmas, dbVersionStamp, ensurePerformanceIndexes, listApprovedAdoptionMap, listProviderRecordsFast, prepareArrayCached, prepareCached } from './db-perf.ts';
 
+export function openReadonlyDatabase(path: string): DatabaseSync {
+  return new DatabaseSync(path, { readOnly: true });
+}
+
+export function openDatabase(path: string): DatabaseSync {
+  return new DatabaseSync(path);
+}
+
 export type Snapshot = { revision: number; data: PrototypeData };
 export type Provider = 'google' | 'microsoft';
 type ProviderConnectionState = 'connected' | 'needs_reconnect';

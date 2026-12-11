@@ -261,6 +261,10 @@ export function createTaskStatusActionWorker(
     timer = null;
   }
 
-  return { runOnce, runUntilIdle, kick, start, stop };
+  function settled(): Promise<void> {
+    return active ?? Promise.resolve();
+  }
+
+  return { runOnce, runUntilIdle, kick, start, stop, settled };
 }
 
