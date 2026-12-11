@@ -1,3 +1,43 @@
+const assetCache = "fox-focus-assets-v1";
+
+function isHashedAssetPath(pathname) {
+  return /^\/assets\/(?:[^/]+\/)*[^/]+-[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9]+)+$/.test(pathname);
+}
+
+function isCacheableAsset(request, origin) {
+  if (request.method !== "GET" || request.headers.has("range")) return false;
+  const url = new URL(request.url);
+  if (url.origin !== origin || url.pathname === "/" || url.pathname === "/api" || url.pathname.startsWith("/api/")) return false;
+  return isHashedAssetPath(url.pathname);
+}
+
+async function fromAssetCache(request) {
+  const cache = await caches.open(assetCache);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  const control = response.headers.get("cache-control") ?? "";
+  if (response.ok && !response.redirected && !/\b(?:no-store|private)\b/i.test(control)) {
+    await cache.put(request, response.clone());
+  }
+  return response;
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys
+    .filter((key) => key.startsWith("fox-focus-assets-") && key !== assetCache)
+    .map((key) => caches.delete(key)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener("fetch", (event) => {
+  if (!isCacheableAsset(event.request, self.location.origin)) return;
+  event.respondWith(fromAssetCache(event.request));
+});
+
 self.addEventListener("push", (event) => {
   let message;
   try {
