@@ -8,6 +8,7 @@
     "android": "expo run:android",
     "web": "expo start --web",
     "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --import ./src/lib/test-register.mjs --test src/lib/offline.test.ts",
     "export:android": "expo export --platform android",
     "update": "eas update --channel production"
   },

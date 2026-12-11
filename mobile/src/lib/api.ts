@@ -4,9 +4,25 @@ import { isOverview, type ImportedRecord } from "@shared/integration-model";
 import { isPrototypeData, isRecord, type PrototypeData } from "@shared/model";
 import { parseTaskRows, type RowResponse } from "@shared/row-client";
 import type { TaskCreateInput, TaskPlanRow, TaskRow } from "@shared/row-model";
+import { maxGetAttempts, nextGetAttempt } from "./retry";
 import type { Connection } from "./settings";
 
 const timeoutMs = 15_000;
+
+function wait(ms: number, signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new Error("Could not reach Fox Focus"));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Could not reach Fox Focus"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort);
+  });
+}
 
 function basicAuth({ username, password }: Connection): string {
   let binary = "";
@@ -27,19 +43,38 @@ export function configureServer(connection: Connection | null): void {
     const merged = new Headers(headers);
     merged.set("Authorization", basicAuth(connection));
     merged.set("Accept", "application/json");
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    signal?.addEventListener("abort", () => controller.abort());
-    let response: Response;
-    try {
-      response = await fetch(`${connection.baseUrl}${path}`, { ...rest, headers: merged, signal: controller.signal });
-    } catch {
-      throw new Error(controller.signal.aborted && !signal?.aborted ? "Fox Focus took too long to answer" : "Could not reach Fox Focus");
-    } finally {
-      clearTimeout(timer);
+    const method = typeof rest.method === "string" ? rest.method : undefined;
+    const hasBody = rest.body != null;
+    for (let attempt = 1; attempt <= maxGetAttempts; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const onAbort = () => controller.abort();
+      signal?.addEventListener("abort", onAbort);
+      try {
+        const response = await fetch(`${connection.baseUrl}${path}`, { ...rest, headers: merged, signal: controller.signal });
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        if (response.status === 401) throw new Error("Wrong username or password");
+        if (response.status < 400) return response;
+        const decision = nextGetAttempt({ method, hasBody, attempt, kind: "http", status: response.status });
+        if (!decision.retry) return response;
+        await response.arrayBuffer().catch(() => undefined);
+        await wait(decision.delayMs, signal);
+      } catch (error) {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        if (error instanceof Error && error.message === "Wrong username or password") throw error;
+        const timedOut = controller.signal.aborted && signal?.aborted !== true;
+        const decision = nextGetAttempt({
+          method, hasBody, attempt, kind: signal?.aborted ? "aborted" : timedOut ? "timeout" : "network",
+        });
+        if (!decision.retry || attempt === maxGetAttempts) {
+          throw new Error(timedOut ? "Fox Focus took too long to answer" : "Could not reach Fox Focus");
+        }
+        await wait(decision.delayMs, signal);
+      }
     }
-    if (response.status === 401) throw new Error("Wrong username or password");
-    return response;
+    throw new Error("Could not reach Fox Focus");
   });
 }
 

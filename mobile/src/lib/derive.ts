@@ -29,6 +29,13 @@ export function listName(rows: Rows, task: TaskRow): string {
   return rows.listNames[listId] ?? rows.destinations.find(destination => destination.listId === listId)?.listName ?? (task.binding.kind === "todoist" ? "Todoist" : "Google Tasks");
 }
 
+export function taskSource(task: TaskRow): string {
+  if (task.binding.kind === "todoist") return "Todoist";
+  if (task.binding.kind === "google") return "Google";
+  if (task.binding.kind === "pending") return "Pending";
+  return "Fox Focus";
+}
+
 export function planFor(rows: Rows, taskId: string): TaskPlanRow | null {
   return rows.taskPlans.find(plan => plan.taskId === taskId) ?? null;
 }

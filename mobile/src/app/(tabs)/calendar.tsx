@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { DayGrid } from "@/components/day-grid";
 import { DockScene } from "@/components/dock";
-import { ConnectPrompt } from "@/components/status-line";
+import { ConnectPrompt, StatusLine } from "@/components/status-line";
 import { Actions, Button, Chip, Composer, Panel, Section, T } from "@/components/ui";
 import { oneLine, randomKey } from "@/lib/api";
 import { assistantName } from "@shared/work-threads";
@@ -107,6 +107,7 @@ export default function CalendarScreen() {
       <View style={styles.page}>
         <View style={styles.head}>
           {actionError ? <T tone="amber" accessibilityRole="alert" accessibilityLiveRegion="polite">{actionError}</T> : null}
+          <StatusLine />
           <View style={styles.titleRow}>
             <T size="title" bold accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.grow}>
               {formatDublinDateKey(date, { weekday: "short", day: "numeric", month: "short", ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) })}
@@ -116,7 +117,7 @@ export default function CalendarScreen() {
             <Chip label="Agenda" on={mode === "agenda"} onPress={() => setMode("agenda")} />
           </View>
           <View style={styles.strip}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Previous week" hitSlop={4} style={styles.step} onPress={() => pick(addCalendarDays(date, -7))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Previous week" hitSlop={12} style={styles.step} onPress={() => pick(addCalendarDays(date, -7))}>
               <ChevronLeft size={20} color={colors.muted} />
             </Pressable>
             {week.map(day => {
@@ -137,7 +138,7 @@ export default function CalendarScreen() {
                 </Pressable>
               );
             })}
-            <Pressable accessibilityRole="button" accessibilityLabel="Next week" hitSlop={4} style={styles.step} onPress={() => pick(addCalendarDays(date, 7))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Next week" hitSlop={12} style={styles.step} onPress={() => pick(addCalendarDays(date, 7))}>
               <ChevronRight size={20} color={colors.muted} />
             </Pressable>
           </View>
