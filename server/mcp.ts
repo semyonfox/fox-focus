@@ -127,7 +127,7 @@ function threadSummary(thread: WorkThread) {
 
 export function createMcpHandler(store: McpStore, options: McpOptions) {
   const boardCache = new Map<string, { stamp: string; boards: ReturnType<typeof readBoards> }>();
-  let contextCache: { stamp: string; day: string; value: ReturnType<McpStore['readContext']> } | undefined;
+  let contextCache: { stamp: string; day: string; nextExpiryAt: string | null; value: ReturnType<McpStore['readContext']> } | undefined;
   let jobsCache: ReturnType<McpStore['listJobs']> | undefined;
   let threadCache: WorkThread[] | undefined;
 
@@ -146,9 +146,20 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
 
   function cachedContext(day: string, activeAt: string) {
     const stamp = store.dbStamp();
-    if (contextCache && contextCache.stamp === stamp && contextCache.day === day) return contextCache.value;
+    if (
+      contextCache &&
+      contextCache.stamp === stamp &&
+      contextCache.day === day &&
+      (contextCache.nextExpiryAt === null || activeAt < contextCache.nextExpiryAt)
+    ) {
+      return contextCache.value;
+    }
     const value = store.readContext(day, day, activeAt);
-    contextCache = { stamp, day, value };
+    let nextExpiryAt: string | null = null;
+    for (const briefing of value.briefings) {
+      if (nextExpiryAt === null || briefing.expiresAt < nextExpiryAt) nextExpiryAt = briefing.expiresAt;
+    }
+    contextCache = { stamp, day, nextExpiryAt, value };
     return value;
   }
 
