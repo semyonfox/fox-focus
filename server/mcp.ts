@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { addCalendarDays, dublinDateKey } from '../src/calendar-time.ts';
+import { dublinDateKey } from '../src/calendar-time.ts';
 import { isRecord } from '../src/model.ts';
 import { JOB_MESSAGE_LIMIT, isUtcInstant, type AssistantId, type Job } from '../src/row-model.ts';
 import { buildWorkThreads, hermesThreadEntries, latestSendActions, type WorkThread } from '../src/work-threads.ts';
@@ -12,9 +12,9 @@ import type { Store } from './store.ts';
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 type McpStore = Pick<Store,
-  'listInboxItems' | 'listJobs' | 'listActions' | 'listJobUpdates' | 'listDrafts' | 'listJobMessages' | 'getJob' |
+  'listInboxItems' | 'listJobs' | 'listActions' | 'listJobUpdates' | 'getDraft' | 'listJobMessages' | 'getJob' |
   'getInboxItem' | 'createJob' | 'answerJob' | 'sendBackJob' | 'settleJob' | 'snoozeJob' | 'updateInboxDecision' | 'readContext' |
-  'todoist' | 'linear'>;
+  'dbStamp' | 'todoist' | 'linear'>;
 
 type McpOptions = {
   now: () => Date;
@@ -126,12 +126,44 @@ function threadSummary(thread: WorkThread) {
 }
 
 export function createMcpHandler(store: McpStore, options: McpOptions) {
-  function threads(): WorkThread[] {
-    return buildWorkThreads(store.listInboxItems(), store.listJobs(), latestSendActions(store.listActions()), options.now().getTime());
+  const boardCache = new Map<string, { stamp: string; boards: ReturnType<typeof readBoards> }>();
+  let contextCache: { stamp: string; day: string; value: ReturnType<McpStore['readContext']> } | undefined;
+  let jobsCache: ReturnType<McpStore['listJobs']> | undefined;
+  let threadCache: WorkThread[] | undefined;
+
+  function resetCallReads(): void {
+    jobsCache = undefined;
+    threadCache = undefined;
+  }
+
+  function allJobs() {
+    return jobsCache ??= store.listJobs();
+  }
+
+  function allThreads(): WorkThread[] {
+    return threadCache ??= buildWorkThreads(store.listInboxItems(), allJobs(), latestSendActions(store.listActions()), options.now().getTime());
+  }
+
+  function cachedContext(day: string, activeAt: string) {
+    const stamp = store.dbStamp();
+    if (contextCache && contextCache.stamp === stamp && contextCache.day === day) return contextCache.value;
+    const value = store.readContext(day, day, activeAt);
+    contextCache = { stamp, day, value };
+    return value;
+  }
+
+  function cachedBoards(source?: 'todoist' | 'linear') {
+    const key = source ?? 'all';
+    const stamp = store.dbStamp();
+    const hit = boardCache.get(key);
+    if (hit && hit.stamp === stamp) return hit.boards;
+    const boards = readBoards(store, source);
+    boardCache.set(key, { stamp, boards });
+    return boards;
   }
 
   function findThread(key: string): WorkThread {
-    const thread = threads().find(candidate => candidate.key === key);
+    const thread = allThreads().find(candidate => candidate.key === key);
     if (thread) return thread;
     const job = key.startsWith('job:') ? store.getJob(key.slice('job:'.length)) : null;
     if (job) return buildWorkThreads([], [job], new Map(), options.now().getTime())[0] ?? missing(key);
@@ -142,10 +174,7 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
     throw new ToolError(`No thread with key ${key}. Use list_threads.`);
   }
 
-  function tasks(filter: string) {
-    const now = options.now();
-    const today = dublinDateKey(now);
-    const context = store.readContext(today, addCalendarDays(today, 1), now.toISOString());
+  function projectTasks(context: ReturnType<McpStore['readContext']>, filter: string, today: string) {
     return context.tasks.filter(entry => {
       const open = entry.task.observed?.status !== 'completed' && entry.task.unavailableAt === null;
       if (filter === 'all') return true;
@@ -168,48 +197,59 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
     }));
   }
 
+  function tasks(filter: string) {
+    const now = options.now();
+    const today = dublinDateKey(now);
+    return projectTasks(cachedContext(today, now.toISOString()), filter, today);
+  }
+
   function jobFor(thread: WorkThread, includeSettled = false): Job | null {
-    if (thread.job) return store.getJob(thread.job.id);
+    if (thread.job) return thread.job;
     const item = thread.item;
     if (!item || !includeSettled) return null;
-    return store.listJobs().filter(job => job.inboxId === item.id && !job.taskId)
-      .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt))[0] ?? null;
+    let chosen: Job | null = null;
+    for (const job of allJobs()) {
+      if (job.inboxId !== item.id || job.taskId) continue;
+      if (!chosen || job.updatedAt > chosen.updatedAt) chosen = job;
+    }
+    return chosen;
   }
 
   function callTool(name: string, args: Record<string, unknown>): unknown {
+    resetCallReads();
     const at = options.now().toISOString();
     switch (name) {
       case 'today': {
         const now = options.now();
         const today = dublinDateKey(now);
-        const context = store.readContext(today, today, now.toISOString());
+        const context = cachedContext(today, now.toISOString());
         return {
           now: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', dateStyle: 'full', timeStyle: 'short' }).format(now),
           calendar: context.calendar.map(event => ({ title: event.title, starts_at: event.startsAt ?? null, ends_at: event.endsAt ?? null, starts_on: event.startsOn ?? null })),
-          tasks: tasks('today'),
-          waiting_on_you: threads().filter(thread => thread.attention).map(threadSummary),
+          tasks: projectTasks(context, 'today', today),
+          waiting_on_you: allThreads().filter(thread => thread.attention).map(threadSummary),
         };
       }
       case 'list_tasks':
         return { tasks: tasks(typeof args.filter === 'string' ? args.filter : 'open') };
       case 'list_boards':
-        return { boards: readBoards(store, args.source === 'todoist' || args.source === 'linear' ? args.source : undefined) };
+        return { boards: cachedBoards(args.source === 'todoist' || args.source === 'linear' ? args.source : undefined) };
       case 'search_tasks': {
         const query = argString(args, 'query', 200);
         const needle = query.toLocaleLowerCase();
         // todoist rows are already on the boards, so only the other sources are searched here
         const others = tasks('open').filter(task => task.source !== 'todoist' && task.title.toLocaleLowerCase().includes(needle));
-        return { results: [...searchBoards(readBoards(store), query), ...others] };
+        return { results: [...searchBoards(cachedBoards(), query), ...others] };
       }
       case 'list_threads': {
         const all = args.include === 'all';
-        return { threads: threads().filter(thread => all || thread.shelf === 'active').map(threadSummary) };
+        return { threads: allThreads().filter(thread => all || thread.shelf === 'active').map(threadSummary) };
       }
       case 'read_thread': {
         const thread = findThread(argString(args, 'key', 300));
         const job = jobFor(thread, true);
         const item = thread.item;
-        const draft = item?.currentDraftId ? store.listDrafts().find(candidate => candidate.id === item.currentDraftId) ?? null : null;
+        const draft = item?.currentDraftId ? store.getDraft(item.currentDraftId) : null;
         return {
           ...threadSummary(thread),
           waiting_question: job?.prompt ? { question: job.prompt.question, options: job.prompt.options } : job?.question ?? null,
