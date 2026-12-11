@@ -40,6 +40,7 @@ import { canonicalHash } from './row-store.ts';
 import { threadEntries } from './agent-worker.ts';
 import { createMcpHandler } from './mcp.ts';
 import { errorFields, log } from './log.ts';
+import { healthPayload, type HealthProbe } from './resilience.ts';
 import {
   buildTaskMigrationPreview,
   migrationIdForIdempotencyKey,
@@ -74,6 +75,8 @@ type AppOptions = {
   agentWorker?: { kick: () => void };
   mcpToken?: string;
   connections?: Connections;
+  health?: HealthProbe;
+  resetProvider?: (provider: string) => void;
 };
 
 function taskManagementStatus(error: TaskManagementError): 404 | 409 | 422 {
@@ -185,7 +188,10 @@ export function createApp(
     await next();
   });
   app.use('/api/*', bodyLimit({ maxSize: 512 * 1024 }));
-  app.get('/healthz', (c) => c.json({ ok: true, mode: 'workspace' }));
+  app.get('/healthz', (c) => {
+    const body = healthPayload(options.health);
+    return c.json(body, body.ok ? 200 : 503);
+  });
   app.get('/app', (c) => c.redirect('/', 302));
   const rowsCache = createJsonRouteCache();
   const integrationsCache = createJsonRouteCache();
@@ -709,11 +715,14 @@ export function createApp(
   app.get('/api/v1/hermes', (c) => compressJsonResponse(c, hermes ? withoutMigratedHermesTasks(hermes.feed()) : {
     state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
   }));
-  app.post('/api/v1/hermes/sync', async (c) => c.json(
+  app.post('/api/v1/hermes/sync', async (c) => {
+    options.resetProvider?.('hermes');
+    return c.json(
     hermes ? withoutMigratedHermesTasks(await hermes.poll()) : {
       state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
     },
-  ));
+    );
+  });
   app.put('/api/v1/hermes/tasks/:taskId/annotation', async (c) => {
     if (!hermes) return c.json({ error: 'Hermes is unavailable' }, 503);
     if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
@@ -835,6 +844,7 @@ export function createApp(
   app.get('/api/v1/integrations/:provider/callback', async (c) => {
     const provider = providerFrom(c.req.param('provider'));
     if (!provider || !integrations) return c.redirect('/?integration=unavailable', 303);
+    options.resetProvider?.(provider);
     const result = await integrations.completeAuthorization(provider, new URL(c.req.url).searchParams);
     const params = new URLSearchParams({ integration: provider, result: result.outcome, notice: result.notice });
     return c.redirect(`/?${params}`, 303);
@@ -844,6 +854,7 @@ export function createApp(
     const sync = options.connections?.sync(c.req.param('provider'))
       ?? (provider && integrations ? () => integrations.sync(provider) : undefined);
     if (!sync) return c.json({ error: 'Provider is not configured' }, 404);
+    options.resetProvider?.(c.req.param('provider'));
     const result = await sync();
     return result.outcome === 'synced' ? c.json(result) : c.json(result, 503);
   });
