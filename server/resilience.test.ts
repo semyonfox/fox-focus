@@ -238,6 +238,13 @@ test('daily backups keep the verified copy, prune older days, and survive a bad 
       keep: 1,
     }).run();
     assert.deepEqual(missing, { ok: false, reason: 'missing' });
+    const tooLarge = await createBackupManager({
+      sourcePath: source,
+      directory: join(dir, 'too-large-backups'),
+      keep: 1,
+      maxSourceBytes: 1,
+    }).run();
+    assert.deepEqual(tooLarge, { ok: false, reason: 'too-large' });
     writeFileSync(join(dir, 'not-a-directory'), 'file');
     assert.deepEqual(await createBackupManager({
       sourcePath: source,

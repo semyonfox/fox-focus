@@ -8,9 +8,11 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { type SQLOutputValue } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
 import { openDatabase, openReadonlyDatabase } from './store.ts';
 
 export const backgroundProviders = ['todoist', 'linear', 'hermes', 'google', 'microsoft'] as const;
@@ -204,18 +206,6 @@ type SqliteSession = {
   close: () => void;
 };
 
-function openReadOnly(path: string): SqliteSession {
-  const db = openReadonlyDatabase(path);
-  return {
-    exec: (sql) => { db.exec(sql); },
-    prepare: (sql) => {
-      const statement = db.prepare(sql);
-      return { all: () => statement.all() };
-    },
-    close: () => { db.close(); },
-  };
-}
-
 function sameFile(left: string, right: string): boolean {
   if (left === right) return true;
   try { return realpathSync(left) === realpathSync(right); } catch { return false; }
@@ -250,22 +240,70 @@ function quickCheckPassed(rows: readonly SqliteRow[]): boolean {
 
 export type BackupResult =
   | { ok: true; day: string; retained: number }
-  | { ok: false; reason: 'busy' | 'missing' | 'refused' | 'check-failed' | 'io' };
+  | { ok: false; reason: 'busy' | 'missing' | 'refused' | 'too-large' | 'check-failed' | 'io' };
 
 export type BackupManagerOptions = {
   sourcePath: string;
   directory: string;
   keep: number;
+  maxSourceBytes?: number;
   denyPaths?: readonly string[];
   now?: () => Date;
   open?: (path: string, purpose: 'source' | 'check') => SqliteSession;
 };
 
+const backupWorkerCode = `
+const { parentPort, workerData } = require('node:worker_threads');
+const { DatabaseSync } = require('node:sqlite');
+const { chmodSync } = require('node:fs');
+const { sourcePath, tempPath, quotedTemp } = workerData;
+const source = new DatabaseSync(sourcePath, { readOnly: true });
+try {
+  source.exec('VACUUM INTO ' + quotedTemp);
+} finally {
+  source.close();
+}
+chmodSync(tempPath, 0o600);
+const check = new DatabaseSync(tempPath, { readOnly: true });
+let passed = false;
+try {
+  const rows = check.prepare('PRAGMA quick_check').all();
+  passed = rows.length === 1 && rows[0]?.quick_check === 'ok';
+} finally {
+  check.close();
+}
+parentPort.postMessage({ passed });
+`;
+
+function runBackupInWorker(sourcePath: string, tempPath: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(backupWorkerCode, {
+      eval: true,
+      workerData: { sourcePath, tempPath, quotedTemp: quoteSqlitePath(tempPath) },
+    });
+    let settled = false;
+    worker.once('message', (msg: { passed?: boolean }) => {
+      settled = true;
+      resolve(msg?.passed === true);
+    });
+    worker.once('error', (error) => {
+      if (!settled) { settled = true; reject(error); }
+    });
+    worker.once('exit', (code) => {
+      if (!settled) {
+        settled = true;
+        reject(new Error(`backup worker exited with code ${code}`));
+      }
+    });
+  });
+}
+
 export function createBackupManager(options: BackupManagerOptions) {
   const keep = clampKeep(options.keep);
   const now = options.now ?? (() => new Date());
-  const open = options.open ?? openReadOnly;
+  const customOpen = options.open;
   const denyPaths = options.denyPaths ?? [];
+  const maxSourceBytes = options.maxSourceBytes;
   let running = false;
 
   function prune(written: string): number {
@@ -290,6 +328,9 @@ export function createBackupManager(options: BackupManagerOptions) {
       if (options.sourcePath === ':memory:' || !existsSync(options.sourcePath)) {
         return { ok: false, reason: 'missing' };
       }
+      if (maxSourceBytes !== undefined && maxSourceBytes > 0 && statSync(options.sourcePath).size > maxSourceBytes) {
+        return { ok: false, reason: 'too-large' };
+      }
       mkdirSync(options.directory, { recursive: true });
       chmodSync(options.directory, 0o700);
       for (const name of readdirSync(options.directory)) {
@@ -297,19 +338,23 @@ export function createBackupManager(options: BackupManagerOptions) {
       }
       const day = now().toISOString().slice(0, 10);
       tempPath = join(options.directory, `.partial-${randomBytes(8).toString('hex')}.sqlite`);
-      const source = open(options.sourcePath, 'source');
-      try {
-        source.exec(`VACUUM INTO ${quoteSqlitePath(tempPath)}`);
-      } finally {
-        source.close();
-      }
-      chmodSync(tempPath, 0o600);
-      const check = open(tempPath, 'check');
       let passed = false;
-      try {
-        passed = quickCheckPassed(check.prepare('PRAGMA quick_check').all());
-      } finally {
-        check.close();
+      if (customOpen) {
+        const source = customOpen(options.sourcePath, 'source');
+        try {
+          source.exec(`VACUUM INTO ${quoteSqlitePath(tempPath)}`);
+        } finally {
+          source.close();
+        }
+        chmodSync(tempPath, 0o600);
+        const check = customOpen(tempPath, 'check');
+        try {
+          passed = quickCheckPassed(check.prepare('PRAGMA quick_check').all());
+        } finally {
+          check.close();
+        }
+      } else {
+        passed = await runBackupInWorker(options.sourcePath, tempPath);
       }
       if (!passed) {
         removeFile(tempPath);

@@ -31,7 +31,6 @@ import {
   createBackupManager,
   createProviderGuard,
   createShutdownCoordinator,
-  databaseReadable,
   type BackgroundProvider,
 } from './resilience.ts';
 
@@ -149,7 +148,7 @@ const app = createApp(store, password, hermes, integrations, {
   actionWorker,
   agentWorker,
   mcpToken,
-  health: { startedAt: bootedAt, dbOk: () => databaseReadable(focusPath) },
+  health: { startedAt: bootedAt, dbOk: () => store.ping() },
   resetProvider: (provider) => { guard.reset(provider); },
 });
 actionWorker.start();
@@ -194,10 +193,16 @@ function backupKeep(raw: string | undefined): number {
   const parsed = Number(raw);
   return Number.isInteger(parsed) ? parsed : 7;
 }
+function backupMaxBytes(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return 512 * 1024 * 1024;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed * 1024 * 1024) : 512 * 1024 * 1024;
+}
 const backup = createBackupManager({
   sourcePath: focusPath,
   directory: join(dataDir, 'backups'),
   keep: backupKeep(process.env.BACKUP_KEEP),
+  maxSourceBytes: backupMaxBytes(process.env.BACKUP_MAX_MB),
   denyPaths: hermesPath ? [hermesPath] : [],
 });
 let listening: ServerType | undefined;

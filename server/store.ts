@@ -1727,6 +1727,9 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     findAdoptedTaskId,
     addAgentProposal,
     ...apis,
+    ping: () => {
+      try { return prepareArrayCached(db, 'SELECT 1').get()?.[0] === 1; } catch { return false; }
+    },
     close: () => db.close(),
   };
 }
