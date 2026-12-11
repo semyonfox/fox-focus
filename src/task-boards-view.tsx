@@ -56,10 +56,10 @@ export const TaskBoards = memo(function TaskBoards({
               <section className="boards-column" key={column.name} aria-label={column.name}>
                 <header><h3>{column.name}</h3><span>{column.cards.length}</span></header>
                 <div className="boards-cards">
-                  {column.cards.map(card => (
-                    <article className={card.done ? "boards-card boards-card--done" : "boards-card"} key={card.key}>
+                  {column.cards.length === 0 ? <p className="boards-empty">Nothing in this column</p> : column.cards.map(card => (
+                    <article className={`boards-card${card.done ? " boards-card--done" : ""}${card.taskId && busyIds.has(card.taskId) ? " boards-card--busy" : ""}`} key={card.key} aria-busy={card.taskId ? busyIds.has(card.taskId) : undefined}>
                       {card.canToggle && card.taskId ? (
-                        <button className="boards-check" type="button" aria-label={`${card.done ? "Reopen" : "Complete"} ${card.title}`} disabled={busyIds.has(card.taskId)} onClick={() => { if (card.taskId) onToggleTask(card.taskId); }}>{card.done ? "✓" : ""}</button>
+                        <button className="boards-check" type="button" aria-label={`${card.done ? "Reopen" : "Complete"} ${card.title}`} disabled={busyIds.has(card.taskId)} onClick={() => { if (card.taskId) onToggleTask(card.taskId); }}><span>{card.done ? "✓" : ""}</span></button>
                       ) : <span className="boards-check boards-check--idle" aria-hidden="true" />}
                       {card.href ? (
                         <a href={card.href} target="_blank" rel="noreferrer"><strong className={card.done ? "boards-title--done" : undefined}>{card.title}</strong>{card.detail ? <small className={card.overdue ? "boards-overdue" : undefined}>{card.detail}</small> : null}</a>

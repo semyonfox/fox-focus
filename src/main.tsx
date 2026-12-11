@@ -36,6 +36,7 @@ import { type FormEvent, type ReactNode, lazy, Suspense, useEffect, useId, useMe
 import { telemetry } from "./web-telemetry.ts";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import "./mobile-web.css";
 import {
   addCalendarDays,
   currentEventProgress,
