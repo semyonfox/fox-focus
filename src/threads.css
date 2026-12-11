@@ -485,6 +485,12 @@
   outline: none;
 }
 
+.thread-composer input:focus-visible,
+.thread-composer textarea:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 2px;
+}
+
 .thread-composer:focus-within {
   border-color: var(--focus);
 }
@@ -844,9 +850,64 @@
 
   .thread-board {
     grid-template-columns: repeat(5, minmax(220px, 80vw));
+    overscroll-behavior-x: contain;
+    scroll-behavior: smooth;
+    scroll-snap-type: x mandatory;
+  }
+
+  .thread-board-column {
+    scroll-snap-align: start;
   }
 
   .thread-bubble {
     max-width: 90%;
+  }
+}
+
+@media (max-width: 820px) {
+  .thread-row-main,
+  .thread-card,
+  .thread-detail > .work-inbox-back,
+  .thread-composer input,
+  .thread-composer textarea,
+  .thread-action {
+    min-height: 44px;
+  }
+
+  .thread-action {
+    width: 44px;
+    height: 44px;
+  }
+
+  .thread-row:has(.thread-row-actions) .thread-line--top .thread-status,
+  .thread-row:has(.thread-row-actions) .thread-line--top .thread-time {
+    margin-right: 96px;
+  }
+
+  .thread-composer input,
+  .thread-composer textarea {
+    font-size: 16px;
+  }
+
+  .thread-card strong {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .thread-title,
+  .thread-bubble {
+    overflow-wrap: anywhere;
+  }
+
+  .thread-board-empty {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-board {
+    scroll-behavior: auto;
   }
 }

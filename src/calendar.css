@@ -69,18 +69,49 @@
 .calendar-chip { display: flex; gap: 5px; width: 100%; min-width: 0; margin: 3px 0; padding: 3px 5px; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--event-color) 25%, var(--panel-solid)); color: var(--text); text-align: left; font-size: 11px; }
 .calendar-chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .calendar-chip time { color: var(--muted); }
+@media (max-width: 768px) {
+  .calendar-toolbar { row-gap: 8px; }
+  .calendar-navigation, .calendar-view-switch { gap: 4px; }
+  .calendar-step, .calendar-view-option, .calendar-footnote .pane-link, .calendar-selection .secondary-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .time-grid-date { min-height: 44px; }
+  .calendar-view-option { padding-inline: 12px; }
+  .calendar-footnote { flex-wrap: wrap; align-items: center; font-size: 12px; line-height: 1.4; }
+  .calendar-selection { flex-wrap: wrap; align-items: flex-start; }
+  .calendar-selection h2 { overflow-wrap: anywhere; }
+  .month-weekday { font-size: 12px; }
+  .month-cell > .calendar-day-number { width: min(44px, 100%); height: 44px; min-height: 44px; }
+  .calendar-chip { min-height: 44px; }
+  .calendar-chip:focus-visible,
+  .time-grid-event:focus-visible,
+  .time-grid-date:focus-visible,
+  .calendar-view-option:focus-visible,
+  .calendar-step:focus-visible {
+    outline: 2px solid var(--text-strong);
+    outline-offset: -2px;
+  }
+}
 @media (max-width: 620px) {
   .calendar-toolbar { gap: 10px; padding: 16px 0; }
   .calendar-date-control { flex-basis: 100%; }
   .calendar-date-option--selected { font-size: 21px; }
   .calendar-toolbar .page-primary-action { margin-left: auto; }
-  .calendar-canvas { border-radius: 10px; }
+  .calendar-canvas { border-radius: 10px; max-width: 100%; }
   .time-grid-head { min-height: 75px; }
-  .time-grid-event { padding: 3px; border-left-width: 2px; }
-  .time-grid-event strong { font-size: 10px; line-height: 13px; }
-  .time-grid-event small { font-size: 9px; }
+  .time-grid-event { padding: 3px 4px; border-left-width: 2px; }
+  .time-grid-event strong { font-size: 12px; line-height: 1.3; }
+  .time-grid-event small { font-size: 12px; line-height: 1.3; }
   .month-cell { min-height: 92px; padding: 2px; }
-  .month-cell .calendar-chip { font-size: 9px; padding: 3px 2px; }
+  .month-cell .calendar-chip { font-size: 12px; line-height: 1.3; padding: 4px; }
   .month-cell .calendar-chip time { display: none; }
-  .calendar-footnote { padding: 8px; font-size: 9px; }
+  .calendar-footnote { padding: 8px; font-size: 12px; line-height: 1.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-date-option,
+  .calendar-strip-day,
+  .calendar-strip-day .calendar-day-number {
+    transition: none;
+  }
 }
