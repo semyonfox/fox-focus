@@ -1,5 +1,6 @@
 import { CalendarDays, CheckCircle2, Link2, ListTodo, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { ApiConnections } from './api-connections.tsx';
 import { browserTelemetryAllowed } from './telemetry.ts';
 import { setTelemetryAllowed, telemetry } from './web-telemetry.ts';
 import { isDateKey } from './calendar-time.ts';
@@ -541,7 +542,7 @@ export function IntegrationsDrawer({
 
   const records = overview?.records ?? [];
   const events = records.filter(record => record.kind === 'calendar_event');
-  const tasks = records.filter(record => record.kind === 'task' && record.provider !== 'todoist');
+  const tasks = records.filter(record => record.kind === 'task' && ['google', 'microsoft'].includes(record.provider));
   const lists = new Map<string, { key: string; provider: Provider; containerId: string; name: string; count: number }>();
   for (const { kind, provider, containerId, containerName } of records) {
     const key = listAreaKey(provider, containerId);
@@ -570,8 +571,9 @@ export function IntegrationsDrawer({
           <div><p className="eyebrow">Connections</p><h2>Calendars &amp; tasks</h2></div>
           <button ref={drawerCloseRef} className="close-composer" type="button" disabled={approvingAdoption} onClick={onClose} aria-label="Close connections"><X size={17} /></button>
         </div>
-        <p className="drawer-intro">Google owns task content and completion. Fox Focus keeps local planning and reminders. Provider calendars are read-only; calendar blocks stay local.</p>
-        <div className="integration-security"><ShieldCheck size={15} /><span>Only the exact task create or status change you approve can be written. Delete and clear actions are not available.</span></div>
+        <p className="drawer-intro">Providers own their tasks. Fox Focus keeps your plans. Calendars are read-only.</p>
+        <div className="integration-security"><ShieldCheck size={15} /><span>Only the exact change you approve is written. Nothing is deleted or cleared.</span></div>
+        <ApiConnections onChanged={refresh} />
         <section className="anonymous-stats" aria-labelledby="anonymous-stats-heading">
           <h3 id="anonymous-stats-heading">Anonymous usage</h3>
           <p>Self-hosted screen counts and fixed error categories. No visitor tracking or task, email, account, or form content.</p>
@@ -691,7 +693,7 @@ export function IntegrationsDrawer({
         {loading && !overview ? <p className="integration-loading" role="status">Checking connections…</p> : null}
         {taskLists.length ? <div className="integration-record-section integration-task-lists">
           <div><ListTodo size={15} /><strong>List routing</strong></div>
-          <p className="integration-task-lists-note">Provider lists stay as projects. Choose which Fox Focus area each one belongs to.</p>
+          <p className="integration-task-lists-note">Pick the Fox Focus area for each provider list.</p>
           {taskLists.map(list => <article className="integration-record" key={list.key}>
             <span><strong>{list.name}</strong><small>{providerLabel(list.provider)} · {list.count} {list.count === 1 ? 'task' : 'tasks'}</small></span>
             <label className="field"><span className="visually-hidden">Show {providerLabel(list.provider)} list {list.name} in area</span><select value={areaForList(listAreas, list.provider, list.containerId, list.name)} disabled={!onListAreaChange} onChange={(event) => { const area = event.target.value; if (isOneOf(area, areas)) onListAreaChange?.(list.key, area); }}>{areas.map(area => <option value={area} key={area}>{area}</option>)}</select></label>

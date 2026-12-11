@@ -15,7 +15,7 @@ export function ImportedTaskRow({ task, area, today }: { task: ImportedRecord; a
     <article className={`task-row imported-task-row${completed ? " imported-task-row--done" : ""}`}>
       <span className="imported-task-mark" title="Read-only, managed by the provider"><i className={`area-dot area-dot--${area.toLowerCase()}`} /></span>
       <div className="task-copy">
-        <strong className={completed ? "task-title--done" : undefined}>{task.title}</strong>
+        <strong className={completed ? "task-title--done" : undefined}>{task.sourceUrl ? <a href={task.sourceUrl} target="_blank" rel="noreferrer">{task.title}</a> : task.title}</strong>
         <span>{area}<em className="source-chip" title={source}>{source}</em>{task.priority && task.priority > 1 ? <em className="source-chip">P{5 - task.priority}</em> : null}{task.labels?.map(label => <em className="source-chip" key={label}>@{label}</em>)}</span>
       </div>
       <time className={overdue ? "imported-task-overdue" : undefined} dateTime={task.dueOn ?? undefined}>{overdue ? `Overdue · ${status}` : status}</time>

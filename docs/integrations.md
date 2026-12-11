@@ -93,7 +93,9 @@ Todoist owns its task content and completion. Fox Focus talks to the [Todoist AP
 
 ### Token
 
-The adapter is off by default and hidden from the web app until a token is configured. Copy a personal API token from Todoist under Settings, Integrations, Developer, and mount it as a private file:
+The adapter stays hidden until a token is configured. The quick way is Sources, then Connect next to Todoist: paste a personal API token from Todoist under Settings, Integrations, Developer. Fox Focus checks it against `GET /user`, stores it AES-256-GCM encrypted under `OAUTH_TOKEN_KEY_FILE` in the `api_keys` table, and starts a sync. The key never goes back to the browser. Disconnect removes the saved key and keeps the imported rows.
+
+A mounted file still works and wins over a saved key:
 
 ```dotenv
 TODOIST_API_TOKEN_FILE=/run/secrets/fox-focus/todoist-token
@@ -101,7 +103,7 @@ TODOIST_API_TOKEN_FILE=/run/secrets/fox-focus/todoist-token
 
 With the supplied Compose file, set `TODOIST_API_TOKEN_FILE_HOST` to the absolute host path instead, as described in [Deployment](deployment.md#todoist).
 
-`TODOIST_API_TOKEN` works for local runs. The file wins when both are set, and an empty file stops startup. The token stays on the server: it is never stored in SQLite, logged, or sent to the browser. A rejected token shows as a failed refresh. Replace the file and restart Fox Focus.
+`TODOIST_API_TOKEN` works for local runs. The file wins when both are set, and an empty file stops startup. A file or variable token is never stored in SQLite. No token is logged or sent to the browser. A rejected token shows as a failed refresh.
 
 ### Import
 
@@ -120,6 +122,18 @@ Closing a recurring task moves it to its next date and leaves it open, so Fox Fo
 ### Views
 
 Todoist rows appear in Today and Tasks beside Google tasks, with the Todoist source chip and a local plan. The Tasks source filter has a Todoist option. Each Todoist project appears in List routing, so it can map to a Fox Focus area. Fox and `/mcp` can read Todoist rows but cannot complete them.
+
+### Moving tasks to Todoist
+
+Once Todoist is connected, Sources shows Move open tasks to Todoist. Preview reads Todoist live and lists every open Google task, Fox Focus task and native Hermes card. Hermes cards that mirror a Google task are left to the Google copy. Each one maps to the Todoist project with the same name as its Google list or Fox Focus area, ignoring case, or to a new project with that name. A task whose title Todoist already has, or that repeats an earlier title in the batch, is skipped and listed with the reason.
+
+Approve sends the preview's hash. The server rebuilds the preview and refuses if anything changed, then stores the approval text and every item before the first create. Each create carries a `Fox-Focus-ID` nonce line in its description and is read back. A create without a confirmed answer is marked unknown and, on the next run, looked up by its nonce before anything is sent again. Unfinished runs resume every 15 minutes. Originals are never completed or removed.
+
+## Linear
+
+Linear is read-only. Connect it from Sources with a personal API key from Settings, Security and access, or mount `LINEAR_API_KEY_FILE`. Fox Focus sends only GraphQL `query` documents to `https://api.linear.app/graphql` and reads issues assigned to you that are not completed or canceled: identifier, title, description, state, team, project, cycle, labels, priority, due date and URL. The snapshot replaces the last one only when every page parses, and a failure keeps the previous issues.
+
+Issues appear in Tasks under the Linear source, grouped by project or team with the workflow state as the section. Today lists issues that are in progress or due today or earlier. Titles link to Linear.
 
 ## Email and Hermes
 

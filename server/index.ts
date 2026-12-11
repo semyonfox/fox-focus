@@ -5,7 +5,10 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { createApp } from './app.ts';
 import { createIntegrationService, integrationConfigFromEnvironment } from './integrations.ts';
-import { createTodoistService, todoistTokenFromEnvironment } from './todoist-sync.ts';
+import { createConnections } from './connections.ts';
+import { createLinearService } from './linear-sync.ts';
+import { createTodoistService } from './todoist-sync.ts';
+import { createTodoistMigration } from './todoist-migration.ts';
 import { openStore } from './store.ts';
 import { createHermesActionClient, createHermesMirrorService, type HermesActionClient } from './hermes.ts';
 import * as webPush from 'web-push';
@@ -68,14 +71,15 @@ const hermes = hermesPath
   : undefined;
 const integrationConfig = integrationConfigFromEnvironment();
 const integrations = integrationConfig ? createIntegrationService(store, integrationConfig) : undefined;
-const todoistToken = todoistTokenFromEnvironment();
-const todoist = todoistToken ? createTodoistService(store.todoist, { token: todoistToken }) : undefined;
+const tokenKeyPath = process.env.OAUTH_TOKEN_KEY_FILE;
+const apiKeys = store.apiKeys(tokenKeyPath ? readFileSync(tokenKeyPath, 'utf8').trim() : null);
+const todoist = createTodoistService(store.todoist, { token: () => apiKeys.token('todoist') });
+const linear = createLinearService(store.linear, { token: () => apiKeys.token('linear') });
+const connections = createConnections(apiKeys, { todoist, linear });
+const migration = createTodoistMigration(store, { token: () => apiKeys.token('todoist'), afterRun: () => { void todoist.sync(); } });
+connections.routes.route('/todoist/migration', migration.routes);
 const actionWorker = createTaskStatusActionWorker(store, {
-  updateTodoistTaskCompletion: todoist?.updateTodoistTaskCompletion ?? (async () => ({
-    outcome: 'failed',
-    notice: 'Todoist is not configured.',
-    retryable: false,
-  })),
+  updateTodoistTaskCompletion: todoist.updateTodoistTaskCompletion,
   ...integrations ?? {
   updateGoogleTaskCompletion: async () => ({
     outcome: 'failed',
@@ -118,7 +122,7 @@ const app = createApp(store, password, hermes, integrations, {
   pushPublicKey: vapid.publicKey,
   taskStatusToken,
   emailSendEnabled,
-  todoist,
+  connections,
   actionWorker,
   agentWorker,
   mcpToken,
@@ -238,14 +242,19 @@ if (integrations) {
     process.once(signal, () => clearInterval(syncTimer));
   }
 }
-let todoistTimer: NodeJS.Timeout | undefined;
-if (todoist) {
-  setTimeout(() => { void todoist.sync(); }, 5_000).unref();
-  todoistTimer = setInterval(() => { void todoist.sync(); }, 15 * 60_000);
-  todoistTimer.unref();
-}
+// each service syncs on its own so one provider's outage never delays the other
+const syncConnected = () => {
+  if (connections.connected('todoist')) void todoist.sync();
+  // an approved migration left with unconfirmed creates resumes here, reconciling before any new create
+  const pending = migration.status();
+  if (pending && !pending.finishedAt) void migration.run();
+  if (connections.connected('linear')) void linear.sync();
+};
+setTimeout(syncConnected, 5_000).unref();
+const apiTimer = setInterval(syncConnected, 15 * 60_000);
+apiTimer.unref();
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
-  if (todoistTimer) clearInterval(todoistTimer);
+  clearInterval(apiTimer);
   clearInterval(pushTimer);
   actionWorker.stop();
   agentWorker?.stop();

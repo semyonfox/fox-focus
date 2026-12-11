@@ -1143,6 +1143,7 @@ test("server code sends no provider write beyond the approved ones", () => {
     "hermes.ts POST",
     "integrations.ts GET",
     "integrations.ts POST",
+    "linear.ts POST",
     "providers.ts GET",
     "providers.ts POST",
     "providers.ts PATCH",

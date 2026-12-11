@@ -10,7 +10,7 @@ export type OverviewState = {
 };
 
 export function providerLabel(provider: Provider): string {
-  return provider === 'google' ? 'Google' : provider === 'todoist' ? 'Todoist' : 'Microsoft';
+  return { google: 'Google', microsoft: 'Microsoft', todoist: 'Todoist', linear: 'Linear' }[provider];
 }
 
 export function useOverview(open: boolean): OverviewState {

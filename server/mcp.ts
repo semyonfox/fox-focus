@@ -4,6 +4,7 @@ import { isRecord } from '../src/model.ts';
 import { JOB_MESSAGE_LIMIT, isUtcInstant, type AssistantId, type Job } from '../src/row-model.ts';
 import { buildWorkThreads, hermesThreadEntries, latestSendActions, type WorkThread } from '../src/work-threads.ts';
 import { threadEntries } from './agent-worker.ts';
+import { readBoards, searchBoards } from './boards.ts';
 import type { Store } from './store.ts';
 
 // keep MCP stateless and tools-only. Streamable HTTP returns JSON here without opening an SSE stream
@@ -12,7 +13,8 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 type McpStore = Pick<Store,
   'listInboxItems' | 'listJobs' | 'listActions' | 'listJobUpdates' | 'listDrafts' | 'listJobMessages' | 'getJob' |
-  'getInboxItem' | 'createJob' | 'answerJob' | 'sendBackJob' | 'settleJob' | 'snoozeJob' | 'updateInboxDecision' | 'readContext'>;
+  'getInboxItem' | 'createJob' | 'answerJob' | 'sendBackJob' | 'settleJob' | 'snoozeJob' | 'updateInboxDecision' | 'readContext' |
+  'todoist' | 'linear'>;
 
 type McpOptions = {
   now: () => Date;
@@ -39,6 +41,16 @@ const MCP_TOOLS: Tool[] = [
     name: 'list_tasks', readOnly: true,
     description: 'Open Google and Todoist tasks with their local plan. Filter "open" (default), "today", "overdue" or "all".',
     inputSchema: { type: 'object', properties: { filter: { type: 'string', enum: ['open', 'today', 'overdue', 'all'] } }, additionalProperties: false },
+  },
+  {
+    name: 'list_boards', readOnly: true,
+    description: 'Todoist projects by section and assigned Linear issues by workflow state, as kanban boards with due dates, priority (1 most urgent), labels and Linear links.',
+    inputSchema: { type: 'object', properties: { source: { type: 'string', enum: ['todoist', 'linear'] } }, additionalProperties: false },
+  },
+  {
+    name: 'search_tasks', readOnly: true,
+    description: 'Find open work by title, Linear identifier or label across Todoist, Linear and Google tasks. Each result names its source.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string', minLength: 1 } }, required: ['query'], additionalProperties: false },
   },
   {
     name: 'list_threads', readOnly: true,
@@ -144,6 +156,7 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
       if (filter === 'overdue') return dates.some(date => date < today);
       return true;
     }).map(entry => ({
+      source: entry.task.binding.kind === 'todoist' || entry.task.binding.kind === 'google' ? entry.task.binding.kind : 'fox-focus',
       title: entry.task.observed?.title ?? 'Untitled task',
       area: entry.area,
       status: entry.task.observed?.status ?? 'open',
@@ -179,6 +192,15 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
       }
       case 'list_tasks':
         return { tasks: tasks(typeof args.filter === 'string' ? args.filter : 'open') };
+      case 'list_boards':
+        return { boards: readBoards(store, args.source === 'todoist' || args.source === 'linear' ? args.source : undefined) };
+      case 'search_tasks': {
+        const query = argString(args, 'query', 200);
+        const needle = query.toLocaleLowerCase();
+        // todoist rows are already on the boards, so only the other sources are searched here
+        const others = tasks('open').filter(task => task.source !== 'todoist' && task.title.toLocaleLowerCase().includes(needle));
+        return { results: [...searchBoards(readBoards(store), query), ...others] };
+      }
       case 'list_threads': {
         const all = args.include === 'all';
         return { threads: threads().filter(thread => all || thread.shelf === 'active').map(threadSummary) };

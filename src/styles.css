@@ -2141,6 +2141,15 @@ body {
   opacity: 0.8;
 }
 
+.imported-task-row strong a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.imported-task-row strong a:hover {
+  text-decoration: underline;
+}
+
 .task-row time.imported-task-overdue {
   color: var(--amber-text);
 }

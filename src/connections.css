@@ -1,0 +1,84 @@
+.api-connections {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.api-connections > h3 {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.api-connection {
+  flex-wrap: wrap;
+}
+
+.api-connection-form {
+  display: grid;
+  flex-basis: 100%;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.api-connection-form > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.api-connection-form a {
+  color: inherit;
+}
+
+.todoist-migration > p,
+.todoist-migration .migration-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.todoist-migration .migration-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.todoist-migration details {
+  border-top: 1px solid var(--line-soft);
+  padding: 6px 0;
+}
+
+.todoist-migration summary {
+  cursor: pointer;
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.todoist-migration ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todoist-migration li {
+  display: grid;
+  min-width: 0;
+}
+
+.todoist-migration li > span {
+  overflow-wrap: anywhere;
+}
+
+.todoist-migration li > small {
+  color: var(--muted);
+}
+
+.todoist-migration .migration-approval {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

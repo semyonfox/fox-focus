@@ -13,7 +13,7 @@ export type TodoistClient = {
 export type TodoistFailure = 'unauthorized' | 'not-found' | 'rate-limited' | 'network-error' | 'remote-error' | 'invalid-response';
 export type TodoistResult<T> = { ok: true; value: T } | { ok: false; failure: TodoistFailure };
 
-export type TodoistProject = { id: string; name: string };
+export type TodoistProject = { id: string; name: string; inbox: boolean };
 export type TodoistSection = { id: string; projectId: string; name: string };
 
 export type TodoistTask = {
@@ -120,7 +120,9 @@ export function parseTodoistTask(value: unknown): TodoistTask | null {
 }
 
 function parseProject(value: unknown): TodoistProject | null {
-  return isRecord(value) && isId(value.id) && typeof value.name === 'string' ? { id: value.id, name: value.name } : null;
+  return isRecord(value) && isId(value.id) && typeof value.name === 'string'
+    ? { id: value.id, name: value.name, inbox: value.inbox_project === true }
+    : null;
 }
 
 function parseSection(value: unknown): TodoistSection | null {
@@ -145,6 +147,7 @@ async function request(
   verb: typeof READ | typeof WRITE,
   path: string,
   query: Record<string, string> = {},
+  body?: Record<string, unknown>,
 ): Promise<TodoistResult<Response>> {
   const url = new URL(`${TODOIST_API_BASE}${path}`);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
@@ -152,7 +155,11 @@ async function request(
   try {
     response = await client.fetch(url.toString(), {
       ...verb,
-      headers: { Accept: 'application/json', Authorization: `Bearer ${client.token}` },
+      headers: {
+        Accept: 'application/json', Authorization: `Bearer ${client.token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: 'error',
       ...(client.signal ? { signal: client.signal } : {}),
     });
@@ -276,4 +283,49 @@ export async function setTodoistTaskCompletion(
   if (!result.ok) return result;
   try { await result.value.body?.cancel(); } catch {}
   return { ok: true, value: null };
+}
+
+export async function verifyTodoistToken(client: TodoistClient): Promise<TodoistResult<string>> {
+  const user = await getJson(client, '/user');
+  if (!user.ok) return user;
+  return isRecord(user.value) && isId(user.value.id) ? { ok: true, value: user.value.id } : { ok: false, failure: 'invalid-response' };
+}
+
+export async function listTodoistProjects(client: TodoistClient): Promise<TodoistResult<TodoistProject[]>> {
+  return collect(client, '/projects', parseProject);
+}
+
+export async function listActiveTodoistTasks(client: TodoistClient, projectId?: string): Promise<TodoistResult<TodoistTask[]>> {
+  const tasks = await collect(client, '/tasks', activeTask, projectId ? { project_id: projectId } : {});
+  return tasks.ok ? { ok: true, value: tasks.value.filter((task): task is TodoistTask => task !== 'skip') } : tasks;
+}
+
+// creates have no idempotency key, so an unknown outcome is settled by finding this nonce before any retry
+export const nonceLine = (nonce: string) => `Fox-Focus-ID: ${nonce}`;
+
+export async function createTodoistTask(client: TodoistClient, input: {
+  content: string; description: string; projectId: string; dueOn: string | null;
+}): Promise<TodoistResult<TodoistTask>> {
+  const response = await request(client, WRITE, '/tasks', {}, {
+    content: input.content, description: input.description, project_id: input.projectId,
+    ...(input.dueOn ? { due_date: input.dueOn } : {}),
+  });
+  if (!response.ok) return response;
+  try {
+    const task = parseTodoistTask(await response.value.json());
+    return task ? { ok: true, value: task } : { ok: false, failure: 'invalid-response' };
+  } catch {
+    return { ok: false, failure: 'invalid-response' };
+  }
+}
+
+export async function createTodoistProject(client: TodoistClient, name: string): Promise<TodoistResult<TodoistProject>> {
+  const response = await request(client, WRITE, '/projects', {}, { name });
+  if (!response.ok) return response;
+  try {
+    const project = parseProject(await response.value.json());
+    return project ? { ok: true, value: project } : { ok: false, failure: 'invalid-response' };
+  } catch {
+    return { ok: false, failure: 'invalid-response' };
+  }
 }

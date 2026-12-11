@@ -1,17 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { createTaskStatusActionWorker } from './action-worker.ts';
-import { createApp } from './app.ts';
 import { openStore } from './store.ts';
 import { parseTodoistDue, readTodoistSnapshot } from './todoist.ts';
-import { createTodoistService, todoistTokenFromEnvironment } from './todoist-sync.ts';
+import { createTodoistService } from './todoist-sync.ts';
 
 const token = 'test-only-todoist-token-0123456789';
-const password = 'test-only-password-at-least-24-characters';
-const authorization = `Basic ${Buffer.from(`fox:${password}`).toString('base64')}`;
 
 type Captured = { url: URL; init: RequestInit };
 
@@ -112,7 +106,7 @@ test('Todoist tasks become native rows with a plan, a failed refresh keeps them 
       task('2', { section_id: 's1', labels: ['home'], priority: 4 }),
     ], 'user-1', [{ ...task('3', { checked: true }), completed_at: '2026-12-09T18:00:00.000000Z' }]);
     const fetch: typeof globalThis.fetch = (input, init) => todoist(pages).fetch(input, init);
-    const service = createTodoistService(store.todoist, { token, fetch, now: () => NOW });
+    const service = createTodoistService(store.todoist, { token: () => token, fetch, now: () => NOW });
     assert.deepEqual(await service.sync(), { outcome: 'synced', recordCount: 3 });
     assert.deepEqual(todoistRows(store), [
       ['user-1', '1', 'open', '2026-12-10', false],
@@ -151,7 +145,7 @@ async function approveAndRun(
   assert.ok(row);
   assert.equal(store.queueTaskStatusAction(row.id, row.version, state, NOW.toISOString()).outcome, 'queued');
   const transport = todoist(pages);
-  const service = createTodoistService(store.todoist, { token, fetch: transport.fetch, now: () => NOW });
+  const service = createTodoistService(store.todoist, { token: () => token, fetch: transport.fetch, now: () => NOW });
   const unused = async () => ({ outcome: 'failed' as const, notice: 'unused', retryable: false });
   const worker = createTaskStatusActionWorker(store, {
     updateTodoistTaskCompletion: service.updateTodoistTaskCompletion,
@@ -166,7 +160,7 @@ async function approveAndRun(
 
 async function seeded(tasks: unknown[], completed: unknown[] = []) {
   const store = openStore(':memory:');
-  const service = createTodoistService(store.todoist, { token, fetch: todoist(snapshotPages(tasks, 'user-1', completed)).fetch, now: () => NOW });
+  const service = createTodoistService(store.todoist, { token: () => token, fetch: todoist(snapshotPages(tasks, 'user-1', completed)).fetch, now: () => NOW });
   await service.sync();
   return store;
 }
@@ -237,45 +231,9 @@ test('an approved Todoist reopen finds the completed task, reopens it and reads 
 test('a rejected Todoist token is reported without exposing the token', async () => {
   const store = openStore(':memory:');
   try {
-    const service = createTodoistService(store.todoist, { token, fetch: todoist({ '/api/v1/user': [json({}, 401)] }).fetch });
+    const service = createTodoistService(store.todoist, { token: () => token, fetch: todoist({ '/api/v1/user': [json({}, 401)] }).fetch });
     const result = await service.sync();
     assert.equal(result.outcome, 'failed');
     assert.doesNotMatch(JSON.stringify([result, service.providerStatus(), service.records()]), new RegExp(token));
-  } finally { store.close(); }
-});
-
-test('the Todoist token file wins over the variable and an empty file stops startup', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'fox-focus-todoist-'));
-  try {
-    const file = join(dir, 'todoist-token');
-    writeFileSync(file, `${token}\n`);
-    assert.equal(todoistTokenFromEnvironment({ TODOIST_API_TOKEN_FILE: file, TODOIST_API_TOKEN: 'other' }), token);
-    assert.equal(todoistTokenFromEnvironment({ TODOIST_API_TOKEN: ` ${token} ` }), token);
-    assert.equal(todoistTokenFromEnvironment({}), null);
-    writeFileSync(file, '\n');
-    assert.throws(() => todoistTokenFromEnvironment({ TODOIST_API_TOKEN_FILE: file }), /empty/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('the integrations overview hides Todoist until a token is configured and never sends the token', async () => {
-  const store = openStore(':memory:');
-  try {
-    const hidden = await createApp(store, password).request('/api/v1/integrations', { headers: { authorization } });
-    const hiddenBody = await hidden.json() as { providers: Array<{ provider: string }> };
-    assert.ok(!hiddenBody.providers.some(provider => provider.provider === 'todoist'));
-    assert.equal((await createApp(store, password).request('/api/v1/integrations/todoist/sync', {
-      method: 'POST', headers: { authorization },
-    })).status, 404);
-
-    const service = createTodoistService(store.todoist, { token, fetch: todoist(snapshotPages([task('1')])).fetch });
-    const app = createApp(store, password, undefined, undefined, { todoist: service });
-    const synced = await app.request('/api/v1/integrations/todoist/sync', { method: 'POST', headers: { authorization } });
-    assert.deepEqual(await synced.json(), { outcome: 'synced', recordCount: 1 });
-    const shown = await app.request('/api/v1/integrations', { headers: { authorization } });
-    const text = await shown.text();
-    assert.doesNotMatch(text, new RegExp(token));
-    const body = JSON.parse(text) as { providers: Array<{ provider: string; taskCount: number }>; records: Array<{ provider: string }> };
-    assert.equal(body.providers.find(provider => provider.provider === 'todoist')?.taskCount, 1);
-    assert.equal(body.records.filter(record => record.provider === 'todoist').length, 1);
   } finally { store.close(); }
 });

@@ -2,7 +2,6 @@ import { enrichInboxSource, expireInboxItems, normalizeInboxSourceContext } from
 import { normalizeInboxProposalContext, reviewItemFromRow } from '../src/inbox-review.ts';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
-import { basicAuth } from 'hono/basic-auth';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import { HTTPException } from 'hono/http-exception';
@@ -35,7 +34,8 @@ import { isPushSubscription } from './push.ts';
 import type { Store } from './store.ts';
 import { HermesServiceError, type HermesMirrorService } from './hermes.ts';
 import type { IntegrationOverview, IntegrationService } from './integrations.ts';
-import { withTodoist, type TodoistService } from './todoist-sync.ts';
+import type { Connections } from './connections.ts';
+import { deviceAuth } from './session.ts';
 import { canonicalHash } from './row-store.ts';
 import { threadEntries } from './agent-worker.ts';
 import { createMcpHandler } from './mcp.ts';
@@ -83,7 +83,7 @@ type AppOptions = {
   actionWorker?: { kick: () => void };
   agentWorker?: { kick: () => void };
   mcpToken?: string;
-  todoist?: TodoistService;
+  connections?: Connections;
 };
 
 function tokenMatches(value: string, expected: string): boolean {
@@ -148,7 +148,7 @@ export function createApp(
     });
   });
   app.use('*', secureHeaders());
-  const auth = basicAuth({ username: 'fox', password, realm: 'Fox Focus workspace' });
+  const auth = deviceAuth(store.sessions, password);
   app.use('/', auth);
   app.use('/app', auth);
   app.use('/app/*', auth);
@@ -197,7 +197,7 @@ export function createApp(
   app.use('/api/*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
     // browser mutations must come from the owner origin. Basic auth clients can omit Origin
-    // keep cross-origin browser writes and cookie-only writes unsupported
+    // cookie sessions get a stricter same-origin check in session.ts
     const origin = c.req.header('Origin');
     const host = c.req.header('Host');
     if (!['GET', 'HEAD'].includes(c.req.method) && origin) {
@@ -837,10 +837,11 @@ export function createApp(
       records: [...store.listProviderRecords(2_000, 'calendar_event'), ...store.listProviderRecords(2_000, 'task')],
     };
     const snapshot = store.read();
-    return c.json(withTodoist({
+    const base = {
       ...overview,
       records: overview.records.map(record => ({ ...record, adoptedTaskId: adoptedTaskIdForRecord(store, snapshot, record) })),
-    }, options.todoist));
+    };
+    return c.json(options.connections?.overview(base) ?? base);
   });
   app.get('/api/v1/integrations/:provider/connect', (c) => {
     const provider = providerFrom(c.req.param('provider'));
@@ -858,12 +859,13 @@ export function createApp(
   });
   app.post('/api/v1/integrations/:provider/sync', async (c) => {
     const provider = providerFrom(c.req.param('provider'));
-    const sync = c.req.param('provider') === 'todoist' ? options.todoist?.sync
-      : provider && integrations ? () => integrations.sync(provider) : undefined;
+    const sync = options.connections?.sync(c.req.param('provider'))
+      ?? (provider && integrations ? () => integrations.sync(provider) : undefined);
     if (!sync) return c.json({ error: 'Provider is not configured' }, 404);
     const result = await sync();
     return result.outcome === 'synced' ? c.json(result) : c.json(result, 503);
   });
+  if (options.connections) app.route('/api/v1/connections', options.connections.routes);
   app.post('/api/v1/task-adoptions/preview', async (c) => {
     if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
     let body: unknown;

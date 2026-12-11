@@ -20,7 +20,7 @@ import type {
 } from '../src/hermes-model.ts';
 import { isPushSubscription, type StoredPushDelivery, type StoredPushSubscription } from './push.ts';
 import { createRowStore, initializeRowStore } from './row-store.ts';
-import { createTodoistStore } from './todoist-store.ts';
+import { apiStores } from './connections.ts';
 
 export type Snapshot = { revision: number; data: PrototypeData };
 export type Provider = 'google' | 'microsoft';
@@ -1719,7 +1719,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     approveTaskAdoption,
     findAdoptedTaskId,
     addAgentProposal,
-    todoist: createTodoistStore(db),
+    ...apiStores(db),
     close: () => db.close(),
   };
 }

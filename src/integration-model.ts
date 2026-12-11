@@ -85,7 +85,7 @@ export function sortTodayCalendarContext<T extends CalendarContextItem>(items: r
   });
 }
 
-export type Provider = 'google' | 'microsoft' | 'todoist';
+export type Provider = 'google' | 'microsoft' | 'todoist' | 'linear';
 type SyncState = 'idle' | 'syncing' | 'failed';
 type ConnectionState = 'connected' | 'needs_reconnect';
 
@@ -125,17 +125,18 @@ export type ImportedRecord = {
   dueOn: string | null;
   allDay: boolean;
   adoptedTaskId: string | null;
-  // Todoist only
+  // Todoist and Linear only. For Linear the section is the workflow state
   sectionName?: string | null;
   priority?: number;
   labels?: string[];
   dueTime?: string | null;
+  sourceUrl?: string;
 };
 
 export type Overview = { providers: ProviderStatus[]; records: ImportedRecord[] };
 
 function isProvider(value: unknown): value is Provider {
-  return value === 'google' || value === 'microsoft' || value === 'todoist';
+  return value === 'google' || value === 'microsoft' || value === 'todoist' || value === 'linear';
 }
 
 function isConnection(value: unknown): value is Connection {
@@ -174,7 +175,14 @@ function isImportedRecord(value: unknown): value is ImportedRecord {
     (value.sectionName === undefined || value.sectionName === null || typeof value.sectionName === 'string') &&
     (value.priority === undefined || (typeof value.priority === 'number' && Number.isInteger(value.priority) && value.priority >= 1 && value.priority <= 4)) &&
     (value.labels === undefined || (Array.isArray(value.labels) && value.labels.every(label => typeof label === 'string'))) &&
-    (value.dueTime === undefined || value.dueTime === null || isTimeValue(value.dueTime));
+    (value.dueTime === undefined || value.dueTime === null || isTimeValue(value.dueTime)) &&
+    (value.sourceUrl === undefined || (typeof value.sourceUrl === 'string' && value.sourceUrl.startsWith('https://linear.app/')));
+}
+
+export function todayLinearIssues(records: readonly ImportedRecord[], today: string): ImportedRecord[] {
+  return records
+    .filter(record => record.provider === 'linear' && (record.status === 'started' || (record.dueOn !== null && record.dueOn <= today)))
+    .sort((first, second) => (first.dueOn ?? '9999').localeCompare(second.dueOn ?? '9999') || (second.priority ?? 1) - (first.priority ?? 1));
 }
 
 export function isOverview(value: unknown): value is Overview {

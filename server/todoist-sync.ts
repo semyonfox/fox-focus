@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { dublinTimeValue } from '../src/calendar-time.ts';
 import type { TaskStatusExecutionResult } from './action-worker.ts';
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
@@ -11,19 +10,6 @@ import { todoistObserved, type TodoistStore } from './todoist-store.ts';
 const DEFAULT_TIMEOUT_MS = 30_000;
 // the completed endpoint accepts at most three months per request
 const COMPLETED_LOOKUP_MS = 89 * 86_400_000;
-
-// the token file wins over the variable so a mounted secret never loses to a stale shell export
-export function todoistTokenFromEnvironment(environment: NodeJS.ProcessEnv = process.env): string | null {
-  const path = environment.TODOIST_API_TOKEN_FILE;
-  if (path) {
-    let value: string;
-    try { value = readFileSync(path, 'utf8').trim(); } catch { throw new Error('Todoist API token file could not be read'); }
-    if (!value) throw new Error('Todoist API token file is empty');
-    return value;
-  }
-  const value = environment.TODOIST_API_TOKEN?.trim();
-  return value || null;
-}
 
 export type TodoistSyncResult =
   | { outcome: 'synced'; recordCount: number }
@@ -81,7 +67,7 @@ const notices: Record<TodoistFailure, string> = {
 };
 
 export function createTodoistService(store: TodoistStore, input: {
-  token: string;
+  token: () => string | null;
   fetch?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
@@ -97,9 +83,10 @@ export function createTodoistService(store: TodoistStore, input: {
     queue = next.catch(() => {});
     return next;
   }
-  const client = (): TodoistClient => ({ token: input.token, fetch: fetchImpl, signal: AbortSignal.timeout(timeoutMs) });
+  const client = (): TodoistClient => ({ token: input.token() ?? '', fetch: fetchImpl, signal: AbortSignal.timeout(timeoutMs) });
 
   async function syncNow(): Promise<TodoistSyncResult> {
+    if (!input.token()) return { outcome: 'failed', notice: 'Todoist is not connected.' };
     let result: Awaited<ReturnType<typeof readTodoistSnapshot>>;
     try {
       result = await readTodoistSnapshot(client(), now());
@@ -215,6 +202,7 @@ export function createTodoistService(store: TodoistStore, input: {
   }): Promise<TaskStatusExecutionResult> {
     return exclusive(async () => {
       const at = now().toISOString();
+      if (!input.token()) return { outcome: 'failed', notice: 'Todoist is not connected.', retryable: false };
       if (store.status(at).accountId !== update.accountId) {
         return { outcome: 'conflict', notice: 'The Todoist account changed. Reconcile this task before updating it.' };
       }
@@ -253,13 +241,3 @@ export function createTodoistService(store: TodoistStore, input: {
 }
 
 export type TodoistService = ReturnType<typeof createTodoistService>;
-
-// Todoist sits beside the OAuth providers in the overview but stays hidden while no token is configured
-export function withTodoist<P, R>(
-  overview: { providers: P[]; records: R[] },
-  todoist: TodoistService | undefined,
-): { providers: Array<P | TodoistProviderStatus>; records: Array<R | TodoistRecord> } {
-  return todoist
-    ? { providers: [...overview.providers, todoist.providerStatus()], records: [...overview.records, ...todoist.records()] }
-    : overview;
-}
