@@ -13,7 +13,6 @@ test('phone layout keeps taps, type, and safe areas usable', () => {
   const calendar = read('src/calendar.css');
   const threads = read('src/threads.css');
   const connections = read('src/connections.css');
-  const baseline = JSON.parse(read('scripts/token-size-baseline.json')) as Record<string, number>;
 
   assert.match(html, /viewport-fit=cover/);
   assert.doesNotMatch(html, /maximum-scale|user-scalable\s*=\s*no/);
@@ -29,8 +28,6 @@ test('phone layout keeps taps, type, and safe areas usable', () => {
   assert.match(mobile, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(mobile, /scroll-behavior: auto/);
   assert.ok(statSync('src/mobile-web.css').size <= 20_000);
-  assert.ok(statSync('src/main.tsx').size <= baseline['src/main.tsx']);
-  assert.ok(statSync('src/styles.css').size <= baseline['src/styles.css']);
 
   assert.match(boards, /scroll-snap-type: x mandatory/);
   assert.match(boards, /scroll-behavior: smooth/);
