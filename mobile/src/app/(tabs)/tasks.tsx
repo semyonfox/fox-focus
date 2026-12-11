@@ -5,7 +5,7 @@ import { ProjectBoards } from "@/components/boards";
 import { NewTask } from "@/components/new-task";
 import { TaskItem } from "@/components/rows";
 import { DockScene } from "@/components/dock";
-import { ConnectPrompt } from "@/components/status-line";
+import { ConnectPrompt, StatusLine } from "@/components/status-line";
 import { Button, Chip, Field, Section, T } from "@/components/ui";
 import { doneTasks, groupByWhen, listName, openTasks, taskTitle } from "@/lib/derive";
 import { useDock } from "@/lib/dock";
@@ -41,7 +41,7 @@ export default function Tasks() {
         ListHeaderComponent={
           <View>
             {actionError ? <T tone="amber" accessibilityRole="alert" accessibilityLiveRegion="polite">{actionError}</T> : null}
-            {error ? <T tone="amber" accessibilityRole="alert">{error}. Pull down to retry reading tasks.</T> : null}
+            <StatusLine />
             {adding ? <NewTask onClose={() => setAdding(false)} /> : null}
             <View style={styles.chips}>
               <Chip label="Boards" on={layout === "board"} onPress={() => setLayout("board")} />

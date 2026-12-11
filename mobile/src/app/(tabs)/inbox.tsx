@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import { ThreadItem } from "@/components/rows";
 import { DockScene } from "@/components/dock";
-import { ConnectPrompt } from "@/components/status-line";
+import { ConnectPrompt, StatusLine } from "@/components/status-line";
 import { Button, Chip, Composer, Section, T } from "@/components/ui";
 import { randomKey } from "@/lib/api";
 import { assistantAvailable, defaultAssistant, threads, threadTitleFrom } from "@/lib/derive";
@@ -67,7 +67,7 @@ export default function Inbox() {
         refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.muted} colors={[colors.page]} progressBackgroundColor={colors.accent} />}
         ListHeaderComponent={<>
           {actionError ? <T tone="amber" accessibilityRole="alert" accessibilityLiveRegion="polite">{actionError}</T> : null}
-          {error ? <T tone="amber" accessibilityRole="alert">{error}. Pull down to retry reading Inbox.</T> : null}
+          <StatusLine />
           {composing ? (
             <>
               {roster.filter(assistant => assistant.available).length > 1 ? (
