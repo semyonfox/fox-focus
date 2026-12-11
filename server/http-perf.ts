@@ -19,12 +19,21 @@ export function isHermesApiRequest(method: string, path: string): boolean {
 
 export type Encoding = 'zstd' | 'br' | 'gzip' | null;
 
+function codingAccepted(header: string, coding: string): boolean {
+  const pattern = new RegExp(`\\b${coding}\\b(?:\\s*;\\s*q\\s*=\\s*([0-9]*\\.?[0-9]+))?`, 'gi');
+  for (const match of header.matchAll(pattern)) {
+    const quality = match[1] === undefined ? 1 : Number(match[1]);
+    if (Number.isFinite(quality) && quality > 0) return true;
+  }
+  return false;
+}
+
 export function negotiateEncoding(acceptEncoding: string | undefined): Encoding {
   if (!acceptEncoding) return null;
   const header = acceptEncoding.toLowerCase();
-  if (/\bzstd\b/.test(header)) return 'zstd';
-  if (/\bbr\b/.test(header)) return 'br';
-  if (/\bgzip\b/.test(header)) return 'gzip';
+  if (codingAccepted(header, 'zstd')) return 'zstd';
+  if (codingAccepted(header, 'br')) return 'br';
+  if (codingAccepted(header, 'gzip')) return 'gzip';
   return null;
 }
 

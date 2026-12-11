@@ -133,8 +133,8 @@ export function createTodoistStore(db: DatabaseSync) {
   }
 
   function status(now: string): TodoistSyncStatus {
-    ensureSyncRow(now);
-    const row = prepareCached(db, 'SELECT * FROM todoist_sync WHERE id=1').get() as Record<string, unknown>;
+    const row = prepareCached(db, 'SELECT * FROM todoist_sync WHERE id=1').get() as Record<string, unknown> | undefined;
+    if (!row) return { accountId: null, firstSeenAt: now, lastSuccessAt: null, lastError: null };
     return {
       accountId: text(row.account_id),
       firstSeenAt: String(row.first_seen_at),

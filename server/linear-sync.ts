@@ -38,9 +38,15 @@ export function createLinearStore(db: DatabaseSync) {
     last_error TEXT
   ) STRICT;`);
 
+  function readRow(): Record<string, unknown> | undefined {
+    return prepareCached(db, 'SELECT * FROM linear_sync WHERE id=1').get() as Record<string, unknown> | undefined;
+  }
+
   function row(now: string): Record<string, unknown> {
     prepareCached(db, 'INSERT OR IGNORE INTO linear_sync (id, first_seen_at) VALUES (1, ?)').run(now);
-    return prepareCached(db, 'SELECT * FROM linear_sync WHERE id=1').get() as Record<string, unknown>;
+    const current = readRow();
+    if (!current) throw new Error('Linear sync row disappeared');
+    return current;
   }
 
   function issues(): LinearIssue[] {
@@ -58,8 +64,9 @@ export function createLinearStore(db: DatabaseSync) {
 
   return {
     status(now: string) {
-      const current = row(now);
+      const current = readRow();
       const text = (value: unknown) => typeof value === 'string' ? value : null;
+      if (!current) return { viewerId: null, firstSeenAt: now, lastSuccessAt: null, lastError: null };
       return {
         viewerId: text(current.viewer_id), firstSeenAt: String(current.first_seen_at),
         lastSuccessAt: text(current.last_success_at), lastError: text(current.last_error),
