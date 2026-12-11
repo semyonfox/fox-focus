@@ -49,7 +49,8 @@ import {
 import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
 import { providerLabel, useOverview, type OverviewState } from './overview.ts';
-import { areaForList, type ImportedRecord } from './integration-model.ts';
+import { areaForList, dueTodoistTasks, type ImportedRecord } from './integration-model.ts';
+import { ImportedTaskRow } from './imported-task-row.tsx';
 import {
   answerJob,
   approveEmailSend,
@@ -452,24 +453,6 @@ function TaskRow({
   );
 }
 
-function ImportedTaskRow({ task, area }: { task: ImportedRecord; area: Area }) {
-  const completed = task.status === "completed";
-  const status = completed
-    ? "Completed"
-    : task.dueOn ? formatDublinDateKey(task.dueOn, { weekday: "short", day: "numeric", month: "short" }) : "";
-
-  return (
-    <article className={`task-row imported-task-row${completed ? " imported-task-row--done" : ""}`}>
-      <span className="imported-task-mark" title="Read-only, managed by the provider"><i className={`area-dot area-dot--${areaClass(area)}`} /></span>
-      <div className="task-copy">
-        <strong className={completed ? "task-title--done" : undefined}>{task.title}</strong>
-        <span>{area}<em className="source-chip" title={`${providerLabel(task.provider)} · ${task.containerName}`}>{providerLabel(task.provider)} · {task.containerName}</em></span>
-      </div>
-      <time dateTime={task.dueOn ?? undefined}>{status}</time>
-    </article>
-  );
-}
-
 function HermesTaskRow({ task, area, onAdopt, busy }: { task: HermesTask; area: Area; onAdopt: (task: HermesTask) => void; busy: boolean }) {
   const updatedAt = formatCreatedAt(task.updatedAt);
 
@@ -559,7 +542,9 @@ const localTaskSource = "__local_task_source__";
 const hermesTaskSource = "__hermes_task_source__";
 const googleTaskSource = "__google_task_source__";
 const microsoftTaskSource = "__microsoft_task_source__";
-const taskSources = [allTaskSources, localTaskSource, hermesTaskSource, googleTaskSource, microsoftTaskSource] as const;
+const todoistTaskSource = "__todoist_task_source__";
+const providerTaskSources: string[] = [googleTaskSource, microsoftTaskSource, todoistTaskSource];
+const taskSources = [allTaskSources, localTaskSource, hermesTaskSource, googleTaskSource, microsoftTaskSource, todoistTaskSource] as const;
 const allTaskCategories = "__all_task_categories__";
 const unclassifiedTaskCategory = "__unclassified_task_category__";
 
@@ -567,7 +552,7 @@ type TaskSource = (typeof taskSources)[number];
 type TaskCategory = typeof allTaskCategories | typeof unclassifiedTaskCategory | Area;
 
 function providerTaskSource(provider: ImportedRecord["provider"]): TaskSource {
-  return provider === "google" ? googleTaskSource : microsoftTaskSource;
+  return provider === "google" ? googleTaskSource : provider === "todoist" ? todoistTaskSource : microsoftTaskSource;
 }
 
 function hermesTaskArea(task: HermesTask, listAreas: Record<string, Area> | undefined): Area {
@@ -1513,6 +1498,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     integrations.overview?.providers.some((status) => status.provider === provider && status.connection?.state === "connected") === true;
   const googleTasksAvailable = providerIsAvailable("google");
   const microsoftTasksAvailable = microsoftConfigured;
+  const todoistTasksAvailable = providerIsAvailable("todoist");
+  const todayTodoistTasks = dueTodoistTasks(importedTasks, todayDate);
   const dailyIntegrations: OverviewState = {
     ...integrations,
     overview: integrations.overview ? {
@@ -1611,7 +1598,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   if (hermesBoard) taskSourceOptions.push({ id: hermesTaskSource, label: "Hermes", count: visibleHermesTasks.length });
   if (googleTasksAvailable || visibleGoogleTasks.length) taskSourceOptions.push({ id: googleTaskSource, label: "Google Tasks", count: visibleGoogleTasks.length + combinedImportedTasks.filter((task) => task.provider === "google").length });
   if (microsoftTasksAvailable) taskSourceOptions.push({ id: microsoftTaskSource, label: "Microsoft To Do", count: combinedImportedTasks.filter((task) => task.provider === "microsoft").length });
-  const isExternalOnlyScope = taskSource === microsoftTaskSource;
+  if (todoistTasksAvailable) taskSourceOptions.push({ id: todoistTaskSource, label: "Todoist", count: combinedImportedTasks.filter((task) => task.provider === "todoist").length });
+  const isExternalOnlyScope = taskSource === microsoftTaskSource || taskSource === todoistTaskSource;
   const isHermesOnlyScope = taskSource === hermesTaskSource;
 
   const taskNeedle = taskQuery.trim().toLocaleLowerCase();
@@ -1626,7 +1614,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const shownHermesTasks = (taskSource === allTaskSources || taskSource === hermesTaskSource ? visibleHermesTasks : []).filter(task => matchesTitle(task.title) && !taskDueDay);
   const shownImportedTasks = (taskSource === allTaskSources
     ? combinedImportedTasks
-    : taskSource === googleTaskSource || taskSource === microsoftTaskSource
+    : providerTaskSources.includes(taskSource)
       ? combinedImportedTasks.filter((task) => providerTaskSource(task.provider) === taskSource)
       : []).filter(task => matchesTitle(task.title) && (!taskDueDay || task.dueOn === taskDueDay));
 
@@ -1673,6 +1661,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         priorityOrder[first.priority] - priorityOrder[second.priority] || compareTasksByCreatedAt(first, second);
     })
     .slice(0, 5);
+  const attentionCount = attentionTasks.length + todayTodoistTasks.length;
   const dueTodayCount = activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today").length;
   const tomorrowDate = addCalendarDays(todayDate, 1);
   const dueTomorrowCount = activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === tomorrowDate : task.due === "Tomorrow").length;
@@ -1681,8 +1670,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   useEffect(() => {
     if ((taskSource === hermesTaskSource && !hermesBoard) ||
       (taskSource === googleTaskSource && !googleTasksAvailable && visibleGoogleTasks.length === 0) ||
-      (taskSource === microsoftTaskSource && !microsoftTasksAvailable)) setTaskSource(allTaskSources);
-  }, [googleTasksAvailable, hermesBoard, microsoftTasksAvailable, taskSource, visibleGoogleTasks.length]);
+      (taskSource === microsoftTaskSource && !microsoftTasksAvailable) ||
+      (taskSource === todoistTaskSource && !todoistTasksAvailable)) setTaskSource(allTaskSources);
+  }, [googleTasksAvailable, hermesBoard, microsoftTasksAvailable, taskSource, todoistTasksAvailable, visibleGoogleTasks.length]);
 
   useEffect(() => {
     if ((taskFilter === "planned" || taskFilter === "waiting") && isExternalOnlyScope) setTaskSource(allTaskSources);
@@ -3068,10 +3058,11 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         </div>
         <div className="today-column">
         <article className="pane today-card today-card--tasks">
-          <PaneHeader eyebrow="Attention" title={attentionTasks.length ? `${attentionTasks.length} task${attentionTasks.length === 1 ? "" : "s"}` : "All clear"} action={<button className="pane-link" type="button" onClick={() => { resetTaskFilters(); openWorkspaceView("tasks"); }}>All tasks <ChevronRight size={12} /></button>} />
+          <PaneHeader eyebrow="Attention" title={attentionCount ? `${attentionCount} task${attentionCount === 1 ? "" : "s"}` : "All clear"} action={<button className="pane-link" type="button" onClick={() => { resetTaskFilters(); openWorkspaceView("tasks"); }}>All tasks <ChevronRight size={12} /></button>} />
           <div className="task-browser-list today-task-list">
             {attentionTasks.map((task) => renderTaskRow(task, true))}
-            {!attentionTasks.length ? <div className="today-empty"><CheckCircle2 size={17} /><span><strong>{initial && !taskRows ? taskRowsError ? "Tasks could not load" : "Loading tasks…" : "No open tasks"}</strong><small>{initial ? "Google owns tasks; Fox Focus keeps your plan." : "Add a sample task when something comes up."}</small></span></div> : null}
+            {todayTodoistTasks.map((task) => <ImportedTaskRow key={`todoist:${task.externalId}`} task={task} area={importedTaskArea(data.listAreas, task)} today={todayDate} />)}
+            {!attentionTasks.length && !todayTodoistTasks.length ? <div className="today-empty"><CheckCircle2 size={17} /><span><strong>{initial && !taskRows ? taskRowsError ? "Tasks could not load" : "Loading tasks…" : "No open tasks"}</strong><small>{initial ? "Google owns tasks; Fox Focus keeps your plan." : "Add a sample task when something comes up."}</small></span></div> : null}
           </div>
         </article>
 

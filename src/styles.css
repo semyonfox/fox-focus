@@ -2124,7 +2124,7 @@ body {
 }
 
 
-.imported-task-row {
+.task-row.imported-task-row {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
@@ -2139,6 +2139,10 @@ body {
   width: 8px;
   height: 8px;
   opacity: 0.8;
+}
+
+.task-row time.imported-task-overdue {
+  color: var(--amber-text);
 }
 
 

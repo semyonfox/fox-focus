@@ -1,4 +1,4 @@
-import { dublinDateKey, isDateKey } from './calendar-time.ts';
+import { dublinDateKey, isDateKey, isTimeValue } from './calendar-time.ts';
 import { isIsoInstant, isRecord, type Area } from './model.ts';
 
 const areaKeywords: Array<[Area, readonly string[]]> = [
@@ -85,7 +85,7 @@ export function sortTodayCalendarContext<T extends CalendarContextItem>(items: r
   });
 }
 
-export type Provider = 'google' | 'microsoft';
+export type Provider = 'google' | 'microsoft' | 'todoist';
 type SyncState = 'idle' | 'syncing' | 'failed';
 type ConnectionState = 'connected' | 'needs_reconnect';
 
@@ -125,12 +125,17 @@ export type ImportedRecord = {
   dueOn: string | null;
   allDay: boolean;
   adoptedTaskId: string | null;
+  // Todoist only
+  sectionName?: string | null;
+  priority?: number;
+  labels?: string[];
+  dueTime?: string | null;
 };
 
 export type Overview = { providers: ProviderStatus[]; records: ImportedRecord[] };
 
 function isProvider(value: unknown): value is Provider {
-  return value === 'google' || value === 'microsoft';
+  return value === 'google' || value === 'microsoft' || value === 'todoist';
 }
 
 function isConnection(value: unknown): value is Connection {
@@ -165,7 +170,18 @@ function isImportedRecord(value: unknown): value is ImportedRecord {
     (value.startsOn === null || isDateKey(value.startsOn)) &&
     (value.endsOn === null || isDateKey(value.endsOn)) &&
     (value.dueOn === null || typeof value.dueOn === 'string') && typeof value.allDay === 'boolean' &&
-    (value.adoptedTaskId === null || typeof value.adoptedTaskId === 'string');
+    (value.adoptedTaskId === null || typeof value.adoptedTaskId === 'string') &&
+    (value.sectionName === undefined || value.sectionName === null || typeof value.sectionName === 'string') &&
+    (value.priority === undefined || (typeof value.priority === 'number' && Number.isInteger(value.priority) && value.priority >= 1 && value.priority <= 4)) &&
+    (value.labels === undefined || (Array.isArray(value.labels) && value.labels.every(label => typeof label === 'string'))) &&
+    (value.dueTime === undefined || value.dueTime === null || isTimeValue(value.dueTime));
+}
+
+export function dueTodoistTasks(records: readonly ImportedRecord[], today: string): ImportedRecord[] {
+  return records
+    .filter(record => record.provider === 'todoist' && record.status !== 'completed' && record.dueOn !== null && record.dueOn <= today)
+    .sort((first, second) => (first.dueOn ?? '').localeCompare(second.dueOn ?? '') ||
+      (second.priority ?? 1) - (first.priority ?? 1) || (first.dueTime ?? '99').localeCompare(second.dueTime ?? '99'));
 }
 
 export function isOverview(value: unknown): value is Overview {

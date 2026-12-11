@@ -35,6 +35,7 @@ import { isPushSubscription } from './push.ts';
 import type { Store } from './store.ts';
 import { HermesServiceError, type HermesMirrorService } from './hermes.ts';
 import type { IntegrationOverview, IntegrationService } from './integrations.ts';
+import { withTodoist, type TodoistService } from './todoist-sync.ts';
 import { canonicalHash } from './row-store.ts';
 import { threadEntries } from './agent-worker.ts';
 import { createMcpHandler } from './mcp.ts';
@@ -82,6 +83,7 @@ type AppOptions = {
   actionWorker?: { kick: () => void };
   agentWorker?: { kick: () => void };
   mcpToken?: string;
+  todoist?: TodoistService;
 };
 
 function tokenMatches(value: string, expected: string): boolean {
@@ -835,10 +837,10 @@ export function createApp(
       records: [...store.listProviderRecords(2_000, 'calendar_event'), ...store.listProviderRecords(2_000, 'task')],
     };
     const snapshot = store.read();
-    return c.json({
+    return c.json(withTodoist({
       ...overview,
       records: overview.records.map(record => ({ ...record, adoptedTaskId: adoptedTaskIdForRecord(store, snapshot, record) })),
-    });
+    }, options.todoist));
   });
   app.get('/api/v1/integrations/:provider/connect', (c) => {
     const provider = providerFrom(c.req.param('provider'));
@@ -856,8 +858,10 @@ export function createApp(
   });
   app.post('/api/v1/integrations/:provider/sync', async (c) => {
     const provider = providerFrom(c.req.param('provider'));
-    if (!provider || !integrations) return c.json({ error: 'Provider is not configured' }, 404);
-    const result = await integrations.sync(provider);
+    const sync = c.req.param('provider') === 'todoist' ? options.todoist?.sync
+      : provider && integrations ? () => integrations.sync(provider) : undefined;
+    if (!sync) return c.json({ error: 'Provider is not configured' }, 404);
+    const result = await sync();
     return result.outcome === 'synced' ? c.json(result) : c.json(result, 503);
   });
   app.post('/api/v1/task-adoptions/preview', async (c) => {

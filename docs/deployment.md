@@ -64,6 +64,16 @@ FOX_AGENT_CONCURRENCY=3
 
 Compose mounts the file read-only at `/run/secrets/fox-focus/anthropic-api-key` and sets `ANTHROPIC_API_KEY_FILE`. Do not pass the key value in the environment. The budget caps estimated spend over the last 24 hours. Requests already running when the cap is reached still finish, so it can go over by up to one request per running thread. Concurrency is how many threads run at once. Fox can read tasks, calendar and Inbox context and ask questions. It cannot write to any provider.
 
+## Todoist
+
+The read-only Todoist import stays off and hidden until you mount a personal API token file:
+
+```dotenv
+TODOIST_API_TOKEN_FILE_HOST=/absolute/private/todoist-token
+```
+
+Compose mounts the file read-only at `/run/secrets/fox-focus/todoist-token` and sets `TODOIST_API_TOKEN_FILE`. Do not pass the token value in the environment. See [Provider connections](integrations.md#todoist).
+
 ## MCP endpoint
 
 `/mcp` lets Claude Code, T3 or Codex work with Fox Focus directly. It is a stateless Streamable HTTP MCP server with JSON responses and no SSE stream. It stays off until you mount a token file:

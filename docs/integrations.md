@@ -1,8 +1,8 @@
 # Provider connections
 
-Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser.
+Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser. Todoist uses a personal API token read from a private file or environment variable instead.
 
-Google Tasks owns task content and completion. Google task creation and status changes are the only provider writes in the current system. Google Calendar and both Microsoft imports remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
+Google Tasks owns task content and completion. Google task creation and status changes are the only provider writes in the current system. Google Calendar, both Microsoft imports, and Todoist remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
 
 ## Private configuration
 
@@ -87,6 +87,34 @@ Tasks.Read
 
 Do not add application permissions or `Tasks.ReadWrite`. Microsoft refresh currently publishes a provider-wide snapshot rather than the per-list isolation used for Google, so do not treat a partial Microsoft refresh as independently fresh scope data.
 
+## Todoist
+
+Todoist owns its task content and completion. Fox Focus reads it through the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1` and sends only `GET` requests. There is no complete, reopen, create, or delete path.
+
+### Token
+
+The adapter is off by default and hidden from the web app until a token is configured. Copy a personal API token from Todoist under Settings, Integrations, Developer, and mount it as a private file:
+
+```dotenv
+TODOIST_API_TOKEN_FILE=/run/secrets/fox-focus/todoist-token
+```
+
+With the supplied Compose file, set `TODOIST_API_TOKEN_FILE_HOST` to the absolute host path instead, as described in [Deployment](deployment.md#todoist).
+
+`TODOIST_API_TOKEN` works for local runs. The file wins when both are set, and an empty file stops startup. The token stays on the server: it is never stored in SQLite, logged, or sent to the browser. A rejected token shows as a failed refresh. Replace the file and restart Fox Focus.
+
+### Import
+
+Every 15 minutes, on its own timer, and from the connection drawer's Refresh button, Fox Focus reads the user ID, projects, sections, and all active tasks. It stores content, description, project, section, parent, priority, labels, due date, due time, recurrence, and source IDs in the `todoist_tasks` table. Fixed-zone due times are stored as UTC instants and shown in `Europe/Dublin`. Floating due times keep Todoist's wall-clock time. Date-only dues stay `YYYY-MM-DD`.
+
+A snapshot is published only when every page arrives and every task parses. A failure keeps the previous rows and shows the error in the drawer. It never touches Google or Microsoft data, because Todoist has its own tables, timer, and freshness record.
+
+The API returns active tasks only, so a task that leaves the snapshot was completed or deleted in Todoist, and Fox Focus drops it. Completed Todoist history is not imported.
+
+### Views
+
+Todoist tasks appear in Tasks under the Todoist source, with project, section, priority, and labels. Today lists open Todoist tasks that are due today or overdue below the Attention tasks. Each Todoist project appears in List routing, so it can map to a Fox Focus area. Todoist tasks are not adoptable and have no local plan or reminder yet.
+
 ## Email and Hermes
 
 Fox Focus does not connect to Gmail. Hermes may upsert structured email Inbox items, but message identity is account plus message ID and the thread ID is context only. An owner-approved send stores the exact reply envelope and base64url SHA-256 payload hash, not MIME. Hermes claims that action, builds MIME deterministically, and returns a hash-bound receipt.
@@ -108,4 +136,5 @@ Use disposable records before trusting a real connection:
 - confirm a checkbox writes only status, honors the ETag, and reads back;
 - confirm one failed Google list or calendar retains its rows without blocking another scope;
 - confirm an expired email send is reconciliation-only and can never be sent again;
-- confirm no provider delete, move, clear, calendar write, Microsoft write, direct Gmail request, or Hermes database write occurs.
+- confirm a failed Todoist refresh keeps its previous tasks and leaves Google imports untouched;
+- confirm no provider delete, move, clear, calendar write, Microsoft or Todoist write, direct Gmail request, or Hermes database write occurs.

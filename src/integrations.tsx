@@ -541,19 +541,14 @@ export function IntegrationsDrawer({
 
   const records = overview?.records ?? [];
   const events = records.filter(record => record.kind === 'calendar_event');
-  const tasks = records.filter(record => record.kind === 'task');
-  const taskLists = [...tasks.reduce((lists, task) => {
-    const key = listAreaKey(task.provider, task.containerId);
-    const existing = lists.get(key);
-    lists.set(key, existing ? { ...existing, count: existing.count + 1 } : {
-      key,
-      provider: task.provider,
-      containerId: task.containerId,
-      name: task.containerName,
-      count: 1,
-    });
-    return lists;
-  }, new Map<string, { key: string; provider: Provider; containerId: string; name: string; count: number }>()).values()];
+  const tasks = records.filter(record => record.kind === 'task' && record.provider !== 'todoist');
+  const lists = new Map<string, { key: string; provider: Provider; containerId: string; name: string; count: number }>();
+  for (const { kind, provider, containerId, containerName } of records) {
+    const key = listAreaKey(provider, containerId);
+    const list = lists.get(key);
+    if (kind === 'task') lists.set(key, { key, provider, containerId, name: list?.name ?? containerName, count: (list?.count ?? 0) + 1 });
+  }
+  const taskLists = [...lists.values()];
   const adoptionRecord = adoptionSourceRecord ?? (adoption && typeof adoption.before.recordId === 'number'
     ? tasks.find(record => record.id === adoption.before.recordId)
     : undefined);

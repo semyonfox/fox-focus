@@ -1,0 +1,212 @@
+import { dublinDateKey, isDateKey } from '../src/calendar-time.ts';
+
+export const TODOIST_API_BASE = 'https://api.todoist.com/api/v1';
+const PAGE_LIMIT = 200;
+const MAX_PAGES = 100;
+
+export type TodoistClient = {
+  token: string;
+  fetch: typeof fetch;
+  signal?: AbortSignal;
+};
+
+export type TodoistFailure = 'unauthorized' | 'rate-limited' | 'network-error' | 'remote-error' | 'invalid-response';
+export type TodoistResult<T> = { ok: true; value: T } | { ok: false; failure: TodoistFailure };
+
+export type TodoistProject = { id: string; name: string };
+export type TodoistSection = { id: string; projectId: string; name: string };
+
+export type TodoistTask = {
+  id: string;
+  projectId: string;
+  sectionId: string | null;
+  parentId: string | null;
+  content: string;
+  description: string;
+  priority: 1 | 2 | 3 | 4;
+  labels: string[];
+  dueOn: string | null;
+  // set only for a due time fixed to a time zone
+  dueAt: string | null;
+  // wall-clock time for a floating due time, which Todoist reads in the owner's own zone
+  dueTime: string | null;
+  dueString: string | null;
+  recurring: boolean;
+  childOrder: number;
+  addedAt: string | null;
+  updatedAt: string | null;
+};
+
+export type TodoistSnapshot = {
+  accountId: string;
+  projects: TodoistProject[];
+  sections: TodoistSection[];
+  tasks: TodoistTask[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 255 && !/[\u0000- \u007f]/.test(value);
+}
+
+function nullableId(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  return isId(value) ? value : undefined;
+}
+
+function nullableInstant(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string') return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+}
+
+type ParsedDue = Pick<TodoistTask, 'dueOn' | 'dueAt' | 'dueTime' | 'dueString' | 'recurring'>;
+
+const noDue: ParsedDue = { dueOn: null, dueAt: null, dueTime: null, dueString: null, recurring: false };
+
+// a date-only due is full-day, a time without Z floats, and a Z time is fixed to a zone
+export function parseTodoistDue(value: unknown): ParsedDue | null {
+  if (value === null || value === undefined) return noDue;
+  if (!isRecord(value) || typeof value.date !== 'string' || typeof value.is_recurring !== 'boolean') return null;
+  const dueString = typeof value.string === 'string' ? value.string : null;
+  const recurring = value.is_recurring;
+  if (isDateKey(value.date)) return { dueOn: value.date, dueAt: null, dueTime: null, dueString, recurring };
+  const floating = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value.date);
+  if (floating && isDateKey(floating[1])) {
+    return { dueOn: floating[1], dueAt: null, dueTime: floating[2], dueString, recurring };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z$/.test(value.date)) return null;
+  const instant = new Date(value.date);
+  if (Number.isNaN(instant.getTime())) return null;
+  return { dueOn: dublinDateKey(instant), dueAt: instant.toISOString(), dueTime: null, dueString, recurring };
+}
+
+export function parseTodoistTask(value: unknown): TodoistTask | null {
+  if (!isRecord(value) || !isId(value.id) || !isId(value.project_id)) return null;
+  const sectionId = nullableId(value.section_id);
+  const parentId = nullableId(value.parent_id);
+  const addedAt = nullableInstant(value.added_at);
+  const updatedAt = nullableInstant(value.updated_at);
+  const due = parseTodoistDue(value.due);
+  const priority = value.priority;
+  if (
+    sectionId === undefined || parentId === undefined || addedAt === undefined || updatedAt === undefined || !due ||
+    typeof value.content !== 'string' || typeof value.description !== 'string' ||
+    (priority !== 1 && priority !== 2 && priority !== 3 && priority !== 4) ||
+    !Array.isArray(value.labels) || !value.labels.every(label => typeof label === 'string') ||
+    typeof value.child_order !== 'number' || !Number.isSafeInteger(value.child_order)
+  ) return null;
+  return {
+    id: value.id,
+    projectId: value.project_id,
+    sectionId,
+    parentId,
+    content: value.content,
+    description: value.description,
+    priority,
+    labels: [...value.labels],
+    ...due,
+    childOrder: value.child_order,
+    addedAt,
+    updatedAt,
+  };
+}
+
+function parseProject(value: unknown): TodoistProject | null {
+  return isRecord(value) && isId(value.id) && typeof value.name === 'string' ? { id: value.id, name: value.name } : null;
+}
+
+function parseSection(value: unknown): TodoistSection | null {
+  return isRecord(value) && isId(value.id) && isId(value.project_id) && typeof value.name === 'string'
+    ? { id: value.id, projectId: value.project_id, name: value.name }
+    : null;
+}
+
+function failureFor(status: number): TodoistFailure {
+  if (status === 401 || status === 403) return 'unauthorized';
+  if (status === 429) return 'rate-limited';
+  return 'remote-error';
+}
+
+async function getJson(client: TodoistClient, path: string, query: Record<string, string> = {}): Promise<TodoistResult<unknown>> {
+  const url = new URL(`${TODOIST_API_BASE}${path}`);
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  let response: Response;
+  try {
+    response = await client.fetch(url.toString(), {
+      method: 'GET',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${client.token}` },
+      redirect: 'error',
+      ...(client.signal ? { signal: client.signal } : {}),
+    });
+  } catch {
+    return { ok: false, failure: 'network-error' };
+  }
+  if (!response.ok) {
+    try { await response.body?.cancel(); } catch {}
+    return { ok: false, failure: failureFor(response.status) };
+  }
+  try {
+    return { ok: true, value: await response.json() as unknown };
+  } catch {
+    return { ok: false, failure: 'invalid-response' };
+  }
+}
+
+// a snapshot is only usable when every page arrived, so one bad page fails the whole list
+async function collect<T>(
+  client: TodoistClient,
+  path: string,
+  parse: (value: unknown) => T | null,
+): Promise<TodoistResult<T[]>> {
+  const records: T[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const result = await getJson(client, path, { limit: String(PAGE_LIMIT), ...(cursor ? { cursor } : {}) });
+    if (!result.ok) return result;
+    const body = result.value;
+    if (!isRecord(body) || !Array.isArray(body.results)) return { ok: false, failure: 'invalid-response' };
+    for (const item of body.results) {
+      const parsed = parse(item);
+      if (parsed === null) return { ok: false, failure: 'invalid-response' };
+      records.push(parsed);
+    }
+    const next = body.next_cursor;
+    if (next === null || next === undefined) return { ok: true, value: records };
+    if (typeof next !== 'string' || next.length === 0 || seen.has(next)) return { ok: false, failure: 'invalid-response' };
+    seen.add(next);
+    cursor = next;
+  }
+  return { ok: false, failure: 'invalid-response' };
+}
+
+function activeTask(value: unknown): TodoistTask | null | 'skip' {
+  if (isRecord(value) && (value.checked === true || value.is_deleted === true)) return 'skip';
+  return parseTodoistTask(value);
+}
+
+export async function readTodoistSnapshot(client: TodoistClient): Promise<TodoistResult<TodoistSnapshot>> {
+  const user = await getJson(client, '/user');
+  if (!user.ok) return user;
+  if (!isRecord(user.value) || !isId(user.value.id)) return { ok: false, failure: 'invalid-response' };
+  const projects = await collect(client, '/projects', parseProject);
+  if (!projects.ok) return projects;
+  const sections = await collect(client, '/sections', parseSection);
+  if (!sections.ok) return sections;
+  const tasks = await collect(client, '/tasks', activeTask);
+  if (!tasks.ok) return tasks;
+  return {
+    ok: true,
+    value: {
+      accountId: user.value.id,
+      projects: projects.value,
+      sections: sections.value,
+      tasks: tasks.value.filter((task): task is TodoistTask => task !== 'skip'),
+    },
+  };
+}

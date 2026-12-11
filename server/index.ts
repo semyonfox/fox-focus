@@ -5,6 +5,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { createApp } from './app.ts';
 import { createIntegrationService, integrationConfigFromEnvironment } from './integrations.ts';
+import { createTodoistService, todoistTokenFromEnvironment } from './todoist-sync.ts';
 import { openStore } from './store.ts';
 import { createHermesActionClient, createHermesMirrorService, type HermesActionClient } from './hermes.ts';
 import * as webPush from 'web-push';
@@ -67,6 +68,8 @@ const hermes = hermesPath
   : undefined;
 const integrationConfig = integrationConfigFromEnvironment();
 const integrations = integrationConfig ? createIntegrationService(store, integrationConfig) : undefined;
+const todoistToken = todoistTokenFromEnvironment();
+const todoist = todoistToken ? createTodoistService(store.todoist, { token: todoistToken }) : undefined;
 const actionWorker = createTaskStatusActionWorker(store, integrations ?? {
   updateGoogleTaskCompletion: async () => ({
     outcome: 'failed',
@@ -108,6 +111,7 @@ const app = createApp(store, password, hermes, integrations, {
   pushPublicKey: vapid.publicKey,
   taskStatusToken,
   emailSendEnabled,
+  todoist,
   actionWorker,
   agentWorker,
   mcpToken,
@@ -227,7 +231,14 @@ if (integrations) {
     process.once(signal, () => clearInterval(syncTimer));
   }
 }
+let todoistTimer: NodeJS.Timeout | undefined;
+if (todoist) {
+  setTimeout(() => { void todoist.sync(); }, 5_000).unref();
+  todoistTimer = setInterval(() => { void todoist.sync(); }, 15 * 60_000);
+  todoistTimer.unref();
+}
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
+  if (todoistTimer) clearInterval(todoistTimer);
   clearInterval(pushTimer);
   actionWorker.stop();
   agentWorker?.stop();
