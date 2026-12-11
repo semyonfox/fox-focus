@@ -40,7 +40,7 @@ function isTaskBinding(value: unknown): value is TaskRow["binding"] {
     return isRecord(value.destination) && typeof value.destination.accountId === "string" &&
       typeof value.destination.listId === "string" && typeof value.createActionId === "string";
   }
-  return value.kind === "google" && isRecord(value.ref) && typeof value.ref.accountId === "string" &&
+  return (value.kind === "google" || value.kind === "todoist") && isRecord(value.ref) && typeof value.ref.accountId === "string" &&
     typeof value.ref.listId === "string" && typeof value.ref.externalId === "string";
 }
 
@@ -74,6 +74,7 @@ export function isTaskPlanRow(value: unknown): value is TaskPlanRow {
 export function isTaskStatusActionRow(value: unknown): value is TaskStatusActionRow {
   if (!isRecord(value) || !isPositiveVersion(value.version) || typeof value.id !== "string" ||
     !isRecord(value.payload) || value.payload.kind !== "task-status" || typeof value.payload.taskId !== "string" ||
+    (value.payload.provider !== undefined && value.payload.provider !== "todoist") ||
     !isRecord(value.payload.target) || typeof value.payload.target.accountId !== "string" ||
     typeof value.payload.target.listId !== "string" || typeof value.payload.target.externalId !== "string" ||
     !isPositiveVersion(value.payload.expectedTaskVersion) || typeof value.payload.intentVersion !== "number" ||
@@ -124,6 +125,18 @@ function mergeKeyed<T>(
   replaces: (row: T, existing: T) => boolean,
   compare: (first: T, second: T) => number,
 ): T[] {
+  if (incoming.length === current.length) {
+    let identical = true;
+    for (let i = 0; i < incoming.length; i += 1) {
+      const inc = incoming[i]!;
+      const cur = current[i]!;
+      if (key(inc) !== key(cur) || (replaces(inc, cur) && !jsonEqual(inc, cur))) {
+        identical = false;
+        break;
+      }
+    }
+    if (identical) return current;
+  }
   const merged = new Map(current.map((row) => [key(row), row]));
   for (const row of incoming) {
     const id = key(row);
@@ -156,15 +169,17 @@ export function keepEqual<T>(current: T, incoming: T): T {
   return jsonEqual(current, incoming) ? current : incoming;
 }
 
+const compareAscii = (first: string, second: string) => (first < second ? -1 : first > second ? 1 : 0);
+
 export function mergeTaskRows(current: TaskRowsSnapshot | null, incoming: TaskRowsSnapshot): TaskRowsSnapshot {
   if (!current) return incoming;
   const next: TaskRowsSnapshot = {
     tasks: mergeVersioned(current.tasks, incoming.tasks, (task) => task.id,
-      (first, second) => second.createdAt.localeCompare(first.createdAt) || first.id.localeCompare(second.id)),
+      (first, second) => compareAscii(second.createdAt, first.createdAt) || compareAscii(first.id, second.id)),
     taskPlans: mergeVersioned(current.taskPlans, incoming.taskPlans, (plan) => plan.taskId,
-      (first, second) => first.taskId.localeCompare(second.taskId)),
+      (first, second) => compareAscii(first.taskId, second.taskId)),
     actions: mergeVersioned(current.actions, incoming.actions, (action) => action.id,
-      (first, second) => first.createdAt.localeCompare(second.createdAt) || first.id.localeCompare(second.id)),
+      (first, second) => compareAscii(first.createdAt, second.createdAt) || compareAscii(first.id, second.id)),
   };
   return next.tasks === current.tasks && next.taskPlans === current.taskPlans && next.actions === current.actions
     ? current
@@ -205,9 +220,22 @@ export function requestTaskPlan(taskId: string, plan: TaskPlanInput): Promise<Ro
   return sendRow(`/api/v1/tasks/${encodeURIComponent(taskId)}/plan`, "PUT", plan);
 }
 
+export const ROWS_NOT_MODIFIED = Symbol("rows-not-modified");
+
 export async function loadRows(signal?: AbortSignal): Promise<unknown> {
   const response = await apiFetch("/api/v1/rows", { cache: "no-store", signal });
   const value: unknown = await response.json();
   if (!response.ok) throw new Error("Could not load rows");
+  return value;
+}
+
+export async function loadRowsIfModified(etagRef: { current: string | null }, signal?: AbortSignal): Promise<unknown> {
+  const headers = etagRef.current ? { "If-None-Match": etagRef.current } : undefined;
+  const response = await apiFetch("/api/v1/rows", { cache: "no-store", signal, ...(headers ? { headers } : {}) });
+  if (response.status === 304) return ROWS_NOT_MODIFIED;
+  const value: unknown = await response.json();
+  if (!response.ok) throw new Error("Could not load rows");
+  const nextEtag = response.headers.get("ETag");
+  if (nextEtag) etagRef.current = nextEtag;
   return value;
 }

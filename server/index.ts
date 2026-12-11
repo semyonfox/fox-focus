@@ -2,9 +2,13 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { serveStatic } from '@hono/node-server/serve-static';
 import { createApp } from './app.ts';
+import { assetPathFromRequest, createStaticAssetCache } from './http-perf.ts';
 import { createIntegrationService, integrationConfigFromEnvironment } from './integrations.ts';
+import { createConnections } from './connections.ts';
+import { createLinearService } from './linear-sync.ts';
+import { createTodoistService } from './todoist-sync.ts';
+import { createTodoistMigration } from './todoist-migration.ts';
 import { openStore } from './store.ts';
 import { createHermesActionClient, createHermesMirrorService, type HermesActionClient } from './hermes.ts';
 import * as webPush from 'web-push';
@@ -67,7 +71,16 @@ const hermes = hermesPath
   : undefined;
 const integrationConfig = integrationConfigFromEnvironment();
 const integrations = integrationConfig ? createIntegrationService(store, integrationConfig) : undefined;
-const actionWorker = createTaskStatusActionWorker(store, integrations ?? {
+const tokenKeyPath = process.env.OAUTH_TOKEN_KEY_FILE;
+const apiKeys = store.apiKeys(tokenKeyPath ? readFileSync(tokenKeyPath, 'utf8').trim() : null);
+const todoist = createTodoistService(store.todoist, { token: () => apiKeys.token('todoist') });
+const linear = createLinearService(store.linear, { token: () => apiKeys.token('linear') });
+const connections = createConnections(apiKeys, { todoist, linear });
+const migration = createTodoistMigration(store, { token: () => apiKeys.token('todoist'), afterRun: () => { void todoist.sync(); } });
+connections.routes.route('/todoist/migration', migration.routes);
+const actionWorker = createTaskStatusActionWorker(store, {
+  updateTodoistTaskCompletion: todoist.updateTodoistTaskCompletion,
+  ...integrations ?? {
   updateGoogleTaskCompletion: async () => ({
     outcome: 'failed',
     notice: 'Google Tasks is not configured.',
@@ -82,6 +95,7 @@ const actionWorker = createTaskStatusActionWorker(store, integrations ?? {
     outcome: 'unknown',
     notice: 'Google Tasks is not configured. Reconnect the original account to reconcile this create.',
   }),
+  },
 });
 const anthropicKeyPath = process.env.ANTHROPIC_API_KEY_FILE;
 let agentWorker: AgentWorker | undefined;
@@ -108,6 +122,7 @@ const app = createApp(store, password, hermes, integrations, {
   pushPublicKey: vapid.publicKey,
   taskStatusToken,
   emailSendEnabled,
+  connections,
   actionWorker,
   agentWorker,
   mcpToken,
@@ -119,28 +134,16 @@ agentWorker?.start();
 // ADR-0003
 if (hermes) await hermes.poll();
 // vite content-hashes every file under /assets, so a name never changes meaning
-app.get('/assets/*', serveStatic({
-  root: './dist',
-  onFound: (_path, c) => { c.header('Cache-Control', 'public, max-age=31536000, immutable'); },
-}));
-app.get('/favicon.svg', serveStatic({ path: './dist/favicon.svg' }));
+const serveAsset = createStaticAssetCache('./dist');
+app.get('/assets/*', (c) => {
+  const rel = assetPathFromRequest(c.req.path);
+  return rel ? serveAsset(c, rel, { 'Cache-Control': 'public, max-age=31536000, immutable' }) : c.notFound();
+});
+app.get('/favicon.svg', (c) => serveAsset(c, 'favicon.svg', { 'Cache-Control': 'public, max-age=86400' }));
 // both files come from public/ via the vite build; read once so a missing file is a clean 404
-function readDistFile(name: string): string | null {
-  try { return readFileSync(join('./dist', name), 'utf8'); } catch { return null; }
-}
-const serviceWorkerSource = readDistFile('sw.js');
-const manifestSource = readDistFile('manifest.webmanifest');
-app.get('/sw.js', (c) => serviceWorkerSource === null
-  ? c.notFound()
-  : c.body(serviceWorkerSource, 200, {
-      'Content-Type': 'application/javascript; charset=utf-8',
-      'Cache-Control': 'no-cache',
-      'Service-Worker-Allowed': '/',
-    }));
-app.get('/manifest.webmanifest', (c) => manifestSource === null
-  ? c.notFound()
-  : c.body(manifestSource, 200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' }));
-app.get('/', (c, next) => { c.header('Cache-Control', 'no-store'); return serveStatic({ path: './dist/index.html' })(c, next); });
+app.get('/sw.js', (c) => serveAsset(c, 'sw.js', { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }));
+app.get('/manifest.webmanifest', (c) => serveAsset(c, 'manifest.webmanifest', { 'Cache-Control': 'no-cache' }));
+app.get('/', (c) => serveAsset(c, 'index.html', { 'Cache-Control': 'no-store' }));
 const port = Number(process.env.PORT ?? 8789);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, () => log('info', 'Fox Focus listening', {
@@ -227,7 +230,19 @@ if (integrations) {
     process.once(signal, () => clearInterval(syncTimer));
   }
 }
+// each service syncs on its own so one provider's outage never delays the other
+const syncConnected = () => {
+  if (connections.connected('todoist')) void todoist.sync();
+  // an approved migration left with unconfirmed creates resumes here, reconciling before any new create
+  const pending = migration.status();
+  if (pending && !pending.finishedAt) void migration.run();
+  if (connections.connected('linear')) void linear.sync();
+};
+setTimeout(syncConnected, 5_000).unref();
+const apiTimer = setInterval(syncConnected, 15 * 60_000);
+apiTimer.unref();
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
+  clearInterval(apiTimer);
   clearInterval(pushTimer);
   actionWorker.stop();
   agentWorker?.stop();

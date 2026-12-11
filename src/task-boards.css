@@ -1,0 +1,70 @@
+.boards { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.boards-switch { display: flex; gap: 6px; }
+.boards-switch button, .boards-project {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.boards-switch button[aria-pressed="true"], .boards-project--on {
+  background: var(--accent);
+  color: var(--page);
+  border-color: var(--accent);
+}
+.boards-projects, .boards-columns { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.boards-project { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.boards-project span, .boards-column header span { color: inherit; opacity: 0.7; }
+.boards-column {
+  flex: 0 0 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 120px;
+  max-height: min(70vh, 720px);
+  background: var(--panel);
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  padding: 10px;
+}
+.boards-column header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.boards-column h3 { margin: 0; font-size: var(--text-caption); font-weight: 650; letter-spacing: 0.02em; }
+.boards-cards { display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.boards-card {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  background: var(--page);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 8px;
+}
+.boards-check, .boards-open, .boards-card a {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.boards-check {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border: 1px solid var(--control-line);
+  border-radius: 50%;
+  cursor: pointer;
+  color: var(--text);
+  line-height: 16px;
+}
+.boards-check:disabled { opacity: 0.45; cursor: default; }
+.boards-check--idle { display: inline-block; }
+.boards-open, .boards-card a { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; cursor: pointer; text-decoration: none; }
+.boards-open strong, .boards-card a strong { font-size: var(--text-body); font-weight: 620; }
+.boards-title--done { text-decoration: line-through; color: var(--muted); }
+.boards-open small, .boards-card a small { color: var(--muted); font-size: var(--text-caption); }
+.boards-overdue { color: var(--amber-text); }
+.boards-card--done { opacity: 0.72; }

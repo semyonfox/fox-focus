@@ -342,6 +342,31 @@ export function adoptedTaskIdForRecord(store: Store, snapshot: Snapshot, record:
   })?.id ?? null;
 }
 
+export function annotateAdoptedRecords(
+  store: Store,
+  snapshot: Snapshot,
+  records: readonly StoredRecord[],
+): Array<StoredRecord & { adoptedTaskId: string | null }> {
+  const recorded = store.approvedAdoptionMap();
+  const linked = new Map<string, string>();
+  for (const task of snapshot.data.tasks) {
+    const links = task.externalLinks;
+    if (!links) continue;
+    for (const link of links) {
+      if (link.provider !== 'google_tasks' && link.provider !== 'microsoft_todo') continue;
+      const key = `${link.provider}\0${link.connectionId ?? ''}\0${link.containerId}\0${link.externalId}`;
+      if (!linked.has(key)) linked.set(key, task.id);
+    }
+  }
+  return records.map(record => {
+    const fromTable = recorded.get(`${record.provider}\0${record.connectionId ?? ''}\0${record.containerId}\0${record.externalId}`);
+    if (fromTable) return { ...record, adoptedTaskId: fromTable };
+    if (linked.size === 0) return { ...record, adoptedTaskId: null };
+    const provider = record.provider === 'google' ? 'google_tasks' : 'microsoft_todo';
+    return { ...record, adoptedTaskId: linked.get(`${provider}\0${record.connectionId ?? ''}\0${record.containerId}\0${record.externalId}`) ?? null };
+  });
+}
+
 export function adoptedTaskIdForHermes(snapshot: Snapshot, boardSlug: string, externalId: string): string | null {
   return linkedTask(snapshot, { provider: 'hermes', connectionId: undefined, containerId: boardSlug, externalId })?.id ?? null;
 }

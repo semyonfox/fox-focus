@@ -28,6 +28,7 @@ services:
       FOX_AGENT_CONCURRENCY: ${FOX_AGENT_CONCURRENCY:-3}
       # /mcp stays off until you mount a separate owner token for Claude Code or another MCP client
       MCP_TOKEN_FILE: ${MCP_TOKEN_FILE_HOST:+/run/secrets/fox-focus/mcp-token}
+      TODOIST_API_TOKEN_FILE: ${TODOIST_API_TOKEN_FILE_HOST:+/run/secrets/fox-focus/todoist-token}
       # OAuth reads individual read-only files. Keep them outside the repository
       # and avoid mounting an entire credential directory such as Hermes provider state
       # ADR-0002
@@ -49,6 +50,7 @@ services:
       - ${HERMES_STATUS_TOKEN_FILE_HOST:-./empty-oauth/hermes-status-token.placeholder}:/run/secrets/fox-focus/hermes-status-token:ro
       - ${ANTHROPIC_API_KEY_FILE_HOST:-./empty-oauth/hermes-status-token.placeholder}:/run/secrets/fox-focus/anthropic-api-key:ro
       - ${MCP_TOKEN_FILE_HOST:-./empty-oauth/hermes-status-token.placeholder}:/run/secrets/fox-focus/mcp-token:ro
+      - ${TODOIST_API_TOKEN_FILE_HOST:-./empty-oauth/hermes-status-token.placeholder}:/run/secrets/fox-focus/todoist-token:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

@@ -49,7 +49,10 @@ import {
 import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
 import { providerLabel, useOverview, type OverviewState } from './overview.ts';
-import { areaForList, type ImportedRecord } from './integration-model.ts';
+import { areaForList, todayLinearIssues, type ImportedRecord } from './integration-model.ts';
+import { ImportedTaskRow } from './imported-task-row.tsx';
+import { projectBoards } from "./task-boards.ts";
+import { TaskBoards } from "./task-boards-view.tsx";
 import {
   answerJob,
   approveEmailSend,
@@ -80,16 +83,20 @@ import {
   isTaskRow as isRowTask,
   isTaskStatusActionRow,
   loadRows,
+  loadRowsIfModified,
   mergeTaskRows,
   parseTaskRows,
   requestTaskPlan,
   requestTaskStatus,
+  ROWS_NOT_MODIFIED,
   taskConflictFromAction,
   type TaskRowsSnapshot,
   type TaskStatusActionRow,
 } from "./row-client.ts";
 import { taskCreateNotes } from "./row-model.ts";
-import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, JobUpdate, TaskPlanRow, TaskRow, ThreadEntry } from "./row-model.ts";
+import { deadlineDateLabel, rowTaskProjection } from "./task-projection.ts";
+import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
+import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, JobUpdate, TaskRow, ThreadEntry } from "./row-model.ts";
 import { ThreadBoard, ThreadSidebar, type AssistantFilter } from "./thread-sidebar.tsx";
 import { ThreadView } from "./thread-view.tsx";
 import {
@@ -213,12 +220,6 @@ function legacyDeadlineDate(due: string, today: string): string {
   if (due !== "Friday") return "";
   const day = new Date(`${today}T12:00:00Z`).getUTCDay();
   return addCalendarDays(today, (5 - day + 7) % 7);
-}
-
-function deadlineDateLabel(deadlineDate: string, today: string): string {
-  if (deadlineDate === today) return "Today";
-  if (deadlineDate === addCalendarDays(today, 1)) return "Tomorrow";
-  return formatDublinDateKey(deadlineDate, { day: "numeric", month: "short" });
 }
 
 function taskDeadlineLabel(task: Task, today: string): string {
@@ -374,13 +375,14 @@ function isServerSnapshot(value: unknown): value is ServerSnapshot {
     value.revision >= 0 && isPrototypeData(value.data);
 }
 
-function actionStateLabel(action: Pick<ActionRow, "state"> | undefined): string | null {
+function actionStateLabel(action: Pick<ActionRow, "state" | "payload"> | undefined): string | null {
   if (!action) return null;
-  if (action.state === "queued" || action.state === "running") return "Google pending";
-  if (action.state === "succeeded") return "Google confirmed";
-  if (action.state === "failed") return "Google failed";
-  if (action.state === "conflict") return "Google changed";
-  if (action.state === "unknown") return "Google unknown";
+  const source = actionSource(action);
+  if (action.state === "queued" || action.state === "running") return `${source} pending`;
+  if (action.state === "succeeded") return `${source} confirmed`;
+  if (action.state === "failed") return `${source} failed`;
+  if (action.state === "conflict") return `${source} changed`;
+  if (action.state === "unknown") return `${source} unknown`;
   return null;
 }
 
@@ -446,26 +448,8 @@ function TaskRow({
         <time dateTime={task.deadlineDate}>{dueLabel ?? task.due}</time>
         <ChevronRight className="task-row-arrow" size={15} aria-hidden="true" />
       </button>
-      <span className="sr-only" id={descriptionId}>{task.area}. {task.duration}. {dueLabel ?? task.due}. {planned ? `Planned ${planned}. ` : ""}{toggleBusy ? "Waiting for Google confirmation. " : ""}{commandDescription ?? actionStateLabel(latestAction)}</span>
-      {onReviewConflict ? <button className="secondary-action" type="button" onClick={onReviewConflict} aria-label={`Review Google change for ${task.title}`}>Review change</button> : null}
-    </article>
-  );
-}
-
-function ImportedTaskRow({ task, area }: { task: ImportedRecord; area: Area }) {
-  const completed = task.status === "completed";
-  const status = completed
-    ? "Completed"
-    : task.dueOn ? formatDublinDateKey(task.dueOn, { weekday: "short", day: "numeric", month: "short" }) : "";
-
-  return (
-    <article className={`task-row imported-task-row${completed ? " imported-task-row--done" : ""}`}>
-      <span className="imported-task-mark" title="Read-only, managed by the provider"><i className={`area-dot area-dot--${areaClass(area)}`} /></span>
-      <div className="task-copy">
-        <strong className={completed ? "task-title--done" : undefined}>{task.title}</strong>
-        <span>{area}<em className="source-chip" title={`${providerLabel(task.provider)} · ${task.containerName}`}>{providerLabel(task.provider)} · {task.containerName}</em></span>
-      </div>
-      <time dateTime={task.dueOn ?? undefined}>{status}</time>
+      <span className="sr-only" id={descriptionId}>{task.area}. {task.duration}. {dueLabel ?? task.due}. {planned ? `Planned ${planned}. ` : ""}{toggleBusy && latestAction ? `Waiting for ${actionSource(latestAction)} confirmation. ` : ""}{commandDescription ?? actionStateLabel(latestAction)}</span>
+      {onReviewConflict ? <button className="secondary-action" type="button" onClick={onReviewConflict} aria-label={`Review source change for ${task.title}`}>Review change</button> : null}
     </article>
   );
 }
@@ -559,7 +543,10 @@ const localTaskSource = "__local_task_source__";
 const hermesTaskSource = "__hermes_task_source__";
 const googleTaskSource = "__google_task_source__";
 const microsoftTaskSource = "__microsoft_task_source__";
-const taskSources = [allTaskSources, localTaskSource, hermesTaskSource, googleTaskSource, microsoftTaskSource] as const;
+const todoistTaskSource = "__todoist_task_source__";
+const linearTaskSource = "__linear_task_source__";
+const providerTaskSources: string[] = [googleTaskSource, microsoftTaskSource, todoistTaskSource, linearTaskSource];
+const taskSources = [allTaskSources, localTaskSource, hermesTaskSource, googleTaskSource, microsoftTaskSource, todoistTaskSource, linearTaskSource] as const;
 const allTaskCategories = "__all_task_categories__";
 const unclassifiedTaskCategory = "__unclassified_task_category__";
 
@@ -567,7 +554,8 @@ type TaskSource = (typeof taskSources)[number];
 type TaskCategory = typeof allTaskCategories | typeof unclassifiedTaskCategory | Area;
 
 function providerTaskSource(provider: ImportedRecord["provider"]): TaskSource {
-  return provider === "google" ? googleTaskSource : microsoftTaskSource;
+  const sources = { google: googleTaskSource, microsoft: microsoftTaskSource, todoist: todoistTaskSource, linear: linearTaskSource } as const;
+  return sources[provider];
 }
 
 function hermesTaskArea(task: HermesTask, listAreas: Record<string, Area> | undefined): Area {
@@ -614,94 +602,6 @@ function hermesTaskProjection(task: HermesTask, today: string, effectiveArea = t
   };
 }
 
-function rowTaskProjection(
-  row: TaskRow,
-  plan: TaskPlanRow | undefined,
-  legacyTask: Task | undefined,
-  area: Area,
-  today: string,
-  createAction?: TaskCreateActionRow,
-): Task | null {
-  if (row.binding.kind === "legacy") {
-    const sourceTask = isTask(row.binding.source) ? row.binding.source : legacyTask;
-    if (!sourceTask) return null;
-    const plannedInstant = plan?.plannedAt ? new Date(plan.plannedAt) : null;
-    const plannedAtIsValid = plannedInstant !== null && !Number.isNaN(plannedInstant.getTime());
-    const scheduledDate = plannedAtIsValid
-      ? dublinDateKey(plannedInstant)
-      : plan?.plannedOn ?? undefined;
-    const scheduledTime = plannedAtIsValid && plan?.plannedAt ? dublinTimeValue(plan.plannedAt) : null;
-    return {
-      ...sourceTask,
-      area: localTaskArea(sourceTask),
-      priority: plan?.priority ?? sourceTask.priority,
-      duration: plan?.estimateMinutes ? `${plan.estimateMinutes} min` : sourceTask.duration,
-      state: sourceTask.completed ? "done" : plan?.waiting ? "waiting" : scheduledDate ? "scheduled" : "up-next",
-      scheduledTime,
-      scheduledDate,
-      deadlineDate: plan?.deadlineOn ?? undefined,
-      linkedEventId: undefined,
-    };
-  }
-  if (!row.observed && row.binding.kind === "pending" && createAction) {
-    const plannedInstant = plan?.plannedAt ? new Date(plan.plannedAt) : null;
-    const plannedAtIsValid = plannedInstant !== null && !Number.isNaN(plannedInstant.getTime());
-    const scheduledDate = plannedAtIsValid ? dublinDateKey(plannedInstant) : plan?.plannedOn ?? undefined;
-    const scheduledTime = plannedAtIsValid && plan?.plannedAt ? dublinTimeValue(plan.plannedAt) : null;
-    return {
-      id: row.id,
-      title: createAction.payload.title,
-      area,
-      state: plan?.waiting ? "waiting" : scheduledDate ? "scheduled" : "up-next",
-      duration: plan?.estimateMinutes ? `${plan.estimateMinutes} min` : "30 min",
-      due: createAction.payload.doOn ? deadlineDateLabel(createAction.payload.doOn, today) : "No deadline",
-      priority: plan?.priority ?? "medium",
-      completed: false,
-      scheduledTime,
-      ...(scheduledDate ? { scheduledDate } : {}),
-      origin: row.originInboxId ? "inbox" : "manual",
-      source: "Google Tasks · pending",
-      createdAt: row.createdAt,
-      ...(plan?.deadlineOn ? { deadlineDate: plan.deadlineOn } : {}),
-    };
-  }
-  if (!row.observed) return legacyTask ? { ...legacyTask, area: localTaskArea(legacyTask) } : null;
-
-  const completed = row.observed.status === "completed";
-  const plannedInstant = plan?.plannedAt ? new Date(plan.plannedAt) : null;
-  const plannedAtIsValid = plannedInstant !== null && !Number.isNaN(plannedInstant.getTime());
-  const scheduledDate = plannedAtIsValid
-    ? dublinDateKey(plannedInstant)
-    : plan?.plannedOn ?? undefined;
-  const scheduledTime = plannedAtIsValid && plan?.plannedAt ? dublinTimeValue(plan.plannedAt) : null;
-  const state: TaskState = completed
-    ? "done"
-    : plan?.waiting
-      ? "waiting"
-      : scheduledDate
-        ? "scheduled"
-        : "up-next";
-
-  return {
-    id: row.id,
-    title: row.observed.title,
-    area,
-    state,
-    duration: plan?.estimateMinutes ? `${plan.estimateMinutes} min` : legacyTask?.duration ?? "30 min",
-    due: row.observed.doOn ? deadlineDateLabel(row.observed.doOn, today) : "No deadline",
-    priority: plan?.priority ?? legacyTask?.priority ?? "medium",
-    completed,
-    scheduledTime,
-    ...(scheduledDate ? { scheduledDate } : {}),
-    origin: legacyTask?.origin ?? (row.originInboxId ? "inbox" : "migration"),
-    source: legacyTask?.source ?? "Google Tasks",
-    createdAt: row.createdAt,
-    ...(plan?.deadlineOn ? { deadlineDate: plan.deadlineOn } : {}),
-    ...(row.observed.completedAt ? { completedAt: row.observed.completedAt } : {}),
-    ...(legacyTask?.externalLinks ? { externalLinks: legacyTask.externalLinks } : {}),
-  };
-}
-
 function App({ initial }: { initial?: ServerSnapshot }) {
   const hermes = useHermesFeed(Boolean(initial));
   const integrations = useOverview(Boolean(initial));
@@ -723,6 +623,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [inboxView, setInboxView] = useState<InboxLane | "history">("review");
   const [selectedInboxId, setSelectedInboxId] = useState<string | null>(null);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("open");
+  const [taskLayout, setTaskLayout] = useState<"list" | "board">("board");
   const [taskQuery, setTaskQuery] = useState("");
   const [taskDueDay, setTaskDueDay] = useState<string | null>(null);
   const [rowsRetry, setRowsRetry] = useState(0);
@@ -956,16 +857,18 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       setWorkRows((current) => mergeWorkRows(current, rows));
       setWorkRowsError(false);
     };
+    const rowsEtag = { current: null as string | null };
     let lastStarted = 0;
     const refresh = () => {
       if (rowsRefresh.current) return rowsRefresh.current;
       lastStarted = Date.now();
-      const request = loadRows(controller.signal).then((value) => {
-        if (!active) return;
+      const request = loadRowsIfModified(rowsEtag, controller.signal).then((value) => {
+        if (!active || value === ROWS_NOT_MODIFIED) return;
         updateTaskRows(value);
         updateWorkRows(value);
       }).catch((error: unknown) => {
         if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
+        rowsEtag.current = null;
         updateTaskRows(null);
         updateWorkRows(null);
       }).finally(() => {
@@ -1104,9 +1007,10 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       if (action.payload.kind !== "task-status" && action.payload.kind !== "task-create") continue;
       const taskId = action.payload.taskId;
       const title = action.payload.kind === "task-create" ? action.payload.title : taskRows?.tasks.find(task => task.id === taskId)?.observed?.title ?? "Task";
-      const result = action.state === "succeeded" ? action.payload.kind === "task-create" ? "Creation confirmed by Google" : action.payload.after === "completed" ? "Completion confirmed by Google" : "Reopen confirmed by Google"
+      const source = actionSource(action);
+      const result = action.state === "succeeded" ? `${action.payload.kind === "task-create" ? "Creation" : action.payload.after === "completed" ? "Completion" : "Reopen"} confirmed by ${source}`
         : action.state === "unknown" ? "Outcome unknown. Reconciliation is required before another attempt"
-        : action.state === "conflict" ? "Google changed this task. Review the exact change" : "Google change failed. Open the task for details";
+        : action.state === "conflict" ? `${source} changed this task. Review the exact change` : `${source} change failed. Open the task for details`;
       setStatusMessage(`${title}: ${result}.`);
       const captured = statusFocus.current;
       if (captured?.taskId === taskId) {
@@ -1354,16 +1258,17 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     if (!initial || !taskRows) return data.tasks.map(task => ({ ...task, area: localTaskArea(task) }));
     const legacyById = new Map(data.tasks.map((task) => [task.id, task]));
     return taskRows.tasks.flatMap((row) => {
-      const listId = row.binding.kind === "google"
+      const listId = "ref" in row.binding
         ? row.binding.ref.listId
         : row.binding.kind === "pending"
           ? row.binding.destination.listId
           : "";
+      const provider = row.binding.kind === "todoist" ? "todoist" : "google";
       const listName = providerTaskRecords.find((record) =>
-        record.provider === "google" && record.containerId === listId)?.containerName ?? listId;
+        record.provider === provider && record.containerId === listId)?.containerName ?? listId;
       const legacyTask = legacyById.get(row.id);
       const title = row.observed?.title ?? createActionByTask.get(row.id)?.payload.title ?? legacyTask?.title ?? "";
-      const importedArea = importedTaskArea(data.listAreas, { provider: "google", containerId: listId, containerName: listName, title });
+      const importedArea = importedTaskArea(data.listAreas, { provider, containerId: listId, containerName: listName, title });
       const area = legacyTask?.areaOverride ? legacyTask.area : isUniversityWork(
         title, listName, row.observed?.sourceUrl, row.observed?.notes, legacyTask?.source,
         ...legacyTask?.externalLinks?.map(link => link.containerName) ?? [],
@@ -1372,9 +1277,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       return projected ? [projected] : [];
     });
   }, [createActionByTask, data.listAreas, data.tasks, initial, providerTaskRecords, taskPlanById, taskRows, todayDate]);
-  const googleTaskIds = useMemo(() => new Set((taskRows?.tasks ?? [])
-    .filter((task) => task.binding.kind === "google" || task.binding.kind === "pending")
-    .map((task) => task.id)), [taskRows?.tasks]);
+  const rowSourceById = useMemo(() => new Map((taskRows?.tasks ?? []).flatMap((task) =>
+    task.binding.kind === "legacy" ? [] : [[task.id, task.binding.kind === "todoist" ? todoistTaskSource : googleTaskSource] as const])), [taskRows?.tasks]);
   const taskById = useMemo(() => new Map(displayTasks.map((task) => [task.id, task])), [displayTasks]);
   const rowTaskIds = useMemo(() => new Set((taskRows?.tasks ?? []).map((task) => task.id)), [taskRows?.tasks]);
   const rowPlannedEvents = useMemo<TimelineEvent[]>(() => (taskRows?.taskPlans ?? []).flatMap((plan) => {
@@ -1505,7 +1409,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     status.provider === "microsoft" && status.configured) === true;
   const hasTaskRows = taskRows !== null;
   const importedTasks = useMemo(() =>
-    (hasTaskRows ? providerTaskRecords.filter((record) => record.provider !== "google") : providerTaskRecords)
+    (hasTaskRows ? providerTaskRecords.filter((record) => record.provider === "microsoft" || record.provider === "linear") : providerTaskRecords)
       .filter((record) => !record.adoptedTaskId && (record.provider !== "microsoft" || microsoftConfigured)),
   [hasTaskRows, providerTaskRecords, microsoftConfigured]);
   const providerIsAvailable = (provider: ImportedRecord["provider"]) =>
@@ -1513,6 +1417,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     integrations.overview?.providers.some((status) => status.provider === provider && status.connection?.state === "connected") === true;
   const googleTasksAvailable = providerIsAvailable("google");
   const microsoftTasksAvailable = microsoftConfigured;
+  const todoistTasksAvailable = providerIsAvailable("todoist");
+  const linearAvailable = providerIsAvailable("linear");
+  const todayLinear = todayLinearIssues(importedTasks, todayDate);
   const dailyIntegrations: OverviewState = {
     ...integrations,
     overview: integrations.overview ? {
@@ -1602,8 +1509,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     !hermesProviderIdentities.has(`${task.provider}\u0000${task.externalId}`));
   const categoryDistinctImportedTasks = categoryImportedTasks.filter((task) =>
     !hermesProviderIdentities.has(`${task.provider}\u0000${task.externalId}`));
-  const visibleFoxTasks = visibleTasks.filter((task) => !googleTaskIds.has(task.id));
-  const visibleGoogleTasks = visibleTasks.filter((task) => googleTaskIds.has(task.id));
+  const visibleFoxTasks = visibleTasks.filter((task) => !rowSourceById.has(task.id));
+  const visibleGoogleTasks = visibleTasks.filter((task) => rowSourceById.get(task.id) === googleTaskSource);
+  const visibleTodoistTasks = visibleTasks.filter((task) => rowSourceById.get(task.id) === todoistTaskSource);
   const taskSourceOptions: Array<{ id: TaskSource; label: string; count: number }> = [
     { id: allTaskSources, label: "All sources", count: visibleTasks.length + visibleHermesTasks.length + combinedImportedTasks.length },
     { id: localTaskSource, label: "Fox Focus", count: visibleFoxTasks.length },
@@ -1611,7 +1519,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   if (hermesBoard) taskSourceOptions.push({ id: hermesTaskSource, label: "Hermes", count: visibleHermesTasks.length });
   if (googleTasksAvailable || visibleGoogleTasks.length) taskSourceOptions.push({ id: googleTaskSource, label: "Google Tasks", count: visibleGoogleTasks.length + combinedImportedTasks.filter((task) => task.provider === "google").length });
   if (microsoftTasksAvailable) taskSourceOptions.push({ id: microsoftTaskSource, label: "Microsoft To Do", count: combinedImportedTasks.filter((task) => task.provider === "microsoft").length });
-  const isExternalOnlyScope = taskSource === microsoftTaskSource;
+  if (todoistTasksAvailable) taskSourceOptions.push({ id: todoistTaskSource, label: "Todoist", count: visibleTodoistTasks.length + combinedImportedTasks.filter((task) => task.provider === "todoist").length });
+  if (linearAvailable) taskSourceOptions.push({ id: linearTaskSource, label: "Linear", count: combinedImportedTasks.filter((task) => task.provider === "linear").length });
+  const isExternalOnlyScope = taskSource === microsoftTaskSource || taskSource === linearTaskSource;
   const isHermesOnlyScope = taskSource === hermesTaskSource;
 
   const taskNeedle = taskQuery.trim().toLocaleLowerCase();
@@ -1622,11 +1532,11 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       ? visibleFoxTasks
       : taskSource === googleTaskSource
         ? visibleGoogleTasks
-        : []).filter(task => matchesTitle(task.title) && (!taskDueDay || (task.deadlineDate === taskDueDay || !task.deadlineDate && task.due === "Tomorrow")));
+        : taskSource === todoistTaskSource ? visibleTodoistTasks : []).filter(task => matchesTitle(task.title) && (!taskDueDay || (task.deadlineDate === taskDueDay || !task.deadlineDate && task.due === "Tomorrow")));
   const shownHermesTasks = (taskSource === allTaskSources || taskSource === hermesTaskSource ? visibleHermesTasks : []).filter(task => matchesTitle(task.title) && !taskDueDay);
   const shownImportedTasks = (taskSource === allTaskSources
     ? combinedImportedTasks
-    : taskSource === googleTaskSource || taskSource === microsoftTaskSource
+    : providerTaskSources.includes(taskSource)
       ? combinedImportedTasks.filter((task) => providerTaskSource(task.provider) === taskSource)
       : []).filter(task => matchesTitle(task.title) && (!taskDueDay || task.dueOn === taskDueDay));
 
@@ -1673,6 +1583,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         priorityOrder[first.priority] - priorityOrder[second.priority] || compareTasksByCreatedAt(first, second);
     })
     .slice(0, 5);
+  const attentionCount = attentionTasks.length + todayLinear.length;
   const dueTodayCount = activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today").length;
   const tomorrowDate = addCalendarDays(todayDate, 1);
   const dueTomorrowCount = activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === tomorrowDate : task.due === "Tomorrow").length;
@@ -1681,8 +1592,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   useEffect(() => {
     if ((taskSource === hermesTaskSource && !hermesBoard) ||
       (taskSource === googleTaskSource && !googleTasksAvailable && visibleGoogleTasks.length === 0) ||
-      (taskSource === microsoftTaskSource && !microsoftTasksAvailable)) setTaskSource(allTaskSources);
-  }, [googleTasksAvailable, hermesBoard, microsoftTasksAvailable, taskSource, visibleGoogleTasks.length]);
+      (taskSource === microsoftTaskSource && !microsoftTasksAvailable) ||
+      (taskSource === todoistTaskSource && !todoistTasksAvailable) || (taskSource === linearTaskSource && !linearAvailable)) setTaskSource(allTaskSources);
+  }, [googleTasksAvailable, hermesBoard, linearAvailable, microsoftTasksAvailable, taskSource, todoistTasksAvailable, visibleGoogleTasks.length]);
 
   useEffect(() => {
     if ((taskFilter === "planned" || taskFilter === "waiting") && isExternalOnlyScope) setTaskSource(allTaskSources);
@@ -1893,7 +1805,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       scheduledTime: plan?.plannedAt
         ? dublinTimeValue(plan.plannedAt)
         : linkedEvent ? eventTimeValue(linkedEvent) : task?.scheduledTime ?? "",
-      reminderMode: row?.binding.kind === "google" ? "none" : task ? reminderModeFor(data.reminders, task.id) : "none",
+      reminderMode: isProviderTaskRow(row) ? "none" : task ? reminderModeFor(data.reminders, task.id) : "none",
     });
     if (!task) {
       setTaskCreateNonce(globalThis.crypto?.randomUUID?.() ?? makeId("task"));
@@ -1981,13 +1893,13 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       if (!ok || !action) {
         throw new Error(isRecord(value) && typeof value.error === "string"
           ? value.error
-          : "Could not record the Google task change.");
+          : "Could not record the task change.");
       }
       setStatusMessage(desiredState === "completed"
         ? `Completing "${task.title}" in Google Tasks.`
         : `Reopening "${task.title}" in Google Tasks.`);
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : "Could not record the Google task change.");
+      setStatusMessage(error instanceof Error ? error.message : "Could not record the task change.");
     } finally {
       setBusyTaskIds((current) => {
         const next = new Set(current);
@@ -2004,12 +1916,12 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         setStatusMessage("Task rows are still loading.");
         return;
       }
-      if (row.binding.kind === "google") {
+      if (isProviderTaskRow(row)) {
         const action = latestActionByTask.get(task.id);
         if (action?.state === "queued" || action?.state === "running" || busyTaskIds.has(task.id)) return;
         if (action?.state === "conflict") {
           if (taskConflictFromAction(action)) setTaskConflictActionId(action.id);
-          else setStatusMessage("Google changed, but its conflict snapshot is unavailable. Refresh sources before trying again.");
+          else setStatusMessage("The source changed, but its conflict snapshot is unavailable. Refresh sources before trying again.");
           return;
         }
         void queueTaskStatus(task, row);
@@ -2056,7 +1968,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     }
     const task = taskById.get(action.payload.taskId);
     const row = taskRowById.get(action.payload.taskId);
-    if (!task || row?.binding.kind !== "google") return;
+    if (!task || !isProviderTaskRow(row)) return;
     setTaskConflictActionId(null);
     void queueTaskStatus(task, row);
   }
@@ -2574,7 +2486,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   function openTaskJobComposer(task: Task, initialInstruction = "") {
     const row = taskRowById.get(task.id);
-    const canCompleteFromResult = row?.binding.kind === "google" && row.observed !== null &&
+    const canCompleteFromResult = isProviderTaskRow(row) && row.observed !== null &&
       row.unavailableAt === null && (row.observed.completionWritable || row.observed.status === "completed");
     const plannedDate = plannedDateForTask(task);
     const context = [
@@ -2940,7 +2852,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   function renderTaskRow(task: Task, compact = false) {
     const row = taskRowById.get(task.id);
     const action = latestActionByTask.get(task.id);
-    const googleOwned = row?.binding.kind === "google";
+    const googleOwned = isProviderTaskRow(row);
+    const ownerName = row?.binding.kind === "todoist" ? "Todoist" : "Google Tasks";
     const createAction = createActionByTask.get(task.id);
     const pendingCreate = row?.binding.kind === "pending" ? createAction : undefined;
     const descriptionAction = action ?? createAction;
@@ -2954,9 +2867,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       task={task}
       dueLabel={taskDeadlineLabel(task, todayDate)}
       latestAction={action}
-      commandDescription={`${googleOwned ? "Google Tasks" : "Current task owner"}. ${actionStateLabel(descriptionAction) ?? ""}${descriptionAction?.state === "unknown" ? ". Reconciliation required before another attempt" : ""}`}
+      commandDescription={`${googleOwned ? ownerName : "Current task owner"}. ${actionStateLabel(descriptionAction) ?? ""}${descriptionAction?.state === "unknown" ? ". Reconciliation required before another attempt" : ""}`}
       plannedDate={plannedDateForTask(task)}
-      sourceBadge={createNeedsReview ? <em className={`task-action-state task-action-state--${createAction.state}`}>{actionStateLabel(createAction)}</em> : googleOwned ? <em className="source-chip">Google Tasks</em> : pendingCreate ? <em className={`task-action-state task-action-state--${pendingCreate.state}`}>Google {pendingCreate.state}</em> : undefined}
+      sourceBadge={createNeedsReview ? <em className={`task-action-state task-action-state--${createAction.state}`}>{actionStateLabel(createAction)}</em> : googleOwned ? <em className="source-chip">{ownerName}</em> : pendingCreate ? <em className={`task-action-state task-action-state--${pendingCreate.state}`}>Google {pendingCreate.state}</em> : undefined}
       toggleBusy={busyTaskIds.has(task.id) || pending}
       toggleDisabled={Boolean(initial && (!googleOwned || unavailable))}
       onReviewConflict={action?.state === "conflict" ? () => setTaskConflictActionId(action.id) : undefined}
@@ -3068,10 +2981,11 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         </div>
         <div className="today-column">
         <article className="pane today-card today-card--tasks">
-          <PaneHeader eyebrow="Attention" title={attentionTasks.length ? `${attentionTasks.length} task${attentionTasks.length === 1 ? "" : "s"}` : "All clear"} action={<button className="pane-link" type="button" onClick={() => { resetTaskFilters(); openWorkspaceView("tasks"); }}>All tasks <ChevronRight size={12} /></button>} />
+          <PaneHeader eyebrow="Attention" title={attentionCount ? `${attentionCount} task${attentionCount === 1 ? "" : "s"}` : "All clear"} action={<button className="pane-link" type="button" onClick={() => { resetTaskFilters(); openWorkspaceView("tasks"); }}>All tasks <ChevronRight size={12} /></button>} />
           <div className="task-browser-list today-task-list">
             {attentionTasks.map((task) => renderTaskRow(task, true))}
-            {!attentionTasks.length ? <div className="today-empty"><CheckCircle2 size={17} /><span><strong>{initial && !taskRows ? taskRowsError ? "Tasks could not load" : "Loading tasks…" : "No open tasks"}</strong><small>{initial ? "Google owns tasks; Fox Focus keeps your plan." : "Add a sample task when something comes up."}</small></span></div> : null}
+            {todayLinear.map((task) => <ImportedTaskRow key={`linear:${task.externalId}`} task={task} area={importedTaskArea(data.listAreas, task)} today={todayDate} />)}
+            {!attentionCount ? <div className="today-empty"><CheckCircle2 size={17} /><span><strong>{initial && !taskRows ? taskRowsError ? "Tasks could not load" : "Loading tasks…" : "No open tasks"}</strong><small>{initial ? "Google owns tasks; Fox Focus keeps your plan." : "Add a sample task when something comes up."}</small></span></div> : null}
           </div>
         </article>
 
@@ -3098,6 +3012,27 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   function renderTasksView() {
+    const boards = taskLayout === "board" ? projectBoards({
+      places: providerTaskRecords,
+      tasks: shownLocalTasks.map(task => {
+        const row = taskRowById.get(task.id);
+        const binding = row?.binding;
+        return {
+          id: task.id, title: task.title, detail: taskDeadlineLabel(task, todayDate), done: task.completed, area: task.area,
+          overdue: !task.completed && Boolean(task.deadlineDate && task.deadlineDate < todayDate),
+          provider: binding?.kind === "todoist" || binding?.kind === "google" ? binding.kind : "fox",
+          externalId: binding && "ref" in binding ? binding.ref.externalId : null,
+          canToggle: isProviderTaskRow(row) && row.observed?.completionWritable === true && row.unavailableAt === null,
+        };
+      }),
+      imports: shownImportedTasks.flatMap(record => record.provider === "linear" || record.provider === "microsoft" ? [{
+        provider: record.provider, externalId: record.externalId, title: record.title, detail: record.dueOn ?? "",
+        done: record.status === "completed" || record.status === "canceled",
+        overdue: record.status !== "completed" && record.dueOn !== null && record.dueOn < todayDate,
+        project: record.containerName, column: record.sectionName ?? "", href: record.sourceUrl ?? null,
+      }] : []),
+      hermes: shownHermesTasks.map(task => ({ id: task.id, title: task.title, detail: task.source, done: task.status === "done", column: task.status })),
+    }) : [];
     return <section className="workspace-page workspace-page--tasks" aria-labelledby="tasks-heading">
       <header className="workspace-heading"><div><p className="eyebrow">Your work</p><h1 id="tasks-heading">Tasks</h1><p>Check off a task to complete it, or open it to edit the details.</p></div><button className="page-primary-action" type="button" onClick={() => openTaskComposer()}><Plus size={13} /> Add task</button></header>
       <article className="pane tasks-workspace">
@@ -3114,12 +3049,14 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           {initial && hermesBoard ? <button className="mini-action task-refresh" type="button" disabled={hermes.loading} onClick={hermes.refresh}>{hermes.loading ? "Refreshing…" : "Refresh Hermes"}</button> : null}
         </div>
         <p className="planned-note"><CalendarDays size={13} /> {plannedTaskCount ? `${plannedTaskCount} task${plannedTaskCount === 1 ? "" : "s"} planned locally.` : "Open a task to plan it."}</p>
+        <TaskBoards layout={taskLayout} onLayout={setTaskLayout} boards={boards} busyIds={busyTaskIds} onOpenTask={id => { const task = taskById.get(id); if (task) openTaskComposer(task); }} onToggleTask={id => { const task = taskById.get(id); if (task) toggleTask(task); }} onOpenHermes={id => { const task = hermesTasks.find(item => item.id === id); if (task) openHermesTaskEditor(task); }}>
         <div className="task-browser-list task-browser-list--lifeboard" id="task-browser-panel" role="region" aria-label={`${taskFilterLabel(taskFilter)} tasks`}>
           {shownLocalTasks.map((task) => renderTaskRow(task))}
           {shownHermesTasks.map((task) => <HermesTaskRow key={task.id} task={task} area={hermesTaskArea(task, data.listAreas)} busy={adoptingHermesId === task.id} onAdopt={(candidate) => void previewHermesAdoption(candidate)} />)}
           {shownImportedTasks.map((task) => <ImportedTaskRow key={`${task.provider}:${task.containerId}:${task.externalId}`} task={task} area={importedTaskArea(data.listAreas, task)} />)}
           {!shownTaskCount && (!initial || taskRows) ? <div className="empty-state"><ListTodo size={20} /><strong>{taskFilter === "done" ? "No completed tasks yet" : "Nothing in this view"}</strong><p>{taskFilter === "done" ? "Completed tasks stay here for review." : "Change the category or filters, or add a task."}</p><button className="secondary-action" type="button" onClick={() => { resetTaskFilters(); window.requestAnimationFrame(() => taskSearchRef.current?.focus()); }}>Show all tasks</button></div> : null}
         </div>
+        </TaskBoards>
       </article>
     </section>;
   }
@@ -3355,7 +3292,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const editingHermesTask = hermesTasks.find(task => task.id === editingHermesTaskId) ?? null;
   const modalTask = taskModal?.taskId ? taskById.get(taskModal.taskId) ?? null : null;
   const modalTaskRow = modalTask ? taskRowById.get(modalTask.id) : undefined;
-  const modalGoogleOwned = modalTaskRow?.binding.kind === "google";
+  const modalGoogleOwned = isProviderTaskRow(modalTaskRow);
+  const modalOwner = modalTaskRow?.binding.kind === "todoist" ? "Todoist" : "Google";
   const modalPendingGoogle = modalTaskRow?.binding.kind === "pending";
   const modalCreateAction = modalTask ? createActionByTask.get(modalTask.id) : undefined;
   const modalRowOwned = Boolean(initial && modalTaskRow);
@@ -3368,6 +3306,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const taskConflictCurrent = taskConflictAction ? taskConflictFromAction(taskConflictAction) : null;
   const taskConflictTask = taskConflictAction ? taskById.get(taskConflictAction.payload.taskId) ?? null : null;
   const taskConflictRow = taskConflictAction ? taskRowById.get(taskConflictAction.payload.taskId) ?? null : null;
+  const conflictOwner = taskConflictRow?.binding.kind === "todoist" ? "Todoist" : "Google";
   const taskConflictDesired = taskConflictTask?.completed ? "open" : "completed";
   const taskCreateConflictAction = taskCreateConflictActionId
     ? workRows?.actions.find((action): action is TaskCreateActionRow =>
@@ -3478,14 +3417,14 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           <form onSubmit={(event) => { void saveTask(event); }}>
             <div className="editor-heading">
               <div className="composer-icon"><ListTodo size={17} /></div>
-              <div><p className="eyebrow">{modalGoogleOwned || modalPendingGoogle || modalCreatingGoogle ? "Google task" : modalRowOwned ? "Legacy task" : taskModal.taskId ? "Local task" : "Capture task"}</p><h2>{modalRowOwned ? "Plan task" : taskModal.taskId ? "Edit task" : "Add a task"}</h2></div>
+              <div><p className="eyebrow">{modalGoogleOwned || modalPendingGoogle || modalCreatingGoogle ? `${modalOwner} task` : modalRowOwned ? "Legacy task" : taskModal.taskId ? "Local task" : "Capture task"}</p><h2>{modalRowOwned ? "Plan task" : taskModal.taskId ? "Edit task" : "Add a task"}</h2></div>
               <button className="close-composer" type="button" onClick={() => setModal(null)} aria-label="Close task editor"><X size={17} /></button>
             </div>
             {modalError ? <p className="editor-error" role="alert">{modalError}</p> : null}
             {modalInbox ? <div className="source-notice"><Inbox size={14} /> Accepting from <strong>{modalInbox.source}</strong>. It will stay on the created task.</div> : null}
             {modalInboxRow ? <div className="source-notice"><Inbox size={14} /> From <strong>{inboxSourceLabel(modalInboxRow)}</strong>.</div> : null}
-            {modalGoogleOwned ? <div className="source-notice"><Link2 size={14} /> Google owns the title, due date, and completion. Planning stays in Fox Focus.</div> : modalPendingGoogle ? <div className="source-notice"><Clock3 size={14} /> Waiting for Google creation confirmation.</div> : modalRowOwned ? <div className="source-notice"><Bot size={14} /> The current task owner keeps its content and completion until migration. Planning stays in Fox Focus.</div> : modalTask?.origin === "migration" ? <div className="source-notice"><Bot size={14} /> Adopted from {modalTask.source ?? "a legacy source"}. The source link is read-only.</div> : null}
-            {modalTaskAction && actionStateLabel(modalTaskAction) ? <div className={`task-action-notice task-action-notice--${modalTaskAction.state}`} role="status"><strong>{actionStateLabel(modalTaskAction)}</strong><span>{modalTaskAction.error ?? (modalTaskAction.state === "succeeded" ? "Google readback matched the approved change." : "The approved change is waiting for Google readback.")}</span></div> : null}
+            {modalGoogleOwned ? <div className="source-notice"><Link2 size={14} /> {modalOwner} owns the title, due date, and completion. Planning stays in Fox Focus.</div> : modalPendingGoogle ? <div className="source-notice"><Clock3 size={14} /> Waiting for Google creation confirmation.</div> : modalRowOwned ? <div className="source-notice"><Bot size={14} /> The current task owner keeps its content and completion until migration. Planning stays in Fox Focus.</div> : modalTask?.origin === "migration" ? <div className="source-notice"><Bot size={14} /> Adopted from {modalTask.source ?? "a legacy source"}. The source link is read-only.</div> : null}
+            {modalTaskAction && actionStateLabel(modalTaskAction) ? <div className={`task-action-notice task-action-notice--${modalTaskAction.state}`} role="status"><strong>{actionStateLabel(modalTaskAction)}</strong><span>{modalTaskAction.error ?? (modalTaskAction.state === "succeeded" ? `${modalOwner} readback matched the approved change.` : `The approved change is waiting for ${modalOwner} readback.`)}</span></div> : null}
             {modalCreateAction && actionStateLabel(modalCreateAction) ? <div className={`task-action-notice task-action-notice--${modalCreateAction.state}`} role="status"><strong>{actionStateLabel(modalCreateAction)}</strong><span>{modalCreateAction.error ?? (modalCreateAction.state === "succeeded" ? "Google readback matched the approved task." : "The approved creation is waiting for Google readback.")}</span></div> : null}
             {!initial ? <p className="source-notice">Sample task · saved only in this browser.</p> : null}
             {modalCreatingGoogle ? <div className="destination-recovery" id="task-destination-status" role="status"><p>{destinationsLoading ? "Loading Google task lists…" : taskDestinationError || (!taskDestinations.length ? "No Google task list is available. Connect Google in Sources, then retry lists." : "The selected account and list receive the outgoing task below.")}</p><button className="secondary-action" type="button" disabled={destinationsLoading} onClick={event => { event.currentTarget.closest<HTMLElement>(".editor-dialog")?.focus(); setDestinationsRetry(value => value + 1); }}>{destinationsLoading ? "Loading lists…" : "Retry lists"}</button>{!taskDestinations.length ? <button className="secondary-action" type="button" onClick={() => setShowIntegrations(true)}>Open Sources</button> : null}</div> : null}
@@ -3496,9 +3435,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
                 setTaskDestinationKey(event.target.value);
                 if (isOneOf(area, areas)) setTaskDraft((current) => ({ ...current, area }));
               }}>{taskDestinations.map((destination) => <option value={destinationKey(destination)} key={destinationKey(destination)}>{destination.area} · {destination.listName}{destination.isFallback ? " · fallback" : ""}</option>)}</select></label> : null}
-              <label className="field field--full"><span>{modalGoogleOwned || modalPendingGoogle ? "Task · managed in Google" : modalRowOwned ? "Task · managed at source" : "Task"}</span><input data-autofocus={!modalCreatingGoogle || undefined} required readOnly={modalRowOwned} value={taskDraft.title} onChange={(event) => setTaskDraft((current) => ({ ...current, title: event.target.value }))} placeholder="What needs doing?" /></label>
+              <label className="field field--full"><span>{modalGoogleOwned || modalPendingGoogle ? `Task · managed in ${modalOwner}` : modalRowOwned ? "Task · managed at source" : "Task"}</span><input data-autofocus={!modalCreatingGoogle || undefined} required readOnly={modalRowOwned} value={taskDraft.title} onChange={(event) => setTaskDraft((current) => ({ ...current, title: event.target.value }))} placeholder="What needs doing?" /></label>
               {modalCreatingGoogle ? <><label className="field field--full"><span>Google due · sent to Google</span><input type="date" value={taskGoogleDue} onChange={(event) => setTaskGoogleDue(event.target.value)} /></label><label className="field field--full"><span>Notes</span><textarea className="task-notes-field" value={taskNotes} onChange={(event) => setTaskNotes(event.target.value)} /></label></> : null}
-              {modalGoogleOwned ? <label className="field field--full"><span>Google due</span><input type="date" readOnly value={modalTaskRow?.observed?.doOn ?? ""} /></label> : null}
+              {modalGoogleOwned ? <label className="field field--full"><span>{modalOwner} due</span><input type="date" readOnly value={modalTaskRow?.observed?.doOn ?? ""} /></label> : null}
               {modalPendingGoogle ? <label className="field field--full"><span>Google due · pending</span><input type="date" readOnly value={modalCreateAction?.payload.doOn ?? ""} /></label> : null}
               <label className="field field--full"><span>{modalGoogleOwned || modalCreatingGoogle ? "Local deadline · stays in Fox Focus" : "Deadline"}</span><input type="date" value={taskDraft.deadlineDate} onChange={(event) => setTaskDraft((current) => ({ ...current, deadlineDate: event.target.value, due: event.target.value ? deadlineDateLabel(event.target.value, todayDate) : "No deadline" }))} /></label>
             </div>
@@ -3513,7 +3452,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
               <label className="field"><span>Planned time{taskPlannedInstant ? " · exact source" : ""}</span><input type="time" value={taskDraft.scheduledTime} onChange={(event) => { setTaskPlannedInstant(null); setTaskDraft((current) => ({ ...current, scheduledTime: event.target.value })); }} /></label>
               {modalCreatingGoogle ? <label className="field field--full"><span>Local reminder · Dublin</span><input type="datetime-local" value={taskReminderLocal} onChange={(event) => { setTaskReminderInstant(null); setTaskReminderLocal(event.target.value); }} /></label> : modalRowOwned ? null : <label className="field field--full"><span>Reminder</span><select value={taskDraft.reminderMode} onChange={(event) => { const value = event.target.value; if (isOneOf(value, reminderModes)) setTaskDraft((current) => ({ ...current, reminderMode: value })); }}><option value="none">No reminder</option><option value="one-hour">1 hour before</option><option value="morning">09:00 on the day</option></select></label>}
             </div> : null}
-            <div className="editor-footer"><span>{modalCreatingGoogle ? selectedTaskDestination ? `${selectedTaskDestination.accountId} · ${selectedTaskDestination.listName}` : "Choose a destination." : modalGoogleOwned ? "The checkbox records completion approval." : modalRowOwned ? "Fox Focus stores planning only." : taskDraft.scheduledTime ? "This will create or update a local timetable block." : "Leave plan blank to keep it unscheduled."}</span><div>{initial && modalTask && modalTaskRow ? <button className="secondary-action" type="button" disabled={modalPendingGoogle} title={modalPendingGoogle ? "Wait for Google creation confirmation" : undefined} onClick={() => openTaskJobComposer(modalTask)}><MessageSquare size={13} /> Ask Hermes</button> : null}{modalCreateAction?.state === "conflict" && taskCreateConflictCandidates(modalCreateAction).length ? <button className="secondary-action" type="button" onClick={() => { setModal(null); setTaskCreateConflictActionId(modalCreateAction.id); }}><RefreshCw size={13} /> Review matches</button> : modalTaskAction?.state === "conflict" || modalCreateAction?.state === "conflict" ? <button className="secondary-action" type="button" onClick={() => { setModal(null); if (modalTaskAction?.state === "conflict") setTaskConflictActionId(modalTaskAction.id); else setShowIntegrations(true); }}><RefreshCw size={13} /> Review Google change</button> : null}{modalTask?.linkedEventId ? <button className="secondary-action" type="button" onClick={() => { setModal(null); openTaskSchedule(modalTask); }}><CalendarDays size={13} /> View calendar</button> : null}<button className="secondary-action" type="button" disabled={taskPlanBusy} onClick={() => setModal(null)}>Cancel</button><button className="submit-button" type="submit" disabled={taskPlanBusy || (modalCreatingGoogle && (!selectedTaskDestination || destinationsLoading || Boolean(taskDestinationError)))}><Check size={14} /> {taskPlanBusy ? "Saving…" : modalCreatingGoogle ? "Create in Google" : modalRowOwned ? "Save plan" : "Save sample task"}</button></div></div>
+            <div className="editor-footer"><span>{modalCreatingGoogle ? selectedTaskDestination ? `${selectedTaskDestination.accountId} · ${selectedTaskDestination.listName}` : "Choose a destination." : modalGoogleOwned ? "The checkbox records completion approval." : modalRowOwned ? "Fox Focus stores planning only." : taskDraft.scheduledTime ? "This will create or update a local timetable block." : "Leave plan blank to keep it unscheduled."}</span><div>{initial && modalTask && modalTaskRow ? <button className="secondary-action" type="button" disabled={modalPendingGoogle} title={modalPendingGoogle ? "Wait for Google creation confirmation" : undefined} onClick={() => openTaskJobComposer(modalTask)}><MessageSquare size={13} /> Ask Hermes</button> : null}{modalCreateAction?.state === "conflict" && taskCreateConflictCandidates(modalCreateAction).length ? <button className="secondary-action" type="button" onClick={() => { setModal(null); setTaskCreateConflictActionId(modalCreateAction.id); }}><RefreshCw size={13} /> Review matches</button> : modalTaskAction?.state === "conflict" || modalCreateAction?.state === "conflict" ? <button className="secondary-action" type="button" onClick={() => { setModal(null); if (modalTaskAction?.state === "conflict") setTaskConflictActionId(modalTaskAction.id); else setShowIntegrations(true); }}><RefreshCw size={13} /> Review {modalOwner} change</button> : null}{modalTask?.linkedEventId ? <button className="secondary-action" type="button" onClick={() => { setModal(null); openTaskSchedule(modalTask); }}><CalendarDays size={13} /> View calendar</button> : null}<button className="secondary-action" type="button" disabled={taskPlanBusy} onClick={() => setModal(null)}>Cancel</button><button className="submit-button" type="submit" disabled={taskPlanBusy || (modalCreatingGoogle && (!selectedTaskDestination || destinationsLoading || Boolean(taskDestinationError)))}><Check size={14} /> {taskPlanBusy ? "Saving…" : modalCreatingGoogle ? "Create in Google" : modalRowOwned ? "Save plan" : "Save sample task"}</button></div></div>
           </form>
         </DialogFrame>
       ) : null}
@@ -3588,16 +3527,16 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       ) : null}
 
       {taskConflictActionId ? (
-        <DialogFrame title="Review Google conflict" onClose={() => setTaskConflictActionId(null)} className="editor-dialog--alert">
-          <div className="editor-heading"><div className="composer-icon"><RefreshCw size={17} /></div><div><p className="eyebrow">Remote conflict</p><h2>Google changed this task</h2></div><button className="close-composer" type="button" onClick={() => setTaskConflictActionId(null)} aria-label="Close conflict review"><X size={17} /></button></div>
-          {taskConflictAction && taskConflictCurrent && taskConflictTask && taskConflictRow?.binding.kind === "google" ? <>
+        <DialogFrame title={`Review ${conflictOwner} conflict`} onClose={() => setTaskConflictActionId(null)} className="editor-dialog--alert">
+          <div className="editor-heading"><div className="composer-icon"><RefreshCw size={17} /></div><div><p className="eyebrow">Remote conflict</p><h2>{conflictOwner} changed this task</h2></div><button className="close-composer" type="button" onClick={() => setTaskConflictActionId(null)} aria-label="Close conflict review"><X size={17} /></button></div>
+          {taskConflictAction && taskConflictCurrent && taskConflictTask && isProviderTaskRow(taskConflictRow) ? <>
             <div className="task-action-preview task-conflict-preview">
               <div><span>Approved {formatDublinInstant(taskConflictAction.approval.at)}</span><strong>{taskConflictAction.payload.before} → {taskConflictAction.payload.after}</strong><small>{taskConflictAction.approval.previewText}</small><small>Expected ETag {taskConflictAction.payload.expectedEtag ?? "none"}</small></div>
               <ChevronRight size={16} aria-hidden="true" />
-              <div><span>Google at conflict</span><strong>{taskConflictCurrent.title}</strong><small>{taskConflictCurrent.state}{taskConflictCurrent.dueOn ? ` · due ${formatDublinDateKey(taskConflictCurrent.dueOn, { day: "numeric", month: "short" })}` : " · no due day"}</small><small>ETag {taskConflictCurrent.version ?? "none"} · {formatDublinInstant(taskConflictCurrent.updatedAt)}</small></div>
+              <div><span>{conflictOwner} at conflict</span><strong>{taskConflictCurrent.title}</strong><small>{taskConflictCurrent.state}{taskConflictCurrent.dueOn ? ` · due ${formatDublinDateKey(taskConflictCurrent.dueOn, { day: "numeric", month: "short" })}` : " · no due day"}</small><small>ETag {taskConflictCurrent.version ?? "none"} · {formatDublinInstant(taskConflictCurrent.updatedAt)}</small></div>
             </div>
             <div className="conflict-next-change"><span>New approval</span><strong>{taskConflictRow.observed?.status ?? taskConflictCurrent.state} → {taskConflictDesired}</strong><small>Current ETag {taskConflictRow.observed?.etag ?? "none"}</small></div>
-            <p className="draft-context">The first approval no longer matches Google. Approve this new before-and-after pair to try again.</p>
+            <p className="draft-context">The first approval no longer matches {conflictOwner}. Approve this new before-and-after pair to try again.</p>
             <div className="alert-actions"><button className="secondary-action" type="button" onClick={() => setTaskConflictActionId(null)}>Cancel</button><button className="submit-button" type="button" disabled={busyTaskIds.has(taskConflictTask.id) || taskConflictRow.observed?.completionWritable !== true || taskConflictRow.unavailableAt !== null} onClick={approveTaskConflict}>{taskConflictDesired === "completed" ? "Approve complete" : "Approve reopen"}</button></div>
           </> : <><p className="draft-context">The stored conflict details are unavailable. Refresh sources before trying again.</p><div className="alert-actions"><button className="secondary-action" type="button" onClick={() => setTaskConflictActionId(null)}>Close</button></div></>}
         </DialogFrame>

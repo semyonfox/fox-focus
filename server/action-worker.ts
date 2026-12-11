@@ -16,15 +16,18 @@ export type TaskStatusExecutionResult =
   | Extract<TaskStatusSettlement, { outcome: 'succeeded' | 'failed' }>
   | Omit<TaskStatusConflict, 'current'> & { current?: TaskStatusConflict['current'] };
 
+type TaskStatusUpdate = (input: {
+  accountId: string;
+  containerId: string;
+  externalId: string;
+  desiredState: 'open' | 'completed';
+  expectedVersion?: string;
+  expectedContentHash?: string;
+}) => Promise<TaskStatusExecutionResult>;
+
 type TaskStatusExecutor = {
-  updateGoogleTaskCompletion: (input: {
-    accountId: string;
-    containerId: string;
-    externalId: string;
-    desiredState: 'open' | 'completed';
-    expectedVersion?: string;
-    expectedContentHash?: string;
-  }) => Promise<TaskStatusExecutionResult>;
+  updateGoogleTaskCompletion: TaskStatusUpdate;
+  updateTodoistTaskCompletion: TaskStatusUpdate;
 };
 
 type TaskCreateSucceeded = Extract<TaskCreateSettlement, { outcome: 'succeeded' }>;
@@ -108,8 +111,10 @@ export function createTaskStatusActionWorker(
     }
 
     let result: TaskStatusSettlement;
+    const todoist = action.payload.provider === 'todoist';
     try {
-      const executed = await executor.updateGoogleTaskCompletion({
+      const update = todoist ? executor.updateTodoistTaskCompletion : executor.updateGoogleTaskCompletion;
+      const executed = await update({
         accountId: action.payload.target.accountId,
         containerId: action.payload.target.listId,
         externalId: action.payload.target.externalId,
@@ -123,7 +128,7 @@ export function createTaskStatusActionWorker(
     } catch {
       result = {
         outcome: 'failed',
-        notice: 'The Google task update failed before a result was recorded.',
+        notice: `The ${todoist ? 'Todoist' : 'Google'} task update failed before a result was recorded.`,
         retryable: true,
       };
     }

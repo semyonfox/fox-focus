@@ -70,13 +70,12 @@ function utcInstant(value: string | null): string | null | undefined {
   return Number.isNaN(milliseconds) ? undefined : new Date(milliseconds).toISOString();
 }
 
-function hermesDueOn(value: string, year: number): string | null {
+export function hermesDueOn(value: string, year: number): string | null {
   const due = value.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(due)) return isDateKey(due) ? due : null;
   const match = due.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i);
   if (!match) return null;
-  const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-  const month = months[match[2].toLowerCase()];
+  const month = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(match[2].toLowerCase()) / 3;
   const day = Number(match[1]);
   const date = new Date(Date.UTC(year, month, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day

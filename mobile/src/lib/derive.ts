@@ -18,7 +18,7 @@ export function taskTitle(rows: Rows, task: TaskRow): string {
 }
 
 function listIdFor(task: TaskRow): string | null {
-  return task.binding.kind === "google"
+  return "ref" in task.binding
     ? task.binding.ref.listId
     : task.binding.kind === "pending" ? task.binding.destination.listId : null;
 }
@@ -26,7 +26,7 @@ function listIdFor(task: TaskRow): string | null {
 export function listName(rows: Rows, task: TaskRow): string {
   const listId = listIdFor(task);
   if (!listId) return "Fox Focus";
-  return rows.listNames[listId] ?? rows.destinations.find(destination => destination.listId === listId)?.listName ?? "Google Tasks";
+  return rows.listNames[listId] ?? rows.destinations.find(destination => destination.listId === listId)?.listName ?? (task.binding.kind === "todoist" ? "Todoist" : "Google Tasks");
 }
 
 export function planFor(rows: Rows, taskId: string): TaskPlanRow | null {
@@ -165,7 +165,7 @@ export function calendarFor(rows: Rows, calendar: CalendarSource, today = dublin
     if (!plan.plannedAt || !task || task.unavailableAt || isDone(task)) return [];
     const title = taskTitle(rows, task);
     const area = importedTaskArea(calendar.listAreas, {
-      provider: "google", containerId: listIdFor(task) ?? "", containerName: listName(rows, task), title,
+      provider: task.binding.kind === "todoist" ? "todoist" : "google", containerId: listIdFor(task) ?? "", containerName: listName(rows, task), title,
       notes: task.observed?.notes, sourceUrl: task.observed?.sourceUrl,
     });
     return [{
