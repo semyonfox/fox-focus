@@ -1,6 +1,6 @@
 # Provider connections
 
-Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser. Todoist uses a personal API token read from a private file or environment variable instead.
+Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser. Todoist and Linear use a personal API key, read from a private file, an environment variable, or saved encrypted from Sources.
 
 Google Tasks and Todoist own task content and completion. Google task creation and Google or Todoist status changes are the only provider writes in the current system. Google Calendar and both Microsoft imports remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
 
@@ -89,7 +89,7 @@ Do not add application permissions or `Tasks.ReadWrite`. Microsoft refresh curre
 
 ## Todoist
 
-Todoist owns its task content and completion. Fox Focus talks to the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1`. Its only writes are owner-approved `POST /tasks/{id}/close` and `/reopen`. There is no create, edit, move, or delete path yet.
+Todoist owns its task content and completion. Fox Focus talks to the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1`. Its only writes are owner-approved `POST /tasks/{id}/close` and `/reopen`, plus the creates from an approved migration. There is no edit, move, or delete path.
 
 ### Token
 

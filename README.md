@@ -35,7 +35,7 @@ Fox Focus has no provider delete, Google move or clear, calendar write, Microsof
 - Guarded email-send actions with exact envelopes, deterministic hashes, receipts, and unknown-outcome reconciliation. `EMAIL_SEND_ENABLED` defaults off.
 - Expiring news and event briefings on Today. Save as task uses normal Google creation; Remind me also creates a local timed reminder.
 - Read-only Google Calendar, Microsoft Calendar, and Microsoft To Do adapters. Microsoft controls stay hidden from daily views while unconfigured.
-- Native Todoist tasks. An API token imports projects, sections, active tasks and the last 30 days of completions as Fox Focus task rows with their own plans. The checkbox completes or reopens a task in Todoist after a readback. It stays hidden until a token is mounted.
+- Native Todoist tasks. An API token imports projects, sections, active tasks and the last 30 days of completions as Fox Focus task rows with their own plans. The checkbox completes or reopens a task in Todoist after a readback. It stays hidden until a token is connected.
 - Connect buttons for Todoist and Linear. Paste a personal API key once and Fox Focus checks it, stores it encrypted and starts syncing.
 - Read-only Linear issues assigned to you, shown in Today when they are in progress or due, and in Tasks under the Linear source.
 - An approved move to Todoist. It previews every open Google, Fox Focus and Hermes task with its target project, skips what Todoist already has, then copies the batch you approve and reads each task back.
