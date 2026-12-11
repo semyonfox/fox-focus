@@ -495,7 +495,7 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
 }
 
 export function isUtcInstant(value: unknown): value is Instant {
-  return typeof value === "string" && value.endsWith("Z") && isIsoInstant(value);
+  return typeof value === "string" && value.charCodeAt(value.length - 1) === 90 && isIsoInstant(value);
 }
 
 export function isNullableUtcInstant(value: unknown): value is Instant | null {
