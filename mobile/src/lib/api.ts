@@ -32,10 +32,20 @@ function basicAuth({ username, password }: Connection): string {
 
 const cachedJson = new Map<string, { etag: string; value: unknown }>();
 const inFlightJson = new Map<string, Promise<unknown>>();
+let cachedTaskRecords: { raw: unknown; records: ImportedRecord[] } | null = null;
+let cachedRowsResult: { raw: unknown; records: ImportedRecord[]; destinationsKey: string; result: Rows } | null = null;
+let cachedCalendarResult: { workspace: unknown; integrations: unknown; result: CalendarSource } | null = null;
+
+function destinationsSignature(destinations: readonly TaskDestination[]): string {
+  return destinations.map(d => `${d.accountId}\0${d.listId}\0${d.listName}\0${d.area}\0${d.isFallback ? 1 : 0}`).join("\n");
+}
 
 export function configureServer(connection: Connection | null): void {
   cachedJson.clear();
   inFlightJson.clear();
+  cachedTaskRecords = null;
+  cachedRowsResult = null;
+  cachedCalendarResult = null;
   setApiFetch(async (path, init = {}) => {
     if (!connection) throw new Error("Connect to Fox Focus in Settings");
     // React Native serialises the browser cache option into the request query
@@ -118,22 +128,36 @@ function scopes(value: unknown): Pick<Rows, "listNames" | "failedScopes"> {
 async function taskRecords(): Promise<ImportedRecord[]> {
   try {
     const value = await readJson("/api/v1/integrations");
-    return isOverview(value) ? value.records.filter(record => record.kind === "task") : [];
+    if (cachedTaskRecords && cachedTaskRecords.raw === value) return cachedTaskRecords.records;
+    const records = isOverview(value) ? value.records.filter(record => record.kind === "task") : [];
+    cachedTaskRecords = { raw: value, records };
+    return records;
   } catch {
     return [];
   }
 }
 
 export async function fetchRows(): Promise<Rows> {
-  const value = await readJson("/api/v1/rows");
-  if (value === null) throw new Error("This server doesn't have the row API");
-  const work = parseWorkRows(value);
-  const task = parseTaskRows(value);
-  const [destinations, records] = await Promise.all([
+  const [value, destinations, records] = await Promise.all([
+    readJson("/api/v1/rows"),
     loadTaskDestinations().then(result => result.destinations, () => [] as TaskDestination[]),
     taskRecords(),
   ]);
-  return { ...work, tasks: task.tasks, taskPlans: task.taskPlans, destinations, taskRecords: records, ...scopes(value) };
+  if (value === null) throw new Error("This server doesn't have the row API");
+  const destinationsKey = destinationsSignature(destinations);
+  if (
+    cachedRowsResult &&
+    cachedRowsResult.raw === value &&
+    cachedRowsResult.records === records &&
+    cachedRowsResult.destinationsKey === destinationsKey
+  ) {
+    return cachedRowsResult.result;
+  }
+  const work = parseWorkRows(value);
+  const task = parseTaskRows(value);
+  const result: Rows = { ...work, tasks: task.tasks, taskPlans: task.taskPlans, destinations, taskRecords: records, ...scopes(value) };
+  cachedRowsResult = { raw: value, records, destinationsKey, result };
+  return result;
 }
 
 export type CalendarSource = {
@@ -169,16 +193,27 @@ async function readJson(path: string): Promise<unknown> {
 
 export async function fetchCalendar(): Promise<CalendarSource> {
   const [workspace, integrations] = await Promise.allSettled([readJson("/api/v1/workspace"), readJson("/api/v1/integrations")]);
-  const data = workspace.status === "fulfilled" && isRecord(workspace.value) && isPrototypeData(workspace.value.data) ? workspace.value.data : null;
-  const overview = integrations.status === "fulfilled" && isOverview(integrations.value) ? integrations.value : null;
+  const workspaceValue = workspace.status === "fulfilled" ? workspace.value : null;
+  const integrationsValue = integrations.status === "fulfilled" ? integrations.value : null;
+  if (
+    cachedCalendarResult &&
+    cachedCalendarResult.workspace === workspaceValue &&
+    cachedCalendarResult.integrations === integrationsValue
+  ) {
+    return cachedCalendarResult.result;
+  }
+  const data = isRecord(workspaceValue) && isPrototypeData(workspaceValue.data) ? workspaceValue.data : null;
+  const overview = isOverview(integrationsValue) ? integrationsValue : null;
   const configured = new Set(overview?.providers.filter(provider => provider.configured).map(provider => provider.provider) ?? []);
-  return {
+  const result: CalendarSource = {
     events: data?.events ?? [],
     legacyTasks: data?.tasks ?? [],
     listAreas: data?.listAreas,
     records: overview?.records.filter(record => record.kind === "calendar_event" && configured.has(record.provider)) ?? [],
     failed: !data || !overview,
   };
+  cachedCalendarResult = { workspace: workspaceValue, integrations: integrationsValue, result };
+  return result;
 }
 
 export function expectOk(result: RowResponse, fallback: string): void {

@@ -43,17 +43,24 @@ export async function writeSnapshotText(raw: string): Promise<void> {
       return;
     }
   } catch {
-    webStore()?.setItem(webKey, raw);
   }
-  webStore()?.setItem(webKey, raw);
+  try {
+    webStore()?.setItem(webKey, raw);
+  } catch {
+  }
 }
 
 export async function clearSnapshotText(): Promise<void> {
   try {
     const file = snapshotFile();
-    if (file?.exists) file.delete();
+    if (file?.exists) {
+      file.delete();
+      return;
+    }
   } catch {
-    webStore()?.removeItem(webKey);
   }
-  webStore()?.removeItem(webKey);
+  try {
+    webStore()?.removeItem(webKey);
+  } catch {
+  }
 }

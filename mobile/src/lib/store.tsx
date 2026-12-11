@@ -57,8 +57,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const changingConnection = useRef(false);
   const startupRead = useRef<Promise<void> | null>(null);
   const freshnessRef = useRef(freshness);
+  const rowsRef = useRef(rows);
   const calendarRef = useRef(calendar);
   const gate = useRef(createRefreshGate());
+  rowsRef.current = rows;
   calendarRef.current = calendar;
 
   const notify = useCallback((text: string) => {
@@ -82,18 +84,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!isCurrent()) return;
       const savedAt = new Date().toISOString();
       const nextCalendarValue = nextCalendar ?? calendarRef.current;
-      if (nextCalendar) {
-        calendarReadAt.current = Date.now();
+      const rowsChanged = nextRows !== rowsRef.current;
+      const calendarChanged = nextCalendar !== null && nextCalendar !== calendarRef.current;
+      if (nextCalendar) calendarReadAt.current = Date.now();
+      if (calendarChanged && nextCalendar) {
         calendarRef.current = nextCalendar;
         setCalendar(nextCalendar);
       }
-      setRows(nextRows);
-      setLoadedAt(savedAt);
-      setError(null);
-      setOffline(false);
-      freshnessRef.current = "live";
-      setFreshness("live");
-      void writeSnapshotText(serializeSnapshot({ cacheKey: key, savedAt, rows: nextRows, calendar: nextCalendarValue })).catch(() => undefined);
+      if (rowsChanged) {
+        rowsRef.current = nextRows;
+        setRows(nextRows);
+      }
+      if (rowsChanged || calendarChanged || freshnessRef.current !== "live") {
+        setLoadedAt(savedAt);
+        setError(null);
+        setOffline(false);
+        freshnessRef.current = "live";
+        setFreshness("live");
+        void writeSnapshotText(serializeSnapshot({ cacheKey: key, savedAt, rows: nextRows, calendar: nextCalendarValue })).catch(() => undefined);
+      } else {
+        setError(null);
+        setOffline(false);
+      }
     } catch (cause) {
       if (isCurrent()) {
         setError(message(cause, "Could not reach Fox Focus"));
