@@ -2,7 +2,7 @@ import { dublinTimeValue } from '../src/calendar-time.ts';
 import type { TaskStatusExecutionResult } from './action-worker.ts';
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
 import {
-  getActiveTodoistTask, listCompletedTodoistTasks, readTodoistSnapshot, setTodoistTaskCompletion,
+  fetchTodoistTask, listCompletedTodoistTasks, readTodoistSnapshot, setTodoistTaskCompletion,
   type TodoistClient, type TodoistFailure, type TodoistTask,
 } from './todoist.ts';
 import { todoistObserved, type TodoistStore } from './todoist-store.ts';
@@ -71,10 +71,13 @@ export function createTodoistService(store: TodoistStore, input: {
   fetch?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  pause?: (ms: number) => Promise<void>;
 }) {
   const fetchImpl = input.fetch ?? globalThis.fetch;
   const now = input.now ?? (() => new Date());
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const pause = input.pause ?? ((ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); }));
+  const rereadDelays = [0, 400, 1000];
   let active: Promise<TodoistSyncResult> | null = null;
   // sync and approved writes take turns so a snapshot read before a close cannot overwrite its readback
   let queue: Promise<unknown> = Promise.resolve();
@@ -106,34 +109,8 @@ export function createTodoistService(store: TodoistStore, input: {
     return active;
   }
 
-  function providerStatus(): TodoistProviderStatus {
-    const current = store.status(now().toISOString());
-    const failed = current.lastError !== null;
-    return {
-      provider: 'todoist',
-      displayName: 'Todoist',
-      configured: true,
-      connection: {
-        connectionId: current.accountId ?? 'api-token',
-        state: 'connected',
-        scopes: [],
-        connectedAt: current.firstSeenAt,
-        lastSyncedAt: current.lastSuccessAt,
-        lastError: current.lastError,
-      },
-      sync: {
-        provider: 'todoist',
-        state: active ? 'syncing' : failed ? 'failed' : 'idle',
-        completedAt: current.lastSuccessAt,
-        lastError: current.lastError,
-      },
-      calendarEventCount: 0,
-      taskCount: store.listTasks().length,
-    };
-  }
-
-  function records(): TodoistRecord[] {
-    return store.listTasks().map(task => ({
+  function mapRecords(tasks: ReturnType<TodoistStore['listTasks']>): TodoistRecord[] {
+    return tasks.map(task => ({
       id: task.rowId,
       provider: 'todoist',
       connectionId: task.accountId,
@@ -156,6 +133,45 @@ export function createTodoistService(store: TodoistStore, input: {
       allDay: false,
       adoptedTaskId: null,
     }));
+  }
+
+  function buildStatus(taskCount: number): TodoistProviderStatus {
+    const current = store.status(now().toISOString());
+    const failed = current.lastError !== null;
+    return {
+      provider: 'todoist',
+      displayName: 'Todoist',
+      configured: true,
+      connection: {
+        connectionId: current.accountId ?? 'api-token',
+        state: 'connected',
+        scopes: [],
+        connectedAt: current.firstSeenAt,
+        lastSyncedAt: current.lastSuccessAt,
+        lastError: current.lastError,
+      },
+      sync: {
+        provider: 'todoist',
+        state: active ? 'syncing' : failed ? 'failed' : 'idle',
+        completedAt: current.lastSuccessAt,
+        lastError: current.lastError,
+      },
+      calendarEventCount: 0,
+      taskCount,
+    };
+  }
+
+  function providerStatus(): TodoistProviderStatus {
+    return buildStatus(store.listTasks().length);
+  }
+
+  function records(): TodoistRecord[] {
+    return mapRecords(store.listTasks());
+  }
+
+  function overviewEntry(): { status: TodoistProviderStatus; records: TodoistRecord[] } {
+    const tasks = store.listTasks();
+    return { status: buildStatus(tasks.length), records: mapRecords(tasks) };
   }
 
   function remote(task: TodoistTask, completedAt: string | null, at: string) {
@@ -182,15 +198,22 @@ export function createTodoistService(store: TodoistStore, input: {
 
   // a task that is not active is either completed within the lookup window or gone
   async function readCurrent(api: TodoistClient, projectId: string, taskId: string) {
-    const active = await getActiveTodoistTask(api, taskId);
-    if (!active.ok) return active;
-    if (active.value) return { ok: true as const, value: { task: active.value, completedAt: null } };
+    const direct = await fetchTodoistTask(api, taskId);
+    if (!direct.ok) return direct;
+    if (direct.value.presence === 'active') return { ok: true as const, value: { task: direct.value.task, completedAt: null } };
+    if (direct.value.presence === 'completed') {
+      return { ok: true as const, value: { task: direct.value.task, completedAt: direct.value.completedAt ?? now().toISOString() } };
+    }
     const at = now();
     const completed = await listCompletedTodoistTasks(api, {
       since: new Date(at.getTime() - COMPLETED_LOOKUP_MS), until: new Date(at.getTime() + 60_000), projectId,
     });
     if (!completed.ok) return completed;
     return { ok: true as const, value: completed.value.find(entry => entry.task.id === taskId) ?? null };
+  }
+
+  function occurrenceMoved(before: TodoistTask, after: TodoistTask, previousDue: string | null, nextDue: string | null) {
+    return before.recurring && (nextDue !== previousDue || after.dueTime !== before.dueTime || after.dueString !== before.dueString || after.dueAt !== before.dueAt);
   }
 
   function updateTodoistTaskCompletion(update: {
@@ -220,24 +243,27 @@ export function createTodoistService(store: TodoistStore, input: {
         }
         const write = await setTodoistTaskCompletion(api, update.externalId, update.desiredState);
         if (!write.ok) return failed(write.failure);
-        const after = await readCurrent(api, update.containerId, update.externalId);
-        if (!after.ok || !after.value) {
-          return { outcome: 'failed', notice: 'Todoist accepted the change but it could not be read back. Refresh before retrying.', retryable: false };
+        // a close can return while the following read still shows the previous open task
+        for (let attempt = 0; attempt < rereadDelays.length; attempt += 1) {
+          if (attempt > 0) await pause(rereadDelays[attempt] ?? 0);
+          const after = await readCurrent(api, update.containerId, update.externalId);
+          if (!after.ok) return failed(after.failure);
+          if (!after.value) {
+            return { outcome: 'failed', notice: 'Todoist accepted the change but it could not be read back. Refresh before retrying.', retryable: false };
+          }
+          const readback = remote(after.value.task, after.value.completedAt, now().toISOString());
+          const advanced = update.desiredState === 'completed' && readback.state === 'open' &&
+            occurrenceMoved(before.value.task, after.value.task, current.dueOn, readback.dueOn);
+          if (readback.state === update.desiredState || advanced) return settled(readback, at);
         }
-        const readback = remote(after.value.task, after.value.completedAt, now().toISOString());
-        // closing a recurring task moves it to its next date and leaves it open
-        const advanced = update.desiredState === 'completed' && before.value.task.recurring && readback.dueOn !== current.dueOn;
-        if (readback.state !== update.desiredState && !advanced) {
-          return { outcome: 'failed', notice: 'Todoist accepted the change but the readback did not match. Refresh before retrying.', retryable: false };
-        }
-        return settled(readback, at);
+        return { outcome: 'failed', notice: 'Todoist accepted the change but the readback did not match. Refresh before retrying.', retryable: false };
       } catch {
         return { outcome: 'failed', notice: 'Todoist could not be reached. Your Fox Focus task was kept.', retryable: true };
       }
     });
   }
 
-  return { sync, providerStatus, records, updateTodoistTaskCompletion };
+  return { sync, providerStatus, records, overviewEntry, isSyncing: () => active !== null, updateTodoistTaskCompletion };
 }
 
 export type TodoistService = ReturnType<typeof createTodoistService>;

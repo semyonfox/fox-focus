@@ -9,6 +9,7 @@ import { createTodoistMigrationStore } from './todoist-migration.ts';
 import { verifyTodoistToken } from './todoist.ts';
 import { createTodoistStore } from './todoist-store.ts';
 import type { TodoistService } from './todoist-sync.ts';
+import { dbVersionStamp, prepareCached } from './db-perf.ts';
 
 export type ApiProvider = 'todoist' | 'linear';
 const API_PROVIDERS: readonly ApiProvider[] = ['todoist', 'linear'];
@@ -56,16 +57,26 @@ export function createApiKeyStore(db: DatabaseSync, keyText: string | null, envi
     [provider, secretFromEnvironment(environment, ENVIRONMENT_NAMES[provider])])) as Record<ApiProvider, string | null>;
   const aad = (provider: ApiProvider) => Buffer.from(`fox-focus:api-key:v1:${provider}`);
 
+  const savedCache = new Map<ApiProvider, { stamp: string; value: { token: string; connectedAt: string } | null }>();
+
   function saved(provider: ApiProvider): { token: string; connectedAt: string } | null {
     if (!key) return null;
-    const row = db.prepare('SELECT * FROM api_keys WHERE provider=?').get(provider) as Record<string, unknown> | undefined;
-    if (!row) return null;
+    const stamp = dbVersionStamp(db);
+    const cached = savedCache.get(provider);
+    if (cached && cached.stamp === stamp) return cached.value;
+    const row = prepareCached(db, 'SELECT * FROM api_keys WHERE provider=?').get(provider) as Record<string, unknown> | undefined;
+    if (!row) {
+      savedCache.set(provider, { stamp, value: null });
+      return null;
+    }
     try {
       const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(String(row.iv), 'base64url'));
       decipher.setAAD(aad(provider));
       decipher.setAuthTag(Buffer.from(String(row.tag), 'base64url'));
       const token = Buffer.concat([decipher.update(Buffer.from(String(row.ciphertext), 'base64url')), decipher.final()]).toString('utf8');
-      return { token, connectedAt: String(row.connected_at) };
+      const value = { token, connectedAt: String(row.connected_at) };
+      savedCache.set(provider, { stamp, value });
+      return value;
     } catch {
       return null;
     }
@@ -91,12 +102,14 @@ export function createApiKeyStore(db: DatabaseSync, keyText: string | null, envi
       const cipher = createCipheriv('aes-256-gcm', key, iv);
       cipher.setAAD(aad(provider));
       const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
-      db.prepare(`INSERT INTO api_keys (provider, iv, ciphertext, tag, connected_at) VALUES (?, ?, ?, ?, ?)
+      prepareCached(db, `INSERT INTO api_keys (provider, iv, ciphertext, tag, connected_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(provider) DO UPDATE SET iv=excluded.iv, ciphertext=excluded.ciphertext, tag=excluded.tag, connected_at=excluded.connected_at`)
         .run(provider, iv.toString('base64url'), ciphertext.toString('base64url'), cipher.getAuthTag().toString('base64url'), now);
+      savedCache.delete(provider);
     },
     forget(provider: ApiProvider): void {
-      db.prepare('DELETE FROM api_keys WHERE provider=?').run(provider);
+      prepareCached(db, 'DELETE FROM api_keys WHERE provider=?').run(provider);
+      savedCache.delete(provider);
     },
   };
 }
@@ -171,11 +184,13 @@ export function createConnections(keys: ApiKeyStore, services: { todoist: Todois
       const records: unknown[] = [...base.records];
       for (const provider of API_PROVIDERS) {
         if (!keys.token(provider)) continue;
-        providers.push(services[provider].providerStatus());
-        records.push(...services[provider].records());
+        const entry = services[provider].overviewEntry();
+        providers.push(entry.status);
+        records.push(...entry.records);
       }
       return { providers, records };
     },
+    isSyncing: () => services.todoist.isSyncing() || services.linear.isSyncing(),
   };
 }
 

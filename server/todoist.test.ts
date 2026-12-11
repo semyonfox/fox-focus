@@ -140,12 +140,13 @@ async function approveAndRun(
   externalId: string,
   state: 'open' | 'completed',
   pages: Record<string, Array<Response | (() => Response)>>,
+  pause?: (ms: number) => Promise<void>,
 ) {
   const row = store.listTasks().find(candidate => candidate.binding.kind === 'todoist' && candidate.binding.ref.externalId === externalId);
   assert.ok(row);
   assert.equal(store.queueTaskStatusAction(row.id, row.version, state, NOW.toISOString()).outcome, 'queued');
   const transport = todoist(pages);
-  const service = createTodoistService(store.todoist, { token: () => token, fetch: transport.fetch, now: () => NOW });
+  const service = createTodoistService(store.todoist, { token: () => token, fetch: transport.fetch, now: () => NOW, ...(pause ? { pause } : {}) });
   const unused = async () => ({ outcome: 'failed' as const, notice: 'unused', retryable: false });
   const worker = createTaskStatusActionWorker(store, {
     updateTodoistTaskCompletion: service.updateTodoistTaskCompletion,
@@ -225,6 +226,48 @@ test('an approved Todoist reopen finds the completed task, reopens it and reads 
     assert.deepEqual(writes, ['/api/v1/tasks/3/reopen']);
     assert.equal(action?.state, 'succeeded');
     assert.equal(row?.observed?.status, 'open');
+  } finally { store.close(); }
+});
+
+test('a Todoist close that is still open on the first read settles when the next read matches', async () => {
+  const store = await seeded([task('1')]);
+  try {
+    const { action, row } = await approveAndRun(store, '1', 'completed', {
+      '/api/v1/tasks/1': [json(task('1')), json(task('1')), json({}, 404)],
+      '/api/v1/tasks/1/close': [new Response(null, { status: 204 })],
+      '/api/v1/tasks/completed/by_completion_date': [json({ items: [done('1')] })],
+    }, async () => {});
+    assert.equal(action?.state, 'succeeded');
+    assert.equal(row?.observed?.status, 'completed');
+  } finally { store.close(); }
+});
+
+test('a checked Todoist readback counts as completed without the history list', async () => {
+  const store = await seeded([task('1')]);
+  try {
+    const { action, row, writes } = await approveAndRun(store, '1', 'completed', {
+      '/api/v1/tasks/1': [json(task('1')), json(done('1'))],
+      '/api/v1/tasks/1/close': [new Response(null, { status: 204 })],
+    });
+    assert.deepEqual(writes, ['/api/v1/tasks/1/close']);
+    assert.equal(action?.state, 'succeeded');
+    assert.equal(row?.observed?.status, 'completed');
+  } finally { store.close(); }
+});
+
+test('closing a recurring Todoist task on the same day settles when the due time moves', async () => {
+  const recurring = (time: string) => task('1', {
+    due: { date: `2026-12-11T${time}:00`, string: 'every day', is_recurring: true },
+  });
+  const store = await seeded([recurring('09:00')]);
+  try {
+    const { action, row } = await approveAndRun(store, '1', 'completed', {
+      '/api/v1/tasks/1': [json(recurring('09:00')), json(recurring('18:00'))],
+      '/api/v1/tasks/1/close': [new Response(null, { status: 204 })],
+    });
+    assert.equal(action?.state, 'succeeded');
+    assert.equal(row?.observed?.status, 'open');
+    assert.equal(row?.observed?.doOn, '2026-12-11');
   } finally { store.close(); }
 });
 

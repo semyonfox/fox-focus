@@ -121,7 +121,7 @@ Closing a recurring task moves it to its next date and leaves it open, so Fox Fo
 
 ### Views
 
-Todoist rows appear in Today and Tasks beside Google tasks, with the Todoist source chip and a local plan. The Tasks source filter has a Todoist option. Each Todoist project appears in List routing, so it can map to a Fox Focus area. Fox and `/mcp` can read Todoist rows but cannot complete them.
+Todoist rows appear in Today and Tasks beside Google tasks, with the Todoist source chip and a local plan. Tasks opens on Boards: one board per Todoist project, sections as columns, and one board per Linear project, workflow states as columns. List is the same tasks in a single column. The Tasks source filter has a Todoist option. Each Todoist project appears in List routing, so it can map to a Fox Focus area. Fox and `/mcp` can read Todoist rows but cannot complete them.
 
 ### Moving tasks to Todoist
 
@@ -133,7 +133,7 @@ Approve sends the preview's hash. The server rebuilds the preview and refuses if
 
 Linear is read-only. Connect it from Sources with a personal API key from Settings, Security and access, or mount `LINEAR_API_KEY_FILE`. Fox Focus sends only GraphQL `query` documents to `https://api.linear.app/graphql` and reads issues assigned to you that are not completed or canceled: identifier, title, description, state, team, project, cycle, labels, priority, due date and URL. The snapshot replaces the last one only when every page parses, and a failure keeps the previous issues.
 
-Issues appear in Tasks under the Linear source, grouped by project or team with the workflow state as the section. Today lists issues that are in progress or due today or earlier. Titles link to Linear.
+Issues appear in Tasks under the Linear source. On Boards each project or team is its own board and the workflow state is the column. Today lists issues that are in progress or due today or earlier. Titles link to Linear.
 
 ## Email and Hermes
 

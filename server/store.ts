@@ -21,6 +21,7 @@ import type {
 import { isPushSubscription, type StoredPushDelivery, type StoredPushSubscription } from './push.ts';
 import { createRowStore, initializeRowStore } from './row-store.ts';
 import { apiStores } from './connections.ts';
+import { configureSqlitePragmas, dbVersionStamp, ensurePerformanceIndexes, listApprovedAdoptionMap, listProviderRecordsFast, prepareArrayCached, prepareCached } from './db-perf.ts';
 
 export type Snapshot = { revision: number; data: PrototypeData };
 export type Provider = 'google' | 'microsoft';
@@ -500,7 +501,8 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
   const db = new DatabaseSync(path);
   const versionRow = db.prepare('PRAGMA user_version').get() as Record<string, unknown> | undefined;
   const previousSchemaVersion = typeof versionRow?.user_version === 'number' ? versionRow.user_version : 0;
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
+  configureSqlitePragmas(db);
+  db.exec(`
     CREATE TABLE IF NOT EXISTS workspace (
       id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL,
       data TEXT NOT NULL CHECK(json_valid(data)), updated_at TEXT NOT NULL
@@ -743,12 +745,18 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
   initializeRowStore(db, previousSchemaVersion, parsedWorkspace);
   const rows = createRowStore(db);
 
+  let validatedRevision = -1;
+  let validatedData = '';
   function read(): Snapshot {
-    const row = db.prepare('SELECT revision, data FROM workspace WHERE id=1').get() as Record<string, unknown> | undefined;
-    if (!row || typeof row.data !== 'string' || typeof row.revision !== 'number') throw new Error('Invalid workspace row');
-    const data: unknown = JSON.parse(row.data);
-    if (!isPrototypeData(data)) throw new Error('Invalid stored workspace');
-    return { revision: row.revision, data };
+    const row = prepareArrayCached(db, 'SELECT revision, data FROM workspace WHERE id=1').get() as unknown[] | undefined;
+    if (!row || typeof row[1] !== 'string' || typeof row[0] !== 'number') throw new Error('Invalid workspace row');
+    const data: unknown = JSON.parse(row[1]);
+    if (row[0] !== validatedRevision || row[1] !== validatedData) {
+      if (!isPrototypeData(data)) throw new Error('Invalid stored workspace');
+      validatedRevision = row[0];
+      validatedData = row[1];
+    }
+    return { revision: row[0], data: data as PrototypeData };
   }
 
   function save(revision: number, data: PrototypeData): Snapshot | null {
@@ -957,20 +965,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
   }
 
   function listProviderRecords(limit = 1000, kind?: ProviderRecordKind): StoredRecord[] {
-    const safeLimit = Math.max(1, Math.min(limit, 5_000));
-    const query = db.prepare(`SELECT id, provider, account_id, connection_id, kind, container_id, container_name, external_id, title, status,
-      starts_at, ends_at, starts_on, ends_on, all_day, due_on, completed_at, source_updated_at, source_version,
-      completion_writable, source_url, source_time_zone, imported_at
-      FROM provider_records WHERE deleted_at IS NULL AND kind=?
-      ORDER BY COALESCE(starts_at, due_on, source_updated_at, imported_at), title COLLATE NOCASE
-      LIMIT ?`);
-    const rows = (kind
-      ? query.all(kind, safeLimit)
-      : [...query.all('calendar_event', safeLimit), ...query.all('task', safeLimit)]) as Record<string, unknown>[];
-    return rows.flatMap(row => {
-      const record = rowToRecord(row);
-      return record ? [record] : [];
-    });
+    return listProviderRecordsFast<StoredRecord>(db, limit, kind);
   }
 
   function listProviderRecordsForAccount(
@@ -1099,13 +1094,13 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
   }
 
   function readHermesFeed(): HermesFeed {
-    const state = db.prepare('SELECT * FROM hermes_sync_state WHERE id=1').get() as Record<string, unknown> | undefined;
+    const state = prepareCached(db, 'SELECT * FROM hermes_sync_state WHERE id=1').get() as Record<string, unknown> | undefined;
     const checkedAt = typeof state?.checked_at === 'string' ? state.checked_at : new Date(0).toISOString();
     if (!state || (state.state !== 'connected' && state.state !== 'stale') || typeof state.board_slug !== 'string' ||
       typeof state.board_name !== 'string' || typeof state.total !== 'number') {
       return { state: 'unavailable', checkedAt, board: null };
     }
-    const rows = db.prepare(`${hermesTaskSelect}
+    const rows = prepareCached(db, `${hermesTaskSelect}
       WHERE mirror.board_slug=?
       ORDER BY CASE mirror.remote_status
         WHEN 'running' THEN 0 WHEN 'blocked' THEN 1 WHEN 'review' THEN 2
@@ -1338,9 +1333,9 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
   }
 
   function countProviderRecords(provider: Provider, kind: ProviderRecordKind): number {
-    const row = db.prepare('SELECT COUNT(*) AS total FROM provider_records WHERE deleted_at IS NULL AND provider=? AND kind=?')
-      .get(provider, kind) as Record<string, unknown> | undefined;
-    return typeof row?.total === 'number' ? row.total : 0;
+    const row = prepareArrayCached(db, 'SELECT COUNT(*) FROM provider_records WHERE deleted_at IS NULL AND provider=? AND kind=?')
+      .get(provider, kind) as unknown[] | undefined;
+    return typeof row?.[0] === 'number' ? row[0] : 0;
   }
 
   function createTaskAction(request: Omit<TaskActionRequest, 'status' | 'approvedAt' | 'finishedAt' | 'attemptCount' | 'leaseExpiresAt' | 'result' | 'lastError'>): TaskActionRequest {
@@ -1672,8 +1667,12 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     };
   }
 
+  const apis = apiStores(db);
+  ensurePerformanceIndexes(db);
   return {
     ...rows,
+    dbStamp: () => dbVersionStamp(db),
+    approvedAdoptionMap: () => listApprovedAdoptionMap(db),
     read,
     save,
     getConnection,
@@ -1719,7 +1718,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     approveTaskAdoption,
     findAdoptedTaskId,
     addAgentProposal,
-    ...apiStores(db),
+    ...apis,
     close: () => db.close(),
   };
 }

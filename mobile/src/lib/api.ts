@@ -14,7 +14,12 @@ function basicAuth({ username, password }: Connection): string {
   return `Basic ${btoa(binary)}`;
 }
 
+const cachedJson = new Map<string, { etag: string; value: unknown }>();
+const inFlightJson = new Map<string, Promise<unknown>>();
+
 export function configureServer(connection: Connection | null): void {
+  cachedJson.clear();
+  inFlightJson.clear();
   setApiFetch(async (path, init = {}) => {
     if (!connection) throw new Error("Connect to Fox Focus in Settings");
     // React Native serialises the browser cache option into the request query
@@ -44,12 +49,13 @@ export type Rows = WorkRowsSnapshot & {
   destinations: TaskDestination[];
   listNames: Record<string, string>;
   failedScopes: string[];
+  taskRecords: ImportedRecord[];
 };
 
 export const emptyRows: Rows = {
   inbox: [], drafts: [], jobs: [], jobUpdates: [], actions: [], reminders: [], briefings: [],
   capabilities: { emailSendEnabled: false, assistants: [] },
-  tasks: [], taskPlans: [], destinations: [], listNames: {}, failedScopes: [],
+  tasks: [], taskPlans: [], destinations: [], listNames: {}, failedScopes: [], taskRecords: [],
 };
 
 export function errorText(value: unknown): string | null {
@@ -74,16 +80,25 @@ function scopes(value: unknown): Pick<Rows, "listNames" | "failedScopes"> {
   return { listNames, failedScopes };
 }
 
+async function taskRecords(): Promise<ImportedRecord[]> {
+  try {
+    const value = await readJson("/api/v1/integrations");
+    return isOverview(value) ? value.records.filter(record => record.kind === "task") : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchRows(): Promise<Rows> {
-  const response = await apiFetch("/api/v1/rows");
-  let value: unknown = null;
-  try { value = await response.json(); } catch {}
-  if (!response.ok) throw new Error(errorText(value) ?? `Fox Focus answered ${response.status}`);
+  const value = await readJson("/api/v1/rows");
   if (value === null) throw new Error("This server doesn't have the row API");
   const work = parseWorkRows(value);
   const task = parseTaskRows(value);
-  const destinations = await loadTaskDestinations().then(result => result.destinations, () => [] as TaskDestination[]);
-  return { ...work, tasks: task.tasks, taskPlans: task.taskPlans, destinations, ...scopes(value) };
+  const [destinations, records] = await Promise.all([
+    loadTaskDestinations().then(result => result.destinations, () => [] as TaskDestination[]),
+    taskRecords(),
+  ]);
+  return { ...work, tasks: task.tasks, taskPlans: task.taskPlans, destinations, taskRecords: records, ...scopes(value) };
 }
 
 export type CalendarSource = {
@@ -97,10 +112,24 @@ export type CalendarSource = {
 export const emptyCalendar: CalendarSource = { events: [], legacyTasks: [], listAreas: undefined, records: [], failed: false };
 
 async function readJson(path: string): Promise<unknown> {
-  const response = await apiFetch(path);
-  const value: unknown = await response.json();
-  if (!response.ok) throw new Error(errorText(value) ?? `Fox Focus answered ${response.status}`);
-  return value;
+  const pending = inFlightJson.get(path);
+  if (pending) return pending;
+  const cached = cachedJson.get(path);
+  const request = (async () => {
+    const headers = cached ? { "If-None-Match": cached.etag } : undefined;
+    const response = await apiFetch(path, headers ? { headers } : undefined);
+    if (response.status === 304 && cached) return cached.value;
+    let value: unknown = null;
+    try { value = await response.json(); } catch {}
+    if (!response.ok) throw new Error(errorText(value) ?? `Fox Focus answered ${response.status}`);
+    const etag = response.headers.get("ETag");
+    if (etag) cachedJson.set(path, { etag, value });
+    return value;
+  })().finally(() => {
+    if (inFlightJson.get(path) === request) inFlightJson.delete(path);
+  });
+  inFlightJson.set(path, request);
+  return request;
 }
 
 export async function fetchCalendar(): Promise<CalendarSource> {

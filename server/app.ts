@@ -1,6 +1,6 @@
 import { enrichInboxSource, expireInboxItems, normalizeInboxSourceContext } from '../src/inbox-time.ts';
 import { normalizeInboxProposalContext, reviewItemFromRow } from '../src/inbox-review.ts';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
@@ -49,25 +49,15 @@ import {
   TaskManagementError,
   adoptionSourceStillMatches,
   adoptedTaskIdForHermes,
-  adoptedTaskIdForRecord,
+  annotateAdoptedRecords,
   previewHermesTaskAdoption,
   previewProviderTaskAdoption,
   previewTaskAction,
   taskStatusProjection,
 } from './task-management.ts';
+import { compressJsonResponse, createJsonRouteCache, emptyIntegrationsOverview, isHermesApiRequest, serveCachedJson, tokenMatches } from './http-perf.ts';
 
-const emptyIntegrations: IntegrationOverview = {
-  providers: (['google', 'microsoft'] as const).map(provider => ({
-    provider,
-    displayName: provider === 'google' ? 'Google' : 'Microsoft',
-    configured: false,
-    connection: null,
-    sync: { provider, state: 'idle', startedAt: null, completedAt: null, recordCount: 0, lastError: null },
-    calendarEventCount: 0,
-    taskCount: 0,
-  })),
-  records: [],
-};
+const emptyIntegrations: IntegrationOverview = emptyIntegrationsOverview;
 
 const JOB_LEASE_MILLISECONDS = 10 * 60_000;
 
@@ -85,19 +75,6 @@ type AppOptions = {
   mcpToken?: string;
   connections?: Connections;
 };
-
-function tokenMatches(value: string, expected: string): boolean {
-  const supplied = Buffer.from(value);
-  const wanted = Buffer.from(expected);
-  return supplied.length === wanted.length && timingSafeEqual(supplied, wanted);
-}
-
-function isHermesApiRequest(method: string, path: string): boolean {
-  return (method === 'GET' && (path === '/api/v1/context' || path === '/api/v1/changes')) ||
-    (method === 'PUT' && /^\/api\/v1\/inbox\/[^/]+$/.test(path)) ||
-    (method === 'PUT' && /^\/api\/v1\/briefings\/\d{4}-\d{2}-\d{2}$/.test(path)) ||
-    (method === 'POST' && /^\/api\/v1\/requests\/[^/]+\/(?:claim|result)$/.test(path));
-}
 
 function taskManagementStatus(error: TaskManagementError): 404 | 409 | 422 {
   if (error.code === 'not_found') return 404;
@@ -210,14 +187,17 @@ export function createApp(
   app.use('/api/*', bodyLimit({ maxSize: 512 * 1024 }));
   app.get('/healthz', (c) => c.json({ ok: true, mode: 'workspace' }));
   app.get('/app', (c) => c.redirect('/', 302));
+  const rowsCache = createJsonRouteCache();
+  const integrationsCache = createJsonRouteCache();
   app.get('/api/v1/workspace', (c) => {
     const snapshot = store.read();
+    if (snapshot.data.inboxItems.length === 0) return compressJsonResponse(c, snapshot);
     const records = store.listProviderRecords(2000);
     const enriched = snapshot.data.inboxItems.map(item => enrichInboxSource(item, records));
     const inboxItems = expireInboxItems(enriched, now());
-    if (JSON.stringify(inboxItems) === JSON.stringify(snapshot.data.inboxItems)) return c.json(snapshot);
+    if (JSON.stringify(inboxItems) === JSON.stringify(snapshot.data.inboxItems)) return compressJsonResponse(c, snapshot);
     const saved = store.save(snapshot.revision, { ...snapshot.data, inboxItems });
-    return c.json(saved ?? store.read());
+    return compressJsonResponse(c, saved ?? store.read());
   });
   const assistants: AssistantInfo[] = [
     { id: 'fox', name: 'Fox', role: 'Quick helper', engine: 'claude', available: options.agentWorker !== undefined },
@@ -226,7 +206,7 @@ export function createApp(
   function kickFor(assistant: 'fox' | 'hermes'): void {
     if (assistant === 'fox') options.agentWorker?.kick();
   }
-  app.get('/api/v1/rows', (c) => c.json({
+  app.get('/api/v1/rows', (c) => serveCachedJson(c, rowsCache, `rows:${store.dbStamp()}`, () => ({
     capabilities: { emailSendEnabled, assistants },
     tasks: store.listTasks(),
     taskPlans: store.listTaskPlans(),
@@ -238,14 +218,14 @@ export function createApp(
     reminders: store.listReminders(),
     briefings: store.listBriefings(),
     freshness: store.listSyncStates(),
-  }));
+  })));
   app.get('/api/v1/context', (c) => {
     const from = c.req.query('from');
     const to = c.req.query('to');
     if (!from || !to || !isDateKey(from) || !isDateKey(to) || from > to) {
       return c.json({ error: 'A valid from and to date are required' }, 400);
     }
-    return c.json(store.readContext(from, to, now().toISOString()));
+    return compressJsonResponse(c, store.readContext(from, to, now().toISOString()));
   });
   app.get('/api/v1/changes', (c) => {
     const afterText = c.req.query('after') ?? '0';
@@ -721,11 +701,12 @@ export function createApp(
   });
   // hide frozen Hermes sources once Google Tasks owns their migrated state
   const withoutMigratedHermesTasks = (feed: HermesFeed): HermesFeed => {
-    if (!feed.board) return feed;
-    const board = feed.board;
-    return { ...feed, board: { ...board, tasks: board.tasks.filter(task => !store.isHermesTaskCoveredByMigration(board.slug, task.id)) } };
+    if (!feed.board || feed.board.tasks.length === 0) return feed;
+    const covered = store.migratedHermesTaskIds(feed.board.slug);
+    if (covered.size === 0) return feed;
+    return { ...feed, board: { ...feed.board, tasks: feed.board.tasks.filter(task => !covered.has(task.id)) } };
   };
-  app.get('/api/v1/hermes', (c) => c.json(hermes ? withoutMigratedHermesTasks(hermes.feed()) : {
+  app.get('/api/v1/hermes', (c) => compressJsonResponse(c, hermes ? withoutMigratedHermesTasks(hermes.feed()) : {
     state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
   }));
   app.post('/api/v1/hermes/sync', async (c) => c.json(
@@ -831,18 +812,19 @@ export function createApp(
     if (result.conflict) return c.json({ error: 'That idempotency key was used for a different proposal' }, 409);
     return c.json({ outcome: result.created ? 'created' : 'already_received', inboxItemId: result.inboxItemId }, result.created ? 201 : 200);
   });
-  app.get('/api/v1/integrations', (c) => {
-    const overview = integrations?.overview() ?? {
-      ...emptyIntegrations,
-      records: [...store.listProviderRecords(2_000, 'calendar_event'), ...store.listProviderRecords(2_000, 'task')],
-    };
-    const snapshot = store.read();
-    const base = {
-      ...overview,
-      records: overview.records.map(record => ({ ...record, adoptedTaskId: adoptedTaskIdForRecord(store, snapshot, record) })),
-    };
-    return c.json(options.connections?.overview(base) ?? base);
-  });
+  app.get('/api/v1/integrations', (c) => serveCachedJson(
+    c,
+    integrationsCache,
+    options.connections?.isSyncing() ? null : `int:${store.dbStamp()}`,
+    () => {
+      const overview = integrations?.overview() ?? {
+        ...emptyIntegrations,
+        records: [...store.listProviderRecords(2_000, 'calendar_event'), ...store.listProviderRecords(2_000, 'task')],
+      };
+      const base = { ...overview, records: annotateAdoptedRecords(store, store.read(), overview.records) };
+      return options.connections?.overview(base) ?? base;
+    },
+  ));
   app.get('/api/v1/integrations/:provider/connect', (c) => {
     const provider = providerFrom(c.req.param('provider'));
     const authorizationUrl = provider ? integrations?.startAuthorization(provider) : null;

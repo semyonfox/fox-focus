@@ -253,12 +253,28 @@ function parseCompleted(value: unknown): CompletedTodoistTask | null {
   return task && completedAt ? { task, completedAt } : null;
 }
 
-// null means the task is not active, so it was completed or deleted
-export async function getActiveTodoistTask(client: TodoistClient, taskId: string): Promise<TodoistResult<TodoistTask | null>> {
+export type TodoistTaskView =
+  | { presence: 'active'; task: TodoistTask }
+  | { presence: 'completed'; task: TodoistTask; completedAt: string | null }
+  | { presence: 'absent' };
+
+// GET returns an active task. A checked body is already complete; 404 means completed or deleted.
+export async function fetchTodoistTask(client: TodoistClient, taskId: string): Promise<TodoistResult<TodoistTaskView>> {
   const result = await getJson(client, `/tasks/${encodeURIComponent(taskId)}`);
-  if (!result.ok) return result.failure === 'not-found' ? { ok: true, value: null } : result;
+  if (!result.ok) return result.failure === 'not-found' ? { ok: true, value: { presence: 'absent' } } : result;
+  if (!isRecord(result.value) || result.value.is_deleted === true) return { ok: true, value: { presence: 'absent' } };
   const task = parseTodoistTask(result.value);
-  return task ? { ok: true, value: task } : { ok: false, failure: 'invalid-response' };
+  if (!task) return { ok: false, failure: 'invalid-response' };
+  if (result.value.checked === true) {
+    return { ok: true, value: { presence: 'completed', task, completedAt: nullableInstant(result.value.completed_at) ?? null } };
+  }
+  return { ok: true, value: { presence: 'active', task } };
+}
+
+export async function getActiveTodoistTask(client: TodoistClient, taskId: string): Promise<TodoistResult<TodoistTask | null>> {
+  const result = await fetchTodoistTask(client, taskId);
+  if (!result.ok) return result;
+  return { ok: true, value: result.value.presence === 'active' ? result.value.task : null };
 }
 
 export async function listCompletedTodoistTasks(

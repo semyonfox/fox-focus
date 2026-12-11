@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TaskRow } from '../src/row-model.ts';
-import { canonicalJson, insertChange, insertPlan, insertTask, planSnapshot, taskRowFromSql, taskSnapshot } from './row-store.ts';
+import { prepareArrayCached, prepareCached } from './db-perf.ts';
+import { insertChange, insertPlan, insertTask, planSnapshot, taskRowFromSql, taskSnapshot } from './row-store.ts';
 import type { TodoistSnapshot, TodoistTask } from './todoist.ts';
 
 export type StoredTodoistTask = TodoistTask & {
@@ -128,12 +129,12 @@ export function createTodoistStore(db: DatabaseSync) {
   ensureSchema(db);
 
   function ensureSyncRow(now: string): void {
-    db.prepare('INSERT OR IGNORE INTO todoist_sync (id, first_seen_at) VALUES (1, ?)').run(now);
+    prepareCached(db, 'INSERT OR IGNORE INTO todoist_sync (id, first_seen_at) VALUES (1, ?)').run(now);
   }
 
   function status(now: string): TodoistSyncStatus {
     ensureSyncRow(now);
-    const row = db.prepare('SELECT * FROM todoist_sync WHERE id=1').get() as Record<string, unknown>;
+    const row = prepareCached(db, 'SELECT * FROM todoist_sync WHERE id=1').get() as Record<string, unknown>;
     return {
       accountId: text(row.account_id),
       firstSeenAt: String(row.first_seen_at),
@@ -142,25 +143,43 @@ export function createTodoistStore(db: DatabaseSync) {
     };
   }
 
-  function upsertRow(accountId: string, task: TodoistTask, completedAt: string | null, fetchedAt: string): void {
+  function observedMatches(a: Observed | null, b: Observed): boolean {
+    return a !== null && a.title === b.title && a.notes === b.notes && a.status === b.status &&
+      a.completedAt === b.completedAt && a.doOn === b.doOn && a.parentId === b.parentId &&
+      a.position === b.position && a.sourceUrl === b.sourceUrl && a.etag === b.etag &&
+      a.completionWritable === b.completionWritable;
+  }
+
+  function upsertRow(
+    accountId: string,
+    task: TodoistTask,
+    completedAt: string | null,
+    fetchedAt: string,
+    existingByExternalId: Map<string, TaskRow>,
+  ): void {
     const observed = todoistObserved(task, completedAt, fetchedAt);
-    const row = db.prepare("SELECT * FROM tasks WHERE binding_kind='todoist' AND account_id=? AND external_id=?")
-      .get(accountId, task.id) as Record<string, unknown> | undefined;
-    const existing = row ? taskRowFromSql(row) : null;
+    const existing = existingByExternalId.get(task.id) ?? null;
     const ref = { accountId, listId: task.projectId, externalId: task.id };
     if (existing && existing.binding.kind === 'todoist') {
-      const same = (value: Observed | null) => value && canonicalJson({ ...value, observedAt: null });
-      if (same(existing.observed) === same(observed) && existing.binding.ref.listId === ref.listId && !existing.unavailableAt) return;
+      if (observedMatches(existing.observed, observed) && existing.binding.ref.listId === ref.listId && !existing.unavailableAt) return;
       const version = existing.version + 1;
-      db.prepare(`UPDATE tasks SET version=?, list_id=?, title=?, notes=?, status=?, completed_at=?, do_on=?, parent_id=?,
+      prepareCached(db, `UPDATE tasks SET version=?, list_id=?, title=?, notes=?, status=?, completed_at=?, do_on=?, parent_id=?,
         position=?, source_url=?, etag=?, observed_at=?, completion_writable=1, unavailable_at=NULL, updated_at=? WHERE id=?`).run(
         version, ref.listId, observed.title, observed.notes, observed.status, observed.completedAt, observed.doOn,
         observed.parentId, observed.position, observed.sourceUrl, observed.etag, observed.observedAt, fetchedAt, existing.id,
       );
-      const next = taskRowFromSql(db.prepare('SELECT * FROM tasks WHERE id=?').get(existing.id) as Record<string, unknown>);
+      const next: TaskRow = {
+        ...existing,
+        version,
+        binding: { kind: 'todoist', ref },
+        observed,
+        unavailableAt: null,
+        updatedAt: fetchedAt,
+      };
+      existingByExternalId.set(task.id, next);
       insertChange(db, {
         actor: 'provider', mutationKey: `provider:todoist:${accountId}:${task.id}:${version}`, entityKind: 'task',
-        entityId: existing.id, entityVersion: version, operation: 'upsert', snapshot: next ? taskSnapshot(next) : null,
+        entityId: existing.id, entityVersion: version, operation: 'upsert', snapshot: taskSnapshot(next),
         details: { provider: 'todoist' }, at: fetchedAt,
       });
       return;
@@ -171,6 +190,7 @@ export function createTodoistStore(db: DatabaseSync) {
       createdAt: task.addedAt ?? fetchedAt, updatedAt: fetchedAt,
     };
     insertTask(db, created);
+    existingByExternalId.set(task.id, created);
     const plan = {
       taskId: created.id, version: 1, priority: task.priority === 4 ? 'high' as const : 'medium' as const, waiting: false,
       deadlineOn: null, plannedOn: null, plannedAt: null, estimateMinutes: null, createdAt: created.createdAt, updatedAt: fetchedAt,
@@ -188,19 +208,18 @@ export function createTodoistStore(db: DatabaseSync) {
 
   // a task in neither the active nor the recent completed snapshot was deleted, moved to another
   // account or finished long ago. Its row and local plan stay, marked unavailable
-  function retireAbsentRows(accountId: string, seen: ReadonlySet<string>, fetchedAt: string): void {
-    const rows = db.prepare("SELECT * FROM tasks WHERE binding_kind='todoist' AND unavailable_at IS NULL").all() as Record<string, unknown>[];
-    for (const row of rows) {
-      const task = taskRowFromSql(row);
-      if (!task || task.binding.kind !== 'todoist') continue;
+  function retireAbsentRows(accountId: string, seen: ReadonlySet<string>, fetchedAt: string, allTodoistRows: readonly TaskRow[]): void {
+    const updateStmt = prepareCached(db, 'UPDATE tasks SET version=?, unavailable_at=?, updated_at=? WHERE id=?');
+    for (const task of allTodoistRows) {
+      if (task.unavailableAt !== null || task.binding.kind !== 'todoist') continue;
       if (task.binding.ref.accountId === accountId && seen.has(task.binding.ref.externalId)) continue;
       const version = task.version + 1;
-      db.prepare('UPDATE tasks SET version=?, unavailable_at=?, updated_at=? WHERE id=?').run(version, fetchedAt, fetchedAt, task.id);
-      const next = taskRowFromSql(db.prepare('SELECT * FROM tasks WHERE id=?').get(task.id) as Record<string, unknown>);
+      updateStmt.run(version, fetchedAt, fetchedAt, task.id);
+      const next: TaskRow = { ...task, version, unavailableAt: fetchedAt, updatedAt: fetchedAt };
       insertChange(db, {
         actor: 'provider', mutationKey: `provider:todoist:${task.binding.ref.accountId}:${task.binding.ref.externalId}:unavailable:${version}`,
         entityKind: 'task', entityId: task.id, entityVersion: version, operation: 'transition',
-        snapshot: next ? taskSnapshot(next) : null, details: { provider: 'todoist', unavailable: true }, at: fetchedAt,
+        snapshot: taskSnapshot(next), details: { provider: 'todoist', unavailable: true }, at: fetchedAt,
       });
     }
   }
@@ -210,15 +229,28 @@ export function createTodoistStore(db: DatabaseSync) {
     const projects = new Map(snapshot.projects.map(project => [project.id, project.name]));
     const sections = new Map(snapshot.sections.map(section => [section.id, section.name]));
     const marker = randomUUID();
+    const activeIds = new Set(snapshot.tasks.map(task => task.id));
     const entries = [
-      ...snapshot.tasks.map(task => ({ task, completedAt: null })),
-      ...snapshot.completed.filter(({ task }) => !snapshot.tasks.some(active => active.id === task.id)),
+      ...snapshot.tasks.map(task => ({ task, completedAt: null as string | null })),
+      ...snapshot.completed.filter(({ task }) => !activeIds.has(task.id)),
     ];
+    const seen = new Set(entries.map(({ task }) => task.id));
     db.exec('BEGIN IMMEDIATE');
     try {
       ensureSyncRow(fetchedAt);
-      db.prepare('DELETE FROM todoist_tasks WHERE account_id<>?').run(snapshot.accountId);
-      const upsert = db.prepare(`INSERT INTO todoist_tasks (
+      prepareCached(db, 'DELETE FROM todoist_tasks WHERE account_id<>?').run(snapshot.accountId);
+      const existingRaw = prepareCached(db, "SELECT * FROM tasks WHERE binding_kind='todoist'").all() as Record<string, unknown>[];
+      const allTodoistRows: TaskRow[] = [];
+      const existingByExternalId = new Map<string, TaskRow>();
+      for (const raw of existingRaw) {
+        const parsed = taskRowFromSql(raw);
+        if (!parsed || parsed.binding.kind !== 'todoist') continue;
+        allTodoistRows.push(parsed);
+        if (parsed.binding.ref.accountId === snapshot.accountId) {
+          existingByExternalId.set(parsed.binding.ref.externalId, parsed);
+        }
+      }
+      const upsert = prepareCached(db, `INSERT INTO todoist_tasks (
         account_id, task_id, project_id, project_name, section_id, section_name, parent_id, content, description,
         priority, labels_json, due_on, due_at, due_time, due_string, recurring, child_order, added_at, updated_at,
         completed_at, imported_at, sync_marker
@@ -239,11 +271,11 @@ export function createTodoistStore(db: DatabaseSync) {
           task.dueTime, task.dueString, task.recurring ? 1 : 0, task.childOrder, task.addedAt, task.updatedAt,
           completedAt, fetchedAt, marker,
         );
-        upsertRow(snapshot.accountId, task, completedAt, fetchedAt);
+        upsertRow(snapshot.accountId, task, completedAt, fetchedAt, existingByExternalId);
       }
-      db.prepare('DELETE FROM todoist_tasks WHERE account_id=? AND sync_marker<>?').run(snapshot.accountId, marker);
-      retireAbsentRows(snapshot.accountId, new Set(entries.map(({ task }) => task.id)), fetchedAt);
-      db.prepare('UPDATE todoist_sync SET account_id=?, last_success_at=?, last_error=NULL WHERE id=1')
+      prepareCached(db, 'DELETE FROM todoist_tasks WHERE account_id=? AND sync_marker<>?').run(snapshot.accountId, marker);
+      retireAbsentRows(snapshot.accountId, seen, fetchedAt, allTodoistRows);
+      prepareCached(db, 'UPDATE todoist_sync SET account_id=?, last_success_at=?, last_error=NULL WHERE id=1')
         .run(snapshot.accountId, fetchedAt);
       db.exec('COMMIT');
       return entries.length;
@@ -255,17 +287,20 @@ export function createTodoistStore(db: DatabaseSync) {
 
   function markFailed(error: string, now: string): void {
     ensureSyncRow(now);
-    db.prepare('UPDATE todoist_sync SET last_error=? WHERE id=1').run(error);
+    prepareCached(db, 'UPDATE todoist_sync SET last_error=? WHERE id=1').run(error);
   }
 
   function listTasks(): StoredTodoistTask[] {
-    const accountId = text((db.prepare('SELECT account_id FROM todoist_sync WHERE id=1').get() as Record<string, unknown> | undefined)?.account_id);
+    const accountRow = prepareArrayCached(db, 'SELECT account_id FROM todoist_sync WHERE id=1').get() as unknown[] | undefined;
+    const accountId = text(accountRow?.[0]);
     if (!accountId) return [];
-    return (db.prepare('SELECT * FROM todoist_tasks WHERE account_id=? ORDER BY project_name, child_order, id').all(accountId) as Record<string, unknown>[])
-      .flatMap(row => {
-        const task = taskFromSql(row);
-        return task ? [task] : [];
-      });
+    const rows = prepareCached(db, 'SELECT * FROM todoist_tasks WHERE account_id=? ORDER BY project_name, child_order, id').all(accountId) as Record<string, unknown>[];
+    const out: StoredTodoistTask[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const task = taskFromSql(rows[i]!);
+      if (task) out.push(task);
+    }
+    return out;
   }
 
   return { status, publishSnapshot, markFailed, listTasks };

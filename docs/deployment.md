@@ -155,7 +155,7 @@ that client registration.
 
 ## SQLite and backups
 
-The workspace opens SQLite with WAL mode, full synchronous writes, and a five-second busy timeout. Keep one app replica and place the database, WAL, and shared-memory files on local disk. Do not use NFS or SMB for the live database.
+The workspace opens SQLite with WAL mode, normal synchronous writes (crash-safe in WAL), a 16 MB page cache, 64 MB mmap, and a five-second busy timeout. Keep one app replica and place the database, WAL, and shared-memory files on local disk. Do not use NFS or SMB for the live database.
 
 Back up a running database through SQLite's online backup API or `VACUUM INTO`. Validate the result with `PRAGMA quick_check`. Copying only `focus.sqlite` while WAL is active can omit recent transactions.
 

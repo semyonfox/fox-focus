@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { prepareArrayCached, prepareCached } from './db-perf.ts';
 import { parseLinearIssue, readLinearSnapshot, type LinearFailure, type LinearIssue, type LinearSnapshot } from './linear.ts';
 import type { TodoistProviderStatus, TodoistRecord } from './todoist-sync.ts';
 
@@ -38,18 +39,21 @@ export function createLinearStore(db: DatabaseSync) {
   ) STRICT;`);
 
   function row(now: string): Record<string, unknown> {
-    db.prepare('INSERT OR IGNORE INTO linear_sync (id, first_seen_at) VALUES (1, ?)').run(now);
-    return db.prepare('SELECT * FROM linear_sync WHERE id=1').get() as Record<string, unknown>;
+    prepareCached(db, 'INSERT OR IGNORE INTO linear_sync (id, first_seen_at) VALUES (1, ?)').run(now);
+    return prepareCached(db, 'SELECT * FROM linear_sync WHERE id=1').get() as Record<string, unknown>;
   }
 
   function issues(): LinearIssue[] {
-    const current = db.prepare('SELECT issues_json FROM linear_sync WHERE id=1').get() as Record<string, unknown> | undefined;
+    const current = prepareArrayCached(db, 'SELECT issues_json FROM linear_sync WHERE id=1').get() as unknown[] | undefined;
     let parsed: unknown = [];
-    try { parsed = JSON.parse(String(current?.issues_json ?? '[]')); } catch {}
-    return Array.isArray(parsed) ? parsed.flatMap(value => {
-      const issue = parseLinearIssue(value);
-      return issue ? [issue] : [];
-    }) : [];
+    try { parsed = JSON.parse(String(current?.[0] ?? '[]')); } catch {}
+    if (!Array.isArray(parsed)) return [];
+    const out: LinearIssue[] = [];
+    for (let i = 0; i < parsed.length; i += 1) {
+      const issue = parseLinearIssue(parsed[i]);
+      if (issue) out.push(issue);
+    }
+    return out;
   }
 
   return {
@@ -119,28 +123,8 @@ export function createLinearService(store: LinearStore, input: {
     return active;
   }
 
-  function providerStatus(): LinearProviderStatus {
-    const current = store.status(now().toISOString());
-    return {
-      provider: 'linear',
-      displayName: 'Linear',
-      configured: true,
-      connection: {
-        connectionId: current.viewerId ?? 'api-key', state: 'connected', scopes: [], connectedAt: current.firstSeenAt,
-        lastSyncedAt: current.lastSuccessAt, lastError: current.lastError,
-      },
-      sync: {
-        provider: 'linear', state: active ? 'syncing' : current.lastError ? 'failed' : 'idle',
-        completedAt: current.lastSuccessAt, lastError: current.lastError,
-      },
-      calendarEventCount: 0,
-      taskCount: store.issues().length,
-    };
-  }
-
-  function records(): LinearRecord[] {
-    const viewerId = store.status(now().toISOString()).viewerId ?? 'linear';
-    return store.issues().map((issue, index) => ({
+  function mapRecords(viewerId: string, list: readonly LinearIssue[]): LinearRecord[] {
+    return list.map((issue, index) => ({
       // ids only need to be unique within one overview response
       id: 1_000_000_000 + index,
       provider: 'linear',
@@ -167,7 +151,40 @@ export function createLinearService(store: LinearStore, input: {
     }));
   }
 
-  return { sync, providerStatus, records, issues: store.issues };
+  function buildStatus(current: ReturnType<LinearStore['status']>, taskCount: number): LinearProviderStatus {
+    return {
+      provider: 'linear',
+      displayName: 'Linear',
+      configured: true,
+      connection: {
+        connectionId: current.viewerId ?? 'api-key', state: 'connected', scopes: [], connectedAt: current.firstSeenAt,
+        lastSyncedAt: current.lastSuccessAt, lastError: current.lastError,
+      },
+      sync: {
+        provider: 'linear', state: active ? 'syncing' : current.lastError ? 'failed' : 'idle',
+        completedAt: current.lastSuccessAt, lastError: current.lastError,
+      },
+      calendarEventCount: 0,
+      taskCount,
+    };
+  }
+
+  function providerStatus(): LinearProviderStatus {
+    return buildStatus(store.status(now().toISOString()), store.issues().length);
+  }
+
+  function records(): LinearRecord[] {
+    const viewerId = store.status(now().toISOString()).viewerId ?? 'linear';
+    return mapRecords(viewerId, store.issues());
+  }
+
+  function overviewEntry(): { status: LinearProviderStatus; records: LinearRecord[] } {
+    const current = store.status(now().toISOString());
+    const list = store.issues();
+    return { status: buildStatus(current, list.length), records: mapRecords(current.viewerId ?? 'linear', list) };
+  }
+
+  return { sync, providerStatus, records, overviewEntry, isSyncing: () => active !== null, issues: store.issues };
 }
 
 export type LinearService = ReturnType<typeof createLinearService>;

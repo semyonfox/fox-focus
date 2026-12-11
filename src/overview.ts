@@ -18,14 +18,22 @@ export function useOverview(open: boolean): OverviewState {
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const refreshInFlight = useRef<Promise<void> | null>(null);
+  const etagRef = useRef<string | null>(null);
   const refresh = useCallback(() => {
     if (refreshInFlight.current) return refreshInFlight.current;
     setLoading(true);
     const pending = (async () => {
       try {
-        const response = await fetch('/api/v1/integrations');
+        const headers = etagRef.current ? { 'If-None-Match': etagRef.current } : undefined;
+        const response = await fetch('/api/v1/integrations', headers ? { headers } : undefined);
+        if (response.status === 304) {
+          setFailed(false);
+          return;
+        }
         const value: unknown = await response.json();
         if (!response.ok || !isOverview(value)) throw new Error('Invalid integrations response');
+        const nextEtag = response.headers.get('ETag');
+        if (nextEtag) etagRef.current = nextEtag;
         setOverview(value);
         setFailed(false);
       } catch {

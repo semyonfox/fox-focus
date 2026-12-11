@@ -51,6 +51,8 @@ import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotatio
 import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 import { areaForList, todayLinearIssues, type ImportedRecord } from './integration-model.ts';
 import { ImportedTaskRow } from './imported-task-row.tsx';
+import { projectBoards } from "./task-boards.ts";
+import { TaskBoards } from "./task-boards-view.tsx";
 import {
   answerJob,
   approveEmailSend,
@@ -81,10 +83,12 @@ import {
   isTaskRow as isRowTask,
   isTaskStatusActionRow,
   loadRows,
+  loadRowsIfModified,
   mergeTaskRows,
   parseTaskRows,
   requestTaskPlan,
   requestTaskStatus,
+  ROWS_NOT_MODIFIED,
   taskConflictFromAction,
   type TaskRowsSnapshot,
   type TaskStatusActionRow,
@@ -619,6 +623,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [inboxView, setInboxView] = useState<InboxLane | "history">("review");
   const [selectedInboxId, setSelectedInboxId] = useState<string | null>(null);
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("open");
+  const [taskLayout, setTaskLayout] = useState<"list" | "board">("board");
   const [taskQuery, setTaskQuery] = useState("");
   const [taskDueDay, setTaskDueDay] = useState<string | null>(null);
   const [rowsRetry, setRowsRetry] = useState(0);
@@ -852,16 +857,18 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       setWorkRows((current) => mergeWorkRows(current, rows));
       setWorkRowsError(false);
     };
+    const rowsEtag = { current: null as string | null };
     let lastStarted = 0;
     const refresh = () => {
       if (rowsRefresh.current) return rowsRefresh.current;
       lastStarted = Date.now();
-      const request = loadRows(controller.signal).then((value) => {
-        if (!active) return;
+      const request = loadRowsIfModified(rowsEtag, controller.signal).then((value) => {
+        if (!active || value === ROWS_NOT_MODIFIED) return;
         updateTaskRows(value);
         updateWorkRows(value);
       }).catch((error: unknown) => {
         if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
+        rowsEtag.current = null;
         updateTaskRows(null);
         updateWorkRows(null);
       }).finally(() => {
@@ -3005,6 +3012,27 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   function renderTasksView() {
+    const boards = taskLayout === "board" ? projectBoards({
+      places: providerTaskRecords,
+      tasks: shownLocalTasks.map(task => {
+        const row = taskRowById.get(task.id);
+        const binding = row?.binding;
+        return {
+          id: task.id, title: task.title, detail: taskDeadlineLabel(task, todayDate), done: task.completed, area: task.area,
+          overdue: !task.completed && Boolean(task.deadlineDate && task.deadlineDate < todayDate),
+          provider: binding?.kind === "todoist" || binding?.kind === "google" ? binding.kind : "fox",
+          externalId: binding && "ref" in binding ? binding.ref.externalId : null,
+          canToggle: isProviderTaskRow(row) && row.observed?.completionWritable === true && row.unavailableAt === null,
+        };
+      }),
+      imports: shownImportedTasks.flatMap(record => record.provider === "linear" || record.provider === "microsoft" ? [{
+        provider: record.provider, externalId: record.externalId, title: record.title, detail: record.dueOn ?? "",
+        done: record.status === "completed" || record.status === "canceled",
+        overdue: record.status !== "completed" && record.dueOn !== null && record.dueOn < todayDate,
+        project: record.containerName, column: record.sectionName ?? "", href: record.sourceUrl ?? null,
+      }] : []),
+      hermes: shownHermesTasks.map(task => ({ id: task.id, title: task.title, detail: task.source, done: task.status === "done", column: task.status })),
+    }) : [];
     return <section className="workspace-page workspace-page--tasks" aria-labelledby="tasks-heading">
       <header className="workspace-heading"><div><p className="eyebrow">Your work</p><h1 id="tasks-heading">Tasks</h1><p>Check off a task to complete it, or open it to edit the details.</p></div><button className="page-primary-action" type="button" onClick={() => openTaskComposer()}><Plus size={13} /> Add task</button></header>
       <article className="pane tasks-workspace">
@@ -3021,12 +3049,14 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           {initial && hermesBoard ? <button className="mini-action task-refresh" type="button" disabled={hermes.loading} onClick={hermes.refresh}>{hermes.loading ? "Refreshing…" : "Refresh Hermes"}</button> : null}
         </div>
         <p className="planned-note"><CalendarDays size={13} /> {plannedTaskCount ? `${plannedTaskCount} task${plannedTaskCount === 1 ? "" : "s"} planned locally.` : "Open a task to plan it."}</p>
+        <TaskBoards layout={taskLayout} onLayout={setTaskLayout} boards={boards} busyIds={busyTaskIds} onOpenTask={id => { const task = taskById.get(id); if (task) openTaskComposer(task); }} onToggleTask={id => { const task = taskById.get(id); if (task) toggleTask(task); }} onOpenHermes={id => { const task = hermesTasks.find(item => item.id === id); if (task) openHermesTaskEditor(task); }}>
         <div className="task-browser-list task-browser-list--lifeboard" id="task-browser-panel" role="region" aria-label={`${taskFilterLabel(taskFilter)} tasks`}>
           {shownLocalTasks.map((task) => renderTaskRow(task))}
           {shownHermesTasks.map((task) => <HermesTaskRow key={task.id} task={task} area={hermesTaskArea(task, data.listAreas)} busy={adoptingHermesId === task.id} onAdopt={(candidate) => void previewHermesAdoption(candidate)} />)}
           {shownImportedTasks.map((task) => <ImportedTaskRow key={`${task.provider}:${task.containerId}:${task.externalId}`} task={task} area={importedTaskArea(data.listAreas, task)} />)}
           {!shownTaskCount && (!initial || taskRows) ? <div className="empty-state"><ListTodo size={20} /><strong>{taskFilter === "done" ? "No completed tasks yet" : "Nothing in this view"}</strong><p>{taskFilter === "done" ? "Completed tasks stay here for review." : "Change the category or filters, or add a task."}</p><button className="secondary-action" type="button" onClick={() => { resetTaskFilters(); window.requestAnimationFrame(() => taskSearchRef.current?.focus()); }}>Show all tasks</button></div> : null}
         </div>
+        </TaskBoards>
       </article>
     </section>;
   }

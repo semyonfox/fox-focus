@@ -55,25 +55,48 @@ import {
 import { filterCalendarContextByDateRange } from '../src/integration-model.ts';
 import type { ImportedRecord, Provider } from './store.ts';
 import { ensureSchema } from './row-schema.ts';
+import { prepareArrayCached, prepareCached } from './db-perf.ts';
 
 export const ROW_SCHEMA_VERSION = 12;
 
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-
-function canonicalValue(value: unknown): JsonValue {
-  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (Array.isArray(value)) return value.map(canonicalValue);
-  if (typeof value === 'object') {
+function writeCanonicalJson(value: unknown): string {
+  if (value === null) return 'null';
+  const type = typeof value;
+  if (type === 'boolean') return value ? 'true' : 'false';
+  if (type === 'string') return JSON.stringify(value);
+  if (type === 'number') {
+    if (Number.isFinite(value)) return String(value);
+    throw new TypeError('Value cannot be encoded as canonical JSON');
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '[]';
+    let out = '[';
+    for (let i = 0; i < value.length; i += 1) {
+      if (i > 0) out += ',';
+      out += writeCanonicalJson(value[i]);
+    }
+    return `${out}]`;
+  }
+  if (type === 'object') {
     const record = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(record).sort().flatMap(key =>
-      record[key] === undefined ? [] : [[key, canonicalValue(record[key])]]));
+    const keys = Object.keys(record).sort();
+    let out = '{';
+    let first = true;
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i]!;
+      const item = record[key];
+      if (item === undefined) continue;
+      if (!first) out += ',';
+      first = false;
+      out += `${JSON.stringify(key)}:${writeCanonicalJson(item)}`;
+    }
+    return `${out}}`;
   }
   throw new TypeError('Value cannot be encoded as canonical JSON');
 }
 
 export function canonicalJson(value: unknown): string {
-  return JSON.stringify(canonicalValue(value));
+  return writeCanonicalJson(value);
 }
 
 export function canonicalHash(value: unknown): string {
@@ -174,35 +197,35 @@ function legacyReply(item: InboxItem): ReplyEnvelope {
 }
 
 export function taskSnapshot(row: TaskRow): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 export function planSnapshot(row: TaskPlanRow): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 function inboxSnapshot(row: InboxItemRow): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 function reminderSnapshot(row: ReminderRow): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 function briefingSnapshot(row: BriefingRow): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 function actionSnapshot(row: ActionRow): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 function draftSnapshot(row: DraftRevision): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 function jobSnapshot(row: Job): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(row)) as Record<string, unknown>;
+  return row as unknown as Record<string, unknown>;
 }
 
 export function taskRowFromSql(row: Record<string, unknown>): TaskRow | null {
@@ -671,16 +694,12 @@ export function insertChange(
   db: DatabaseSync,
   input: Omit<ChangeRow, 'seq' | 'mutationHash'> & { mutationHash?: string },
 ): number {
-  const mutationHash = input.mutationHash ?? canonicalHash({
-    actor: input.actor,
-    entityKind: input.entityKind,
-    entityId: input.entityId,
-    entityVersion: input.entityVersion,
-    operation: input.operation,
-    snapshot: input.snapshot,
-    details: input.details,
-  });
-  const result = db.prepare(`INSERT INTO changes (
+  const snapshotJson = input.snapshot === null ? null : canonicalJson(input.snapshot);
+  const detailsJson = input.details === null ? null : canonicalJson(input.details);
+  const mutationHash = input.mutationHash ?? createHash('sha256').update(
+    `{"actor":${JSON.stringify(input.actor)},"details":${detailsJson ?? 'null'},"entityId":${JSON.stringify(input.entityId)},"entityKind":${JSON.stringify(input.entityKind)},"entityVersion":${input.entityVersion},"operation":${JSON.stringify(input.operation)},"snapshot":${snapshotJson ?? 'null'}}`,
+  ).digest('base64url');
+  const result = prepareCached(db, `INSERT INTO changes (
     actor, mutation_key, mutation_hash, entity_kind, entity_id, entity_version,
     operation, snapshot_json, details_json, at
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
@@ -691,8 +710,8 @@ export function insertChange(
     input.entityId,
     input.entityVersion,
     input.operation,
-    input.snapshot === null ? null : canonicalJson(input.snapshot),
-    input.details === null ? null : canonicalJson(input.details),
+    snapshotJson,
+    detailsJson,
     input.at,
   );
   return Number(result.lastInsertRowid);
@@ -1190,41 +1209,111 @@ function asTaskCreateAction(action: ActionRow | null): TaskCreateAction | null {
 
 export function createRowStore(db: DatabaseSync) {
   function listTasks(): TaskRow[] {
-    return (db.prepare('SELECT * FROM tasks ORDER BY created_at DESC, id').all() as Record<string, unknown>[])
-      .flatMap(row => {
-        const task = taskRowFromSql(row);
-        return task ? [task] : [];
+    const rows = prepareArrayCached(
+      db,
+      `SELECT id, version, binding_kind, account_id, list_id, external_id, create_action_id, legacy_source_json,
+        title, notes, status, completed_at, do_on, parent_id, position, source_url, etag, observed_at,
+        completion_writable, unavailable_at, intent_version, origin_inbox_id, created_at, updated_at
+      FROM tasks ORDER BY created_at DESC, id`,
+    ).all();
+    const out: TaskRow[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i]!;
+      const id = r[0], version = r[1], kind = r[2], intentVersion = r[20], createdAt = r[22], updatedAt = r[23];
+      if (typeof id !== 'string' || typeof version !== 'number' || typeof kind !== 'string' ||
+        typeof intentVersion !== 'number' || typeof createdAt !== 'string' || typeof updatedAt !== 'string') continue;
+      const binding = (kind === 'google' || kind === 'todoist') && typeof r[3] === 'string' &&
+          typeof r[4] === 'string' && typeof r[5] === 'string'
+        ? { kind: kind === 'google' ? 'google' as const : 'todoist' as const, ref: { accountId: r[3], listId: r[4], externalId: r[5] } }
+        : kind === 'pending' && typeof r[3] === 'string' && typeof r[4] === 'string' && typeof r[6] === 'string'
+          ? { kind: 'pending' as const, destination: { accountId: r[3], listId: r[4] }, createActionId: r[6] }
+          : kind === 'legacy'
+            ? { kind: 'legacy' as const, source: jsonRecord(r[7]) ?? {} }
+            : null;
+      if (!binding) continue;
+      const observedAt = r[17];
+      const observed: TaskRow['observed'] = observedAt === null
+        ? null
+        : typeof r[8] === 'string' && (r[10] === 'open' || r[10] === 'completed') && typeof observedAt === 'string'
+          ? {
+              title: r[8],
+              notes: stringOrNull(r[9]),
+              status: r[10],
+              completedAt: stringOrNull(r[11]),
+              doOn: stringOrNull(r[12]),
+              parentId: stringOrNull(r[13]),
+              position: stringOrNull(r[14]),
+              sourceUrl: stringOrNull(r[15]),
+              etag: stringOrNull(r[16]),
+              observedAt,
+              completionWritable: r[18] === 1,
+            }
+          : null;
+      if (observedAt !== null && !observed) continue;
+      out.push({
+        id,
+        version,
+        binding,
+        observed,
+        unavailableAt: stringOrNull(r[19]),
+        intentVersion,
+        originInboxId: stringOrNull(r[21]),
+        createdAt,
+        updatedAt,
       });
+    }
+    return out;
   }
 
   function getTask(id: string): TaskRow | null {
-    const row = db.prepare('SELECT * FROM tasks WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    const row = prepareCached(db, 'SELECT * FROM tasks WHERE id=?').get(id) as Record<string, unknown> | undefined;
     return row ? taskRowFromSql(row) : null;
   }
 
   function listTaskPlans(): TaskPlanRow[] {
-    return (db.prepare('SELECT * FROM task_plans ORDER BY task_id').all() as Record<string, unknown>[])
-      .flatMap(row => {
-        const plan = taskPlanFromSql(row);
-        return plan ? [plan] : [];
+    const rows = prepareArrayCached(
+      db,
+      'SELECT task_id, version, priority, waiting, deadline_on, planned_on, planned_at, estimate_minutes, created_at, updated_at FROM task_plans ORDER BY task_id',
+    ).all();
+    const out: TaskPlanRow[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i]!;
+      if (typeof r[0] !== 'string' || typeof r[1] !== 'number' ||
+        (r[2] !== 'low' && r[2] !== 'medium' && r[2] !== 'high') ||
+        (r[3] !== 0 && r[3] !== 1) || typeof r[8] !== 'string' || typeof r[9] !== 'string') continue;
+      out.push({
+        taskId: r[0],
+        version: r[1],
+        priority: r[2],
+        waiting: r[3] === 1,
+        deadlineOn: stringOrNull(r[4]),
+        plannedOn: stringOrNull(r[5]),
+        plannedAt: stringOrNull(r[6]),
+        estimateMinutes: numberOrNull(r[7]),
+        createdAt: r[8],
+        updatedAt: r[9],
       });
+    }
+    return out;
   }
 
   function getTaskPlan(taskId: string): TaskPlanRow | null {
-    const row = db.prepare('SELECT * FROM task_plans WHERE task_id=?').get(taskId) as Record<string, unknown> | undefined;
+    const row = prepareCached(db, 'SELECT * FROM task_plans WHERE task_id=?').get(taskId) as Record<string, unknown> | undefined;
     return row ? taskPlanFromSql(row) : null;
   }
 
   function listInboxItems(): InboxItemRow[] {
-    return (db.prepare('SELECT * FROM inbox_items ORDER BY updated_at DESC, id').all() as Record<string, unknown>[])
-      .flatMap(row => {
-        const item = inboxRowFromSql(row);
-        return item ? [item] : [];
-      });
+    const rows = prepareCached(db, 'SELECT * FROM inbox_items ORDER BY updated_at DESC, id').all() as Record<string, unknown>[];
+    const out: InboxItemRow[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const item = inboxRowFromSql(rows[i]!);
+      if (item) out.push(item);
+    }
+    return out;
   }
 
   function getInboxItem(id: string): InboxItemRow | null {
-    const row = db.prepare('SELECT * FROM inbox_items WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    const row = prepareCached(db, 'SELECT * FROM inbox_items WHERE id=?').get(id) as Record<string, unknown> | undefined;
     return row ? inboxRowFromSql(row) : null;
   }
 
@@ -1259,35 +1348,42 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listDrafts(inboxId?: string): DraftRevision[] {
-    const rows = inboxId
-      ? db.prepare('SELECT * FROM reply_drafts WHERE inbox_id=? ORDER BY revision').all(inboxId)
-      : db.prepare('SELECT * FROM reply_drafts ORDER BY inbox_id, revision').all();
-    return (rows as Record<string, unknown>[]).flatMap(row => {
-      const draft = draftFromSql(row);
-      return draft ? [draft] : [];
-    });
+    const rows = (inboxId
+      ? prepareCached(db, 'SELECT * FROM reply_drafts WHERE inbox_id=? ORDER BY revision').all(inboxId)
+      : prepareCached(db, 'SELECT * FROM reply_drafts ORDER BY inbox_id, revision').all()) as Record<string, unknown>[];
+    const out: DraftRevision[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const draft = draftFromSql(rows[i]!);
+      if (draft) out.push(draft);
+    }
+    return out;
   }
 
   function getDraft(id: string): DraftRevision | null {
-    const row = db.prepare('SELECT * FROM reply_drafts WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    const row = prepareCached(db, 'SELECT * FROM reply_drafts WHERE id=?').get(id) as Record<string, unknown> | undefined;
     return row ? draftFromSql(row) : null;
   }
 
   function listActions(states?: readonly ActionRow['state'][]): ActionRow[] {
-    const rows = db.prepare('SELECT * FROM actions ORDER BY created_at, id').all() as Record<string, unknown>[];
-    return rows.flatMap(row => {
-      const action = actionFromSql(row);
-      return action && (!states || states.includes(action.state)) ? [action] : [];
-    });
+    if (states && states.length === 0) return [];
+    const rows = (states
+      ? prepareCached(db, `SELECT * FROM actions WHERE state IN (${states.map(() => '?').join(',')}) ORDER BY created_at, id`).all(...states)
+      : prepareCached(db, 'SELECT * FROM actions ORDER BY created_at, id').all()) as Record<string, unknown>[];
+    const out: ActionRow[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const action = actionFromSql(rows[i]!);
+      if (action) out.push(action);
+    }
+    return out;
   }
 
   function getAction(id: string): ActionRow | null {
-    const row = db.prepare('SELECT * FROM actions WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    const row = prepareCached(db, 'SELECT * FROM actions WHERE id=?').get(id) as Record<string, unknown> | undefined;
     return row ? actionFromSql(row) : null;
   }
 
   function unsettledEmailSend(inboxId: string): ActionRow | null {
-    const row = db.prepare(`SELECT * FROM actions
+    const row = prepareCached(db, `SELECT * FROM actions
       WHERE kind='email-send' AND inbox_id=? AND state IN ('queued', 'running', 'unknown')
       ORDER BY created_at DESC, id DESC LIMIT 1`).get(inboxId) as Record<string, unknown> | undefined;
     const action = row ? actionFromSql(row) : null;
@@ -1295,55 +1391,63 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listJobs(includeSettled = true): Job[] {
-    const rows = includeSettled
-      ? db.prepare('SELECT * FROM jobs ORDER BY updated_at DESC, id').all()
-      : db.prepare("SELECT * FROM jobs WHERE state<>'settled' ORDER BY updated_at DESC, id").all();
-    return (rows as Record<string, unknown>[]).flatMap(row => {
-      const job = jobFromSql(row);
-      return job ? [job] : [];
-    });
+    const rows = (includeSettled
+      ? prepareCached(db, 'SELECT * FROM jobs ORDER BY updated_at DESC, id').all()
+      : prepareCached(db, "SELECT * FROM jobs WHERE state<>'settled' ORDER BY updated_at DESC, id").all()) as Record<string, unknown>[];
+    const out: Job[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const job = jobFromSql(rows[i]!);
+      if (job) out.push(job);
+    }
+    return out;
   }
 
   function getJob(id: string): Job | null {
-    const row = db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    const row = prepareCached(db, 'SELECT * FROM jobs WHERE id=?').get(id) as Record<string, unknown> | undefined;
     return row ? jobFromSql(row) : null;
   }
 
   function listJobUpdates(jobId?: string): JobUpdate[] {
-    const rows = jobId
-      ? db.prepare('SELECT * FROM job_updates WHERE job_id=? ORDER BY seq').all(jobId)
-      : db.prepare('SELECT * FROM job_updates ORDER BY seq').all();
-    return (rows as Record<string, unknown>[]).flatMap(row => {
-      const update = jobUpdateFromSql(row);
-      return update ? [update] : [];
-    });
+    const rows = (jobId
+      ? prepareCached(db, 'SELECT * FROM job_updates WHERE job_id=? ORDER BY seq').all(jobId)
+      : prepareCached(db, 'SELECT * FROM job_updates ORDER BY seq').all()) as Record<string, unknown>[];
+    const out: JobUpdate[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const update = jobUpdateFromSql(rows[i]!);
+      if (update) out.push(update);
+    }
+    return out;
   }
 
   function listReminders(): ReminderRow[] {
-    return (db.prepare('SELECT * FROM reminders WHERE fire_at IS NOT NULL ORDER BY fire_at, id').all() as Record<string, unknown>[])
-      .flatMap(row => {
-        const reminder = reminderFromSql(row);
-        return reminder ? [reminder] : [];
-      });
+    const rows = prepareCached(db, 'SELECT * FROM reminders WHERE fire_at IS NOT NULL ORDER BY fire_at, id').all() as Record<string, unknown>[];
+    const out: ReminderRow[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const reminder = reminderFromSql(rows[i]!);
+      if (reminder) out.push(reminder);
+    }
+    return out;
   }
 
   function getReminder(id: string): ReminderRow | null {
-    const row = db.prepare('SELECT * FROM reminders WHERE id=? AND fire_at IS NOT NULL')
+    const row = prepareCached(db, 'SELECT * FROM reminders WHERE id=? AND fire_at IS NOT NULL')
       .get(id) as Record<string, unknown> | undefined;
     return row ? reminderFromSql(row) : null;
   }
 
   function getBriefing(day: string): BriefingRow | null {
-    const row = db.prepare('SELECT * FROM briefings WHERE day=?').get(day) as Record<string, unknown> | undefined;
+    const row = prepareCached(db, 'SELECT * FROM briefings WHERE day=?').get(day) as Record<string, unknown> | undefined;
     return row ? briefingFromSql(row) : null;
   }
 
   function listBriefings(): BriefingRow[] {
-    return (db.prepare('SELECT * FROM briefings ORDER BY day DESC').all() as Record<string, unknown>[])
-      .flatMap(row => {
-        const briefing = briefingFromSql(row);
-        return briefing ? [briefing] : [];
-      });
+    const rows = prepareCached(db, 'SELECT * FROM briefings ORDER BY day DESC').all() as Record<string, unknown>[];
+    const out: BriefingRow[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const briefing = briefingFromSql(rows[i]!);
+      if (briefing) out.push(briefing);
+    }
+    return out;
   }
 
   function upsertBriefing(
@@ -1398,11 +1502,13 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listSyncStates(): SyncStateRow[] {
-    return (db.prepare('SELECT * FROM sync_state ORDER BY provider, resource_kind, container_name, container_id').all() as Record<string, unknown>[])
-      .flatMap(row => {
-        const state = syncStateFromSql(row);
-        return state ? [state] : [];
-      });
+    const rows = prepareCached(db, 'SELECT * FROM sync_state ORDER BY provider, resource_kind, container_name, container_id').all() as Record<string, unknown>[];
+    const out: SyncStateRow[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const state = syncStateFromSql(rows[i]!);
+      if (state) out.push(state);
+    }
+    return out;
   }
 
   function updateTaskPlan(taskId: string, expectedVersion: number, input: Omit<TaskPlanRow, 'taskId' | 'version' | 'createdAt' | 'updatedAt'>, now: string): TaskPlanRow | null {
@@ -2064,11 +2170,35 @@ export function createRowStore(db: DatabaseSync) {
           }
         }
       }
-      for (const record of input.records) {
-        const previousProvider = db.prepare(`SELECT title, status, starts_at, ends_at, starts_on, ends_on,
+      const existingGoogleTasks = new Map<string, TaskRow>();
+      let legacyTaskRows: Record<string, unknown>[] | null = null;
+      if (input.provider === 'google' && input.resourceKind === 'task-list') {
+        const existingGoogleRaw = prepareCached(
+          db,
+          "SELECT * FROM tasks WHERE binding_kind='google' AND account_id=? AND list_id=?",
+        ).all(input.accountId, input.containerId) as Record<string, unknown>[];
+        for (const raw of existingGoogleRaw) {
+          const parsed = taskRowFromSql(raw);
+          if (parsed && parsed.binding.kind === 'google') {
+            existingGoogleTasks.set(parsed.binding.ref.externalId, parsed);
+          }
+        }
+      }
+      const prevCalendarStmt = prepareCached(
+        db,
+        `SELECT title, status, starts_at, ends_at, starts_on, ends_on,
           all_day, due_on, completed_at, source_updated_at, source_version, source_url, notes, parent_id, position
-          FROM provider_records WHERE provider=? AND kind=? AND account_id=? AND container_id=? AND external_id=?`)
-          .get(record.provider, record.kind, input.accountId, record.containerId, record.externalId) as Record<string, unknown> | undefined;
+          FROM provider_records WHERE provider=? AND kind=? AND account_id=? AND container_id=? AND external_id=?`,
+      );
+      const updateGoogleTaskStmt = prepareCached(
+        db,
+        `UPDATE tasks SET version=?, title=?, notes=?, status=?, completed_at=?, do_on=?, parent_id=?,
+          position=?, source_url=?, etag=?, observed_at=?, completion_writable=?, unavailable_at=NULL, updated_at=? WHERE id=?`,
+      );
+      for (const record of input.records) {
+        const previousProvider = record.kind === 'calendar_event'
+          ? prevCalendarStmt.get(record.provider, record.kind, input.accountId, record.containerId, record.externalId) as Record<string, unknown> | undefined
+          : undefined;
         upsertProvider.run(
           record.provider, input.accountId, input.connectionGeneration, record.kind, record.containerId, record.containerName,
           record.externalId, record.title, record.status, record.startsAt, record.endsAt, record.startsOn,
@@ -2093,21 +2223,19 @@ export function createRowStore(db: DatabaseSync) {
             allDay: record.allDay,
             updatedAt: record.sourceUpdatedAt,
           };
-          const previousSnapshot = previousProvider ? {
-            source: snapshot.source,
-            title: previousProvider.title,
-            startsAt: stringOrNull(previousProvider.starts_at),
-            endsAt: stringOrNull(previousProvider.ends_at),
-            startsOn: stringOrNull(previousProvider.starts_on),
-            endsOn: stringOrNull(previousProvider.ends_on),
-            allDay: previousProvider.all_day === 1,
-            updatedAt: stringOrNull(previousProvider.source_updated_at),
-          } : null;
-          if (canonicalJson(previousSnapshot) !== canonicalJson(snapshot)) {
+          const calendarChanged = !previousProvider ||
+            previousProvider.title !== record.title ||
+            stringOrNull(previousProvider.starts_at) !== record.startsAt ||
+            stringOrNull(previousProvider.ends_at) !== record.endsAt ||
+            stringOrNull(previousProvider.starts_on) !== record.startsOn ||
+            stringOrNull(previousProvider.ends_on) !== record.endsOn ||
+            (previousProvider.all_day === 1) !== record.allDay ||
+            stringOrNull(previousProvider.source_updated_at) !== record.sourceUpdatedAt;
+          if (calendarChanged) {
             const entityId = `${record.provider}:${input.accountId}:${record.containerId}:${record.externalId}`;
-            const versionRow = db.prepare("SELECT COALESCE(MAX(entity_version), 0) AS version FROM changes WHERE entity_kind='calendar' AND entity_id=?")
-              .get(entityId) as Record<string, unknown>;
-            const version = (typeof versionRow.version === 'number' ? versionRow.version : 0) + 1;
+            const versionRow = prepareArrayCached(db, "SELECT COALESCE(MAX(entity_version), 0) FROM changes WHERE entity_kind='calendar' AND entity_id=?")
+              .get(entityId);
+            const version = (typeof versionRow?.[0] === 'number' ? versionRow[0] : 0) + 1;
             insertChange(db, {
               actor: 'provider', mutationKey: `provider-calendar:${entityId}:${version}`, entityKind: 'calendar',
               entityId, entityVersion: version, operation: 'upsert', snapshot,
@@ -2117,9 +2245,7 @@ export function createRowStore(db: DatabaseSync) {
         }
         if (input.provider !== 'google' || record.kind !== 'task') continue;
         if (withheldCreateExternalIds.has(record.externalId)) continue;
-        const existingRow = db.prepare(`SELECT * FROM tasks WHERE binding_kind='google' AND account_id=? AND list_id=? AND external_id=?`)
-          .get(input.accountId, record.containerId, record.externalId) as Record<string, unknown> | undefined;
-        const existing = existingRow ? taskRowFromSql(existingRow) : null;
+        const existing = existingGoogleTasks.get(record.externalId) ?? null;
         const observed: NonNullable<TaskRow['observed']> = {
           title: record.title,
           notes: record.notes ?? null,
@@ -2134,15 +2260,16 @@ export function createRowStore(db: DatabaseSync) {
           completionWritable: record.completionWritable ?? true,
         };
         if (!existing) {
+          legacyTaskRows ??= prepareCached(db, "SELECT * FROM tasks WHERE binding_kind='legacy'").all() as Record<string, unknown>[];
           const legacy = linkedLegacyTask(
-            db.prepare("SELECT * FROM tasks WHERE binding_kind='legacy'").all() as Record<string, unknown>[],
+            legacyTaskRows,
             input.accountId,
             record.containerId,
             record.externalId,
           );
           if (legacy) {
             const version = legacy.version + 1;
-            db.prepare(`UPDATE tasks SET version=?, binding_kind='google', account_id=?, list_id=?, external_id=?,
+            prepareCached(db, `UPDATE tasks SET version=?, binding_kind='google', account_id=?, list_id=?, external_id=?,
               create_action_id=NULL, legacy_source_json=NULL, title=?, notes=?, status=?, completed_at=?, do_on=?,
               parent_id=?, position=?, source_url=?, etag=?, observed_at=?, completion_writable=?, unavailable_at=NULL,
               updated_at=? WHERE id=?`).run(
@@ -2151,8 +2278,10 @@ export function createRowStore(db: DatabaseSync) {
               observed.sourceUrl, observed.etag, observed.observedAt, observed.completionWritable ? 1 : 0,
               input.fetchedAt, legacy.id,
             );
+            legacyTaskRows = null;
             const next = getTask(legacy.id);
             if (!next) throw new Error('Bound task disappeared');
+            existingGoogleTasks.set(record.externalId, next);
             insertChange(db, {
               actor: 'provider', mutationKey: `provider:${input.accountId}:${record.containerId}:${record.externalId}:bind:${version}`,
               entityKind: 'task', entityId: legacy.id, entityVersion: version, operation: 'transition',
@@ -2162,17 +2291,22 @@ export function createRowStore(db: DatabaseSync) {
           }
         }
         if (existing) {
-          const unchanged = canonicalJson(existing.observed) === canonicalJson(observed) && existing.unavailableAt === null;
+          const prev = existing.observed;
+          const unchanged = existing.unavailableAt === null && prev !== null &&
+            prev.title === observed.title && prev.notes === observed.notes && prev.status === observed.status &&
+            prev.completedAt === observed.completedAt && prev.doOn === observed.doOn &&
+            prev.parentId === observed.parentId && prev.position === observed.position &&
+            prev.sourceUrl === observed.sourceUrl && prev.etag === observed.etag &&
+            prev.completionWritable === observed.completionWritable;
           if (unchanged) continue;
           const version = existing.version + 1;
-          db.prepare(`UPDATE tasks SET version=?, title=?, notes=?, status=?, completed_at=?, do_on=?, parent_id=?,
-            position=?, source_url=?, etag=?, observed_at=?, completion_writable=?, unavailable_at=NULL, updated_at=? WHERE id=?`).run(
+          updateGoogleTaskStmt.run(
             version, observed.title, observed.notes, observed.status, observed.completedAt, observed.doOn,
             observed.parentId, observed.position, observed.sourceUrl, observed.etag, observed.observedAt,
             observed.completionWritable ? 1 : 0, input.fetchedAt, existing.id,
           );
-          const next = getTask(existing.id);
-          if (!next) throw new Error('Imported task disappeared');
+          const next: TaskRow = { ...existing, version, observed, unavailableAt: null, updatedAt: input.fetchedAt };
+          existingGoogleTasks.set(record.externalId, next);
           insertChange(db, {
             actor: 'provider', mutationKey: `provider:${input.accountId}:${record.containerId}:${record.externalId}:${version}`,
             entityKind: 'task', entityId: existing.id, entityVersion: version, operation: 'upsert',
@@ -2329,9 +2463,30 @@ export function createRowStore(db: DatabaseSync) {
           : null;
         if (taskId) actionByTask.set(taskId, action);
       }
-      const tasks = listTasks().flatMap(task => {
+      const googleListNames = new Map<string, string>();
+      for (const row of prepareArrayCached(
+        db,
+        "SELECT account_id, container_id, container_name FROM sync_state WHERE provider='google' AND resource_kind='task-list'",
+      ).all()) {
+        if (typeof row[0] === 'string' && typeof row[1] === 'string' && typeof row[2] === 'string') {
+          googleListNames.set(`${row[0]}\0${row[1]}`, row[2]);
+        }
+      }
+      const todoistProjectNames = new Map<string, string>();
+      try {
+        for (const row of prepareArrayCached(
+          db,
+          'SELECT DISTINCT account_id, project_id, project_name FROM todoist_tasks',
+        ).all()) {
+          if (typeof row[0] === 'string' && typeof row[1] === 'string' && typeof row[2] === 'string') {
+            todoistProjectNames.set(`${row[0]}\0${row[1]}`, row[2]);
+          }
+        }
+      } catch {}
+      const tasks: TaskWithPlan[] = [];
+      for (const task of listTasks()) {
         const plan = plans.get(task.id);
-        if (!plan) return [];
+        if (!plan) continue;
         const legacyArea = task.binding.kind === 'legacy' && typeof task.binding.source.area === 'string'
           ? task.binding.source.area as Area
           : null;
@@ -2339,18 +2494,13 @@ export function createRowStore(db: DatabaseSync) {
           : task.binding.kind === 'pending' ? task.binding.destination : null;
         const provider = task.binding.kind === 'todoist' ? 'todoist' : 'google';
         const listName = listRef
-          ? db.prepare(provider === 'todoist'
-            ? 'SELECT project_name AS container_name FROM todoist_tasks WHERE account_id=? AND project_id=? LIMIT 1'
-            : `SELECT container_name FROM sync_state
-              WHERE provider='google' AND resource_kind='task-list' AND account_id=? AND container_id=? LIMIT 1`)
-              .get(listRef.accountId, listRef.listId) as Record<string, unknown> | undefined
+          ? (provider === 'todoist' ? todoistProjectNames : googleListNames).get(`${listRef.accountId}\0${listRef.listId}`)
           : undefined;
         const area = legacyArea ?? (listRef
-          ? areaForList(workspace.listAreas, provider, listRef.listId,
-              typeof listName?.container_name === 'string' ? listName.container_name : listRef.listId)
+          ? areaForList(workspace.listAreas, provider, listRef.listId, listName ?? listRef.listId)
           : 'Personal');
-        return [{ task, plan, area, pendingAction: actionByTask.get(task.id) ?? null }];
-      });
+        tasks.push({ task, plan, area, pendingAction: actionByTask.get(task.id) ?? null });
+      }
       const draftMap = new Map(listDrafts().map(draft => [draft.id, draft]));
       const inbox = listInboxItems().map(item => ({ item, draft: item.currentDraftId ? draftMap.get(item.currentDraftId) ?? null : null }));
       const providerCalendar = (db.prepare(`SELECT title, starts_at, ends_at, starts_on, ends_on, all_day,
@@ -2726,22 +2876,37 @@ export function createRowStore(db: DatabaseSync) {
         : []);
   }
 
+  function migratedHermesTaskIds(boardSlug: string): Set<string> {
+    const ids = new Set<string>();
+    if (!boardSlug || boardSlug.length > 200) return ids;
+    const rows = prepareArrayCached(
+      db,
+      `SELECT payload_json FROM actions
+       WHERE kind='task-migration' AND state IN ('queued', 'running', 'unknown', 'succeeded', 'failed', 'conflict')`,
+    ).all();
+    for (let i = 0; i < rows.length; i += 1) {
+      const payload = jsonRecord(rows[i]![0]);
+      if (!payload) continue;
+      const src = jsonRecordValue(payload.source);
+      if (src?.kind === 'hermes' && src.boardSlug === boardSlug && typeof src.taskId === 'string') ids.add(src.taskId);
+      if (boardSlug === 'personal-tasks') {
+        const snap = jsonRecordValue(payload.sourceSnapshot);
+        const rel = jsonRecordValue(snap?.relatedHermes);
+        if (typeof rel?.id === 'string') ids.add(rel.id);
+      }
+      if (Array.isArray(payload.sourceAliases)) {
+        for (const alias of payload.sourceAliases) {
+          const item = jsonRecordValue(alias);
+          if (item?.kind === 'hermes' && item.boardSlug === boardSlug && typeof item.taskId === 'string') ids.add(item.taskId);
+        }
+      }
+    }
+    return ids;
+  }
+
   function isHermesTaskCoveredByMigration(boardSlug: string, taskId: string): boolean {
     if (!boardSlug || !taskId || boardSlug.length > 200 || taskId.length > 200) return false;
-    return Boolean(db.prepare(`SELECT 1 FROM actions
-      WHERE kind='task-migration' AND state IN ('queued', 'running', 'unknown', 'succeeded', 'failed', 'conflict')
-        AND (
-          (json_extract(payload_json, '$.source.kind')='hermes'
-            AND json_extract(payload_json, '$.source.boardSlug')=?
-            AND json_extract(payload_json, '$.source.taskId')=?)
-          OR (?='personal-tasks' AND json_extract(payload_json, '$.sourceSnapshot.relatedHermes.id')=?)
-          OR EXISTS (
-            SELECT 1 FROM json_each(actions.payload_json, '$.sourceAliases') AS alias
-            WHERE json_extract(alias.value, '$.kind')='hermes'
-              AND json_extract(alias.value, '$.boardSlug')=?
-              AND json_extract(alias.value, '$.taskId')=?
-          )
-        ) LIMIT 1`).get(boardSlug, taskId, boardSlug, taskId, boardSlug, taskId));
+    return migratedHermesTaskIds(boardSlug).has(taskId);
   }
 
   function updateMigrationPlan(taskId: string, desired: TaskMigrationPreviewItem['plan'], now: string, actionId: string): void {
@@ -4487,6 +4652,7 @@ export function createRowStore(db: DatabaseSync) {
     recoverExpiredEmailSendActions,
     migrationActions,
     listTaskMigrationRuns,
+    migratedHermesTaskIds,
     isHermesTaskCoveredByMigration,
     approveTaskMigration,
     queueTaskCreateAction,

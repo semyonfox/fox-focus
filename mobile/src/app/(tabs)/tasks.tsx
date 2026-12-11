@@ -1,6 +1,7 @@
 import type { TaskRow } from "@shared/row-model";
 import { useState } from "react";
 import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import { ProjectBoards } from "@/components/boards";
 import { NewTask } from "@/components/new-task";
 import { TaskItem } from "@/components/rows";
 import { DockScene } from "@/components/dock";
@@ -15,6 +16,7 @@ export default function Tasks() {
   const { rows, loading, refresh, connection, ready, actionError, error, loadedAt } = useStore();
   const dock = useDock();
   const [view, setView] = useState<"open" | "done">("open");
+  const [layout, setLayout] = useState<"board" | "list">("board");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const needle = query.trim().toLowerCase();
@@ -29,7 +31,7 @@ export default function Tasks() {
       <SectionList
         style={styles.list}
         contentContainerStyle={styles.content}
-        sections={sections}
+        sections={layout === "board" ? [] : sections}
         keyExtractor={task => task.id}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
@@ -42,16 +44,19 @@ export default function Tasks() {
             {error ? <T tone="amber" accessibilityRole="alert">{error}. Pull down to retry reading tasks.</T> : null}
             {adding ? <NewTask onClose={() => setAdding(false)} /> : null}
             <View style={styles.chips}>
+              <Chip label="Boards" on={layout === "board"} onPress={() => setLayout("board")} />
+              <Chip label="List" on={layout === "list"} onPress={() => setLayout("list")} />
               <Chip label="Open" on={view === "open"} onPress={() => setView("open")} />
               <Chip label="Done" on={view === "done"} onPress={() => setView("done")} />
               {!adding && connection ? <View style={styles.add}><Button label="Add task" tone="primary" onPress={() => setAdding(true)} /></View> : null}
             </View>
+            {layout === "board" ? <ProjectBoards records={rows.taskRecords} needle={query} view={view} /> : null}
             <Field label="Search task titles" value={query} onChangeText={setQuery} placeholder="Search" autoCorrect={false} returnKeyType="search" />
           </View>
         }
         renderSectionHeader={({ section }) => <Section title={section.title} count={section.data.length} />}
         renderItem={({ item }) => <TaskItem task={item} />}
-        ListEmptyComponent={ready && !connection
+        ListEmptyComponent={layout === "board" ? undefined : ready && !connection
           ? <ConnectPrompt />
           : <T size="small" tone="faint" style={styles.empty}>{!ready || loading && !loadedAt ? "Loading tasks…" : error && !loadedAt ? "Tasks unavailable · pull down to retry" : needle ? "No matches" : "Nothing here"}</T>}
       />
