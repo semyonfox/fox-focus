@@ -70,7 +70,13 @@ const integrationConfig = integrationConfigFromEnvironment();
 const integrations = integrationConfig ? createIntegrationService(store, integrationConfig) : undefined;
 const todoistToken = todoistTokenFromEnvironment();
 const todoist = todoistToken ? createTodoistService(store.todoist, { token: todoistToken }) : undefined;
-const actionWorker = createTaskStatusActionWorker(store, integrations ?? {
+const actionWorker = createTaskStatusActionWorker(store, {
+  updateTodoistTaskCompletion: todoist?.updateTodoistTaskCompletion ?? (async () => ({
+    outcome: 'failed',
+    notice: 'Todoist is not configured.',
+    retryable: false,
+  })),
+  ...integrations ?? {
   updateGoogleTaskCompletion: async () => ({
     outcome: 'failed',
     notice: 'Google Tasks is not configured.',
@@ -85,6 +91,7 @@ const actionWorker = createTaskStatusActionWorker(store, integrations ?? {
     outcome: 'unknown',
     notice: 'Google Tasks is not configured. Reconnect the original account to reconcile this create.',
   }),
+  },
 });
 const anthropicKeyPath = process.env.ANTHROPIC_API_KEY_FILE;
 let agentWorker: AgentWorker | undefined;

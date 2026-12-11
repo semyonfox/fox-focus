@@ -5,7 +5,7 @@ type Instant = string;
 type DateOnly = string;
 type TaskStatus = "open" | "completed";
 
-type GoogleTaskRef = {
+type TaskRef = {
   accountId: string;
   listId: string;
   externalId: string;
@@ -16,8 +16,10 @@ export type TaskRow = {
   version: number;
   binding:
     | { kind: "legacy"; source: Record<string, unknown> }
-    | { kind: "pending"; destination: Omit<GoogleTaskRef, "externalId">; createActionId: string }
-    | { kind: "google"; ref: GoogleTaskRef };
+    | { kind: "pending"; destination: Omit<TaskRef, "externalId">; createActionId: string }
+    | { kind: "google"; ref: TaskRef }
+    // listId is the Todoist project
+    | { kind: "todoist"; ref: TaskRef };
   observed: {
     title: string;
     notes: string | null;
@@ -128,8 +130,10 @@ export type TaskCreateInput = {
 
 export type TaskStatusPayload = {
   kind: "task-status";
+  // absent means Google
+  provider?: "todoist";
   taskId: string;
-  target: GoogleTaskRef;
+  target: TaskRef;
   expectedTaskVersion: number;
   intentVersion: number;
   expectedEtag: string | null;

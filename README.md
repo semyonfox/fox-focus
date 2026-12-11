@@ -22,7 +22,7 @@ An owner checkbox click approves completing or reopening the displayed Google ta
 
 Email sending is off by default. When enabled, the owner approves one immutable reply envelope; Hermes builds MIME and returns a receipt bound to the stored payload hash. An uncertain send becomes reconciliation-only and can never be resent by Fox Focus.
 
-Fox Focus has no provider delete, Google move or clear, calendar write, Microsoft or Todoist write, Canvas submission, direct Gmail access or Hermes database write path. Fox can settle its own thread when the owner says the work is finished.
+Fox Focus has no provider delete, Google move or clear, calendar write, Microsoft write, Todoist write other than an approved complete or reopen, Canvas submission, direct Gmail access or Hermes database write path. Fox can settle its own thread when the owner says the work is finished.
 
 ## What is implemented
 
@@ -35,7 +35,7 @@ Fox Focus has no provider delete, Google move or clear, calendar write, Microsof
 - Guarded email-send actions with exact envelopes, deterministic hashes, receipts, and unknown-outcome reconciliation. `EMAIL_SEND_ENABLED` defaults off.
 - Expiring news and event briefings on Today. Save as task uses normal Google creation; Remind me also creates a local timed reminder.
 - Read-only Google Calendar, Microsoft Calendar, and Microsoft To Do adapters. Microsoft controls stay hidden from daily views while unconfigured.
-- A read-only Todoist adapter. It imports projects, sections, and active tasks with an API token, shows them in Tasks, and lists due and overdue ones on Today. It stays hidden until a token is mounted.
+- Native Todoist tasks. An API token imports projects, sections, active tasks and the last 30 days of completions as Fox Focus task rows with their own plans. The checkbox completes or reopens a task in Todoist after a readback. It stays hidden until a token is mounted.
 - An owner-facing, resumable migration preview for native Fox tasks and `personal-tasks` board items. It is built and fixture-tested, not run against live data.
 - Fox, an in-process Claude assistant that reads context, asks one question at a time and settles its own thread on the owner's word. It stays off until an API key file is mounted.
 - An optional owner-token `/mcp` endpoint for local Inbox and thread work from any MCP client.

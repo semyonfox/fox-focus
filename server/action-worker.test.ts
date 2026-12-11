@@ -18,9 +18,12 @@ import { openStore, type Store } from './store.ts';
 const FIRST_OBSERVATION = '2026-09-14T09:00:00.000Z';
 const OWNER_CLICK = '2026-09-14T10:00:00.000Z';
 
-const unusedTaskCreateExecutor: TaskCreateExecutor = {
-  createGoogleTask: async () => ({ outcome: 'failed', notice: 'unused', retryable: false }),
-  reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
+const unused = async () => ({ outcome: 'failed' as const, notice: 'unused', retryable: false });
+const unknown = async () => ({ outcome: 'unknown' as const, notice: 'unused' });
+const unusedTaskCreateExecutor: TaskCreateExecutor & Pick<TaskActionExecutor, 'updateTodoistTaskCompletion'> = {
+  updateTodoistTaskCompletion: unused,
+  createGoogleTask: unused,
+  reconcileGoogleTaskCreate: unknown,
 };
 
 function addGoogleTask(store: Store) {
@@ -129,13 +132,7 @@ function actionAfterCreateSettlement(
   };
 }
 
-const unusedTaskStatusExecutor: Pick<TaskActionExecutor, 'updateGoogleTaskCompletion'> = {
-  updateGoogleTaskCompletion: async () => ({
-    outcome: 'failed',
-    notice: 'unused',
-    retryable: false,
-  }),
-};
+const unusedTaskStatusExecutor = { updateTodoistTaskCompletion: unused, updateGoogleTaskCompletion: unused };
 
 type TaskCreateReadback = Extract<TaskCreateExecutionResult, { outcome: 'succeeded' }>['current'];
 
@@ -443,7 +440,7 @@ test('task create worker sends the approved payload once and stores the verified
         current: createdTaskReadback(),
       };
     },
-    reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
+    reconcileGoogleTaskCreate: unknown,
   }, { now: () => new Date(OWNER_CLICK) });
 
   const settled = await worker.runOnce();
@@ -540,7 +537,7 @@ test('a create readback without an ETag stays unknown and retains its candidate 
       externalId: 'unverified-google-task',
       current: createdTaskReadback(null, null),
     }),
-    reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
+    reconcileGoogleTaskCreate: unknown,
   }, { now: () => new Date(OWNER_CLICK) });
 
   await worker.runOnce();

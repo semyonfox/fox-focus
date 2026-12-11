@@ -541,7 +541,7 @@ export function createApp(
     if (!isTaskStatusInput(body)) return c.json({ error: 'Invalid task status' }, 400);
     const result = store.queueTaskStatusAction(c.req.param('taskId'), body.version, body.state, now().toISOString());
     if (result.outcome === 'not_found') return c.json({ error: 'Task not found' }, 404);
-    if (result.outcome === 'read_only') return c.json({ error: 'This task cannot be changed in Google Tasks', task: result.task }, 422);
+    if (result.outcome === 'read_only') return c.json({ error: 'This task cannot be changed at its source', task: result.task }, 422);
     if (result.outcome === 'conflict') return c.json({ error: 'Task changed', current: result.task }, 409);
     options.actionWorker?.kick();
     return c.json({ action: result.action, task: result.task }, 202);

@@ -152,8 +152,8 @@ function isActionPayload(value: unknown): value is ActionRow["payload"] {
       typeof value.title === "string" && typeof value.notes === "string" && (value.doOn === null || isDateKey(value.doOn));
   }
   if (value.kind === "task-status") {
-    return typeof value.taskId === "string" && isRecord(value.target) && typeof value.target.accountId === "string" &&
-      typeof value.target.listId === "string" && typeof value.target.externalId === "string" &&
+    return typeof value.taskId === "string" && (value.provider === undefined || value.provider === "todoist") &&
+      isRecord(value.target) && typeof value.target.externalId === "string" && isDestination(value.target) &&
       isPositiveVersion(value.expectedTaskVersion) && typeof value.intentVersion === "number" &&
       Number.isSafeInteger(value.intentVersion) && value.intentVersion >= 1 && isNullableString(value.expectedEtag) &&
       (value.before === "open" || value.before === "completed") && (value.after === "open" || value.after === "completed");

@@ -177,13 +177,6 @@ function isImportedRecord(value: unknown): value is ImportedRecord {
     (value.dueTime === undefined || value.dueTime === null || isTimeValue(value.dueTime));
 }
 
-export function dueTodoistTasks(records: readonly ImportedRecord[], today: string): ImportedRecord[] {
-  return records
-    .filter(record => record.provider === 'todoist' && record.status !== 'completed' && record.dueOn !== null && record.dueOn <= today)
-    .sort((first, second) => (first.dueOn ?? '').localeCompare(second.dueOn ?? '') ||
-      (second.priority ?? 1) - (first.priority ?? 1) || (first.dueTime ?? '99').localeCompare(second.dueTime ?? '99'));
-}
-
 export function isOverview(value: unknown): value is Overview {
   return isRecord(value) && Array.isArray(value.providers) && value.providers.every(isProviderStatus) &&
     Array.isArray(value.records) && value.records.every(isImportedRecord);

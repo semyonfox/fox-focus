@@ -67,7 +67,7 @@ export default function TaskScreen() {
       <T size="title" bold>{title}</T>
       <Panel>{facts.map(fact => <Fact key={fact.label} label={fact.label} value={fact.value} />)}</Panel>
       {task.observed?.notes ? <Panel><T size="small" tone="muted">{task.observed.notes}</T></Panel> : null}
-      {isStuck(action) ? <T size="small" tone="amber" style={styles.gap}>{action?.error ?? "Google didn't take that change"}</T> : null}
+      {isStuck(action) ? <T size="small" tone="amber" style={styles.gap}>{action?.error ?? "The source didn't take that change"}</T> : null}
 
       {plan ? (
         <View style={styles.chips}>

@@ -1147,5 +1147,6 @@ test("server code sends no provider write beyond the approved ones", () => {
     "providers.ts POST",
     "providers.ts PATCH",
     "todoist.ts GET",
+    "todoist.ts POST",
   ]);
 });

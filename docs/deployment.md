@@ -66,7 +66,7 @@ Compose mounts the file read-only at `/run/secrets/fox-focus/anthropic-api-key` 
 
 ## Todoist
 
-The read-only Todoist import stays off and hidden until you mount a personal API token file:
+Todoist stays off and hidden until you mount a personal API token file:
 
 ```dotenv
 TODOIST_API_TOKEN_FILE_HOST=/absolute/private/todoist-token

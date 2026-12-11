@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { createTaskStatusActionWorker } from './action-worker.ts';
 import { createApp } from './app.ts';
 import { openStore } from './store.ts';
 import { parseTodoistDue, readTodoistSnapshot } from './todoist.ts';
@@ -38,8 +39,9 @@ function todoist(pages: Record<string, Array<Response | (() => Response)>>) {
   return { fetch, requests };
 }
 
-function snapshotPages(tasks: unknown[], user = 'user-1') {
+function snapshotPages(tasks: unknown[], user = 'user-1', completed: unknown[] = []) {
   return {
+    '/api/v1/tasks/completed/by_completion_date': [json({ items: completed, next_cursor: null })],
     '/api/v1/user': [json({ id: user })],
     '/api/v1/projects': [json({ results: [{ id: 'p1', name: 'Personal' }], next_cursor: null })],
     '/api/v1/sections': [json({ results: [{ id: 's1', project_id: 'p1', name: 'Errands' }], next_cursor: null })],
@@ -94,35 +96,141 @@ test('one malformed Todoist task or a repeated cursor fails the snapshot instead
   assert.deepEqual(await readTodoistSnapshot({ token, fetch: looping.fetch }), { ok: false, failure: 'invalid-response' });
 });
 
-test('a failed Todoist refresh keeps the last snapshot and a later snapshot removes tasks that left it', async () => {
+const NOW = new Date('2026-12-11T10:00:00Z');
+
+function todoistRows(store: ReturnType<typeof openStore>) {
+  return store.listTasks().flatMap(row => row.binding.kind === 'todoist'
+    ? [[row.binding.ref.accountId, row.binding.ref.externalId, row.observed?.status, row.observed?.doOn, row.unavailableAt !== null]]
+    : []).sort((first, second) => String(first[1]).localeCompare(String(second[1])));
+}
+
+test('Todoist tasks become native rows with a plan, a failed refresh keeps them and absent tasks turn unavailable', async () => {
   const store = openStore(':memory:');
   try {
     let pages = snapshotPages([
       task('1', { due: { date: '2026-12-10', string: 'yesterday', is_recurring: false } }),
-      task('2', { section_id: 's1', labels: ['home'], priority: 3 }),
-    ]);
+      task('2', { section_id: 's1', labels: ['home'], priority: 4 }),
+    ], 'user-1', [{ ...task('3', { checked: true }), completed_at: '2026-12-09T18:00:00.000000Z' }]);
     const fetch: typeof globalThis.fetch = (input, init) => todoist(pages).fetch(input, init);
-    const service = createTodoistService(store.todoist, { token, fetch, now: () => new Date('2026-12-11T10:00:00Z') });
-    assert.deepEqual(await service.sync(), { outcome: 'synced', recordCount: 2 });
-    assert.deepEqual(service.records().map(record => [record.externalId, record.containerName, record.sectionName, record.dueOn]), [
-      ['1', 'Personal', null, '2026-12-10'],
-      ['2', 'Personal', 'Errands', null],
+    const service = createTodoistService(store.todoist, { token, fetch, now: () => NOW });
+    assert.deepEqual(await service.sync(), { outcome: 'synced', recordCount: 3 });
+    assert.deepEqual(todoistRows(store), [
+      ['user-1', '1', 'open', '2026-12-10', false],
+      ['user-1', '2', 'open', null, false],
+      ['user-1', '3', 'completed', null, false],
+    ]);
+    const urgent = store.listTasks().find(row => row.binding.kind === 'todoist' && row.binding.ref.externalId === '2');
+    assert.equal(urgent && store.getTaskPlan(urgent.id)?.priority, 'high');
+    assert.deepEqual(service.records().map(record => [record.externalId, record.sectionName, record.status]), [
+      ['1', null, 'open'], ['2', 'Errands', 'open'], ['3', null, 'completed'],
     ]);
 
     pages = { ...snapshotPages([]), '/api/v1/tasks': [json({}, 503)] };
     assert.equal((await service.sync()).outcome, 'failed');
-    assert.equal(service.records().length, 2);
-    assert.equal(service.providerStatus().sync.state, 'failed');
+    assert.equal(todoistRows(store).length, 3);
     assert.match(service.providerStatus().sync.lastError ?? '', /previous tasks were kept/);
 
     pages = snapshotPages([task('2')]);
     assert.equal((await service.sync()).outcome, 'synced');
+    assert.deepEqual(todoistRows(store).map(row => [row[1], row[4]]), [['1', true], ['2', false], ['3', true]]);
     assert.deepEqual(service.records().map(record => record.externalId), ['2']);
-    assert.equal(service.providerStatus().sync.lastError, null);
 
     pages = snapshotPages([task('9')], 'user-2');
     await service.sync();
-    assert.deepEqual(service.records().map(record => [record.connectionId, record.externalId]), [['user-2', '9']]);
+    assert.deepEqual(todoistRows(store).filter(row => !row[4]).map(row => [row[0], row[1]]), [['user-2', '9']]);
+  } finally { store.close(); }
+});
+
+async function approveAndRun(
+  store: ReturnType<typeof openStore>,
+  externalId: string,
+  state: 'open' | 'completed',
+  pages: Record<string, Array<Response | (() => Response)>>,
+) {
+  const row = store.listTasks().find(candidate => candidate.binding.kind === 'todoist' && candidate.binding.ref.externalId === externalId);
+  assert.ok(row);
+  assert.equal(store.queueTaskStatusAction(row.id, row.version, state, NOW.toISOString()).outcome, 'queued');
+  const transport = todoist(pages);
+  const service = createTodoistService(store.todoist, { token, fetch: transport.fetch, now: () => NOW });
+  const unused = async () => ({ outcome: 'failed' as const, notice: 'unused', retryable: false });
+  const worker = createTaskStatusActionWorker(store, {
+    updateTodoistTaskCompletion: service.updateTodoistTaskCompletion,
+    updateGoogleTaskCompletion: unused,
+    createGoogleTask: unused,
+    reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
+  }, { now: () => NOW });
+  const action = await worker.runOnce();
+  const writes = transport.requests.filter(request => request.init.method === 'POST').map(request => request.url.pathname);
+  return { action, row: store.getTask(row.id), writes };
+}
+
+async function seeded(tasks: unknown[], completed: unknown[] = []) {
+  const store = openStore(':memory:');
+  const service = createTodoistService(store.todoist, { token, fetch: todoist(snapshotPages(tasks, 'user-1', completed)).fetch, now: () => NOW });
+  await service.sync();
+  return store;
+}
+
+const done = (id: string, overrides: Record<string, unknown> = {}) =>
+  ({ ...task(id, { checked: true, ...overrides }), completed_at: '2026-12-11T10:00:00.000000Z' });
+
+test('an approved Todoist completion closes the task and settles only after the completed readback', async () => {
+  const store = await seeded([task('1')]);
+  try {
+    const { action, row, writes } = await approveAndRun(store, '1', 'completed', {
+      '/api/v1/tasks/1': [json(task('1')), json({}, 404)],
+      '/api/v1/tasks/1/close': [new Response(null, { status: 204 })],
+      '/api/v1/tasks/completed/by_completion_date': [json({ items: [done('1')] })],
+    });
+    assert.deepEqual(writes, ['/api/v1/tasks/1/close']);
+    assert.equal(action?.state, 'succeeded');
+    assert.equal(action?.payload.kind === 'task-status' && action.payload.provider, 'todoist');
+    assert.equal(row?.observed?.status, 'completed');
+  } finally { store.close(); }
+});
+
+test('completing a recurring Todoist task settles on the next occurrence and keeps the row open', async () => {
+  const recurring = (date: string) => task('1', { due: { date, string: 'every day', is_recurring: true } });
+  const store = await seeded([recurring('2026-12-11')]);
+  try {
+    const { action, row } = await approveAndRun(store, '1', 'completed', {
+      '/api/v1/tasks/1': [json(recurring('2026-12-11')), json(recurring('2026-12-12'))],
+      '/api/v1/tasks/1/close': [new Response(null, { status: 204 })],
+    });
+    assert.equal(action?.state, 'succeeded');
+    assert.deepEqual([row?.observed?.status, row?.observed?.doOn], ['open', '2026-12-12']);
+  } finally { store.close(); }
+});
+
+test('a Todoist task that changed or vanished after approval is never written', async () => {
+  const store = await seeded([task('1'), task('2')]);
+  try {
+    const changed = await approveAndRun(store, '1', 'completed', {
+      '/api/v1/tasks/1': [json(task('1', { content: 'Renamed in Todoist' }))],
+    });
+    assert.equal(changed.action?.state, 'conflict');
+    assert.deepEqual(changed.writes, []);
+
+    const gone = await approveAndRun(store, '2', 'completed', {
+      '/api/v1/tasks/2': [json({}, 404)],
+      '/api/v1/tasks/completed/by_completion_date': [json({ items: [] })],
+    });
+    assert.deepEqual([gone.action?.state, gone.action?.nextAttemptAt], ['failed', null]);
+    assert.deepEqual(gone.writes, []);
+  } finally { store.close(); }
+});
+
+test('an approved Todoist reopen finds the completed task, reopens it and reads it back as active', async () => {
+  const store = await seeded([], [done('3')]);
+  try {
+    const { action, row, writes } = await approveAndRun(store, '3', 'open', {
+      '/api/v1/tasks/3': [json({}, 404), json(task('3'))],
+      '/api/v1/tasks/completed/by_completion_date': [json({ items: [done('3')] })],
+      '/api/v1/tasks/3/reopen': [new Response(null, { status: 204 })],
+    });
+    assert.deepEqual(writes, ['/api/v1/tasks/3/reopen']);
+    assert.equal(action?.state, 'succeeded');
+    assert.equal(row?.observed?.status, 'open');
   } finally { store.close(); }
 });
 

@@ -40,7 +40,7 @@ function isTaskBinding(value: unknown): value is TaskRow["binding"] {
     return isRecord(value.destination) && typeof value.destination.accountId === "string" &&
       typeof value.destination.listId === "string" && typeof value.createActionId === "string";
   }
-  return value.kind === "google" && isRecord(value.ref) && typeof value.ref.accountId === "string" &&
+  return (value.kind === "google" || value.kind === "todoist") && isRecord(value.ref) && typeof value.ref.accountId === "string" &&
     typeof value.ref.listId === "string" && typeof value.ref.externalId === "string";
 }
 
@@ -74,6 +74,7 @@ export function isTaskPlanRow(value: unknown): value is TaskPlanRow {
 export function isTaskStatusActionRow(value: unknown): value is TaskStatusActionRow {
   if (!isRecord(value) || !isPositiveVersion(value.version) || typeof value.id !== "string" ||
     !isRecord(value.payload) || value.payload.kind !== "task-status" || typeof value.payload.taskId !== "string" ||
+    (value.payload.provider !== undefined && value.payload.provider !== "todoist") ||
     !isRecord(value.payload.target) || typeof value.payload.target.accountId !== "string" ||
     typeof value.payload.target.listId !== "string" || typeof value.payload.target.externalId !== "string" ||
     !isPositiveVersion(value.payload.expectedTaskVersion) || typeof value.payload.intentVersion !== "number" ||

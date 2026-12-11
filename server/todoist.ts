@@ -10,7 +10,7 @@ export type TodoistClient = {
   signal?: AbortSignal;
 };
 
-export type TodoistFailure = 'unauthorized' | 'rate-limited' | 'network-error' | 'remote-error' | 'invalid-response';
+export type TodoistFailure = 'unauthorized' | 'not-found' | 'rate-limited' | 'network-error' | 'remote-error' | 'invalid-response';
 export type TodoistResult<T> = { ok: true; value: T } | { ok: false; failure: TodoistFailure };
 
 export type TodoistProject = { id: string; name: string };
@@ -42,7 +42,10 @@ export type TodoistSnapshot = {
   projects: TodoistProject[];
   sections: TodoistSection[];
   tasks: TodoistTask[];
+  completed: CompletedTodoistTask[];
 };
+
+const COMPLETED_WINDOW_DAYS = 30;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -128,17 +131,27 @@ function parseSection(value: unknown): TodoistSection | null {
 
 function failureFor(status: number): TodoistFailure {
   if (status === 401 || status === 403) return 'unauthorized';
+  if (status === 404) return 'not-found';
   if (status === 429) return 'rate-limited';
   return 'remote-error';
 }
 
-async function getJson(client: TodoistClient, path: string, query: Record<string, string> = {}): Promise<TodoistResult<unknown>> {
+// the provider write guard in providers.test.ts only sees literal methods, so callers pick one of these
+const READ = { method: 'GET' } as const;
+const WRITE = { method: 'POST' } as const;
+
+async function request(
+  client: TodoistClient,
+  verb: typeof READ | typeof WRITE,
+  path: string,
+  query: Record<string, string> = {},
+): Promise<TodoistResult<Response>> {
   const url = new URL(`${TODOIST_API_BASE}${path}`);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   let response: Response;
   try {
     response = await client.fetch(url.toString(), {
-      method: 'GET',
+      ...verb,
       headers: { Accept: 'application/json', Authorization: `Bearer ${client.token}` },
       redirect: 'error',
       ...(client.signal ? { signal: client.signal } : {}),
@@ -150,8 +163,14 @@ async function getJson(client: TodoistClient, path: string, query: Record<string
     try { await response.body?.cancel(); } catch {}
     return { ok: false, failure: failureFor(response.status) };
   }
+  return { ok: true, value: response };
+}
+
+async function getJson(client: TodoistClient, path: string, query: Record<string, string> = {}): Promise<TodoistResult<unknown>> {
+  const response = await request(client, READ, path, query);
+  if (!response.ok) return response;
   try {
-    return { ok: true, value: await response.json() as unknown };
+    return { ok: true, value: await response.value.json() as unknown };
   } catch {
     return { ok: false, failure: 'invalid-response' };
   }
@@ -162,16 +181,18 @@ async function collect<T>(
   client: TodoistClient,
   path: string,
   parse: (value: unknown) => T | null,
+  query: Record<string, string> = {},
+  listKey: 'results' | 'items' = 'results',
 ): Promise<TodoistResult<T[]>> {
   const records: T[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const result = await getJson(client, path, { limit: String(PAGE_LIMIT), ...(cursor ? { cursor } : {}) });
+    const result = await getJson(client, path, { ...query, limit: String(PAGE_LIMIT), ...(cursor ? { cursor } : {}) });
     if (!result.ok) return result;
     const body = result.value;
-    if (!isRecord(body) || !Array.isArray(body.results)) return { ok: false, failure: 'invalid-response' };
-    for (const item of body.results) {
+    if (!isRecord(body) || !Array.isArray(body[listKey])) return { ok: false, failure: 'invalid-response' };
+    for (const item of body[listKey]) {
       const parsed = parse(item);
       if (parsed === null) return { ok: false, failure: 'invalid-response' };
       records.push(parsed);
@@ -190,7 +211,7 @@ function activeTask(value: unknown): TodoistTask | null | 'skip' {
   return parseTodoistTask(value);
 }
 
-export async function readTodoistSnapshot(client: TodoistClient): Promise<TodoistResult<TodoistSnapshot>> {
+export async function readTodoistSnapshot(client: TodoistClient, now = new Date()): Promise<TodoistResult<TodoistSnapshot>> {
   const user = await getJson(client, '/user');
   if (!user.ok) return user;
   if (!isRecord(user.value) || !isId(user.value.id)) return { ok: false, failure: 'invalid-response' };
@@ -200,6 +221,11 @@ export async function readTodoistSnapshot(client: TodoistClient): Promise<Todois
   if (!sections.ok) return sections;
   const tasks = await collect(client, '/tasks', activeTask);
   if (!tasks.ok) return tasks;
+  const completed = await listCompletedTodoistTasks(client, {
+    since: new Date(now.getTime() - COMPLETED_WINDOW_DAYS * 86_400_000),
+    until: new Date(now.getTime() + 60_000),
+  });
+  if (!completed.ok) return completed;
   return {
     ok: true,
     value: {
@@ -207,6 +233,47 @@ export async function readTodoistSnapshot(client: TodoistClient): Promise<Todois
       projects: projects.value,
       sections: sections.value,
       tasks: tasks.value.filter((task): task is TodoistTask => task !== 'skip'),
+      completed: completed.value,
     },
   };
+}
+
+export type CompletedTodoistTask = { task: TodoistTask; completedAt: string };
+
+function parseCompleted(value: unknown): CompletedTodoistTask | null {
+  const task = parseTodoistTask(value);
+  const completedAt = isRecord(value) ? nullableInstant(value.completed_at) : undefined;
+  return task && completedAt ? { task, completedAt } : null;
+}
+
+// null means the task is not active, so it was completed or deleted
+export async function getActiveTodoistTask(client: TodoistClient, taskId: string): Promise<TodoistResult<TodoistTask | null>> {
+  const result = await getJson(client, `/tasks/${encodeURIComponent(taskId)}`);
+  if (!result.ok) return result.failure === 'not-found' ? { ok: true, value: null } : result;
+  const task = parseTodoistTask(result.value);
+  return task ? { ok: true, value: task } : { ok: false, failure: 'invalid-response' };
+}
+
+export async function listCompletedTodoistTasks(
+  client: TodoistClient,
+  input: { since: Date; until: Date; projectId?: string },
+): Promise<TodoistResult<CompletedTodoistTask[]>> {
+  const instant = (value: Date) => value.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return collect(client, '/tasks/completed/by_completion_date', parseCompleted, {
+    since: instant(input.since),
+    until: instant(input.until),
+    ...(input.projectId ? { project_id: input.projectId } : {}),
+  }, 'items');
+}
+
+// close and reopen answer 204 with no body, so callers must read the task back
+export async function setTodoistTaskCompletion(
+  client: TodoistClient,
+  taskId: string,
+  state: 'open' | 'completed',
+): Promise<TodoistResult<null>> {
+  const result = await request(client, WRITE, `/tasks/${encodeURIComponent(taskId)}/${state === 'completed' ? 'close' : 'reopen'}`);
+  if (!result.ok) return result;
+  try { await result.value.body?.cancel(); } catch {}
+  return { ok: true, value: null };
 }

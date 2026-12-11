@@ -2,7 +2,7 @@
 
 Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser. Todoist uses a personal API token read from a private file or environment variable instead.
 
-Google Tasks owns task content and completion. Google task creation and status changes are the only provider writes in the current system. Google Calendar, both Microsoft imports, and Todoist remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
+Google Tasks and Todoist own task content and completion. Google task creation and Google or Todoist status changes are the only provider writes in the current system. Google Calendar and both Microsoft imports remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
 
 ## Private configuration
 
@@ -89,7 +89,7 @@ Do not add application permissions or `Tasks.ReadWrite`. Microsoft refresh curre
 
 ## Todoist
 
-Todoist owns its task content and completion. Fox Focus reads it through the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1` and sends only `GET` requests. There is no complete, reopen, create, or delete path.
+Todoist owns its task content and completion. Fox Focus talks to the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1`. Its only writes are owner-approved `POST /tasks/{id}/close` and `/reopen`. There is no create, edit, move, or delete path yet.
 
 ### Token
 
@@ -105,15 +105,21 @@ With the supplied Compose file, set `TODOIST_API_TOKEN_FILE_HOST` to the absolut
 
 ### Import
 
-Every 15 minutes, on its own timer, and from the connection drawer's Refresh button, Fox Focus reads the user ID, projects, sections, and all active tasks. It stores content, description, project, section, parent, priority, labels, due date, due time, recurrence, and source IDs in the `todoist_tasks` table. Fixed-zone due times are stored as UTC instants and shown in `Europe/Dublin`. Floating due times keep Todoist's wall-clock time. Date-only dues stay `YYYY-MM-DD`.
+Every 15 minutes, on its own timer, and from the connection drawer's Refresh button, Fox Focus reads the user ID, projects, sections, all active tasks, and tasks completed in the last 30 days. Each one becomes a `tasks` row bound to Todoist, with a default plan the first time it is seen. Priority 4 starts as a high plan priority. The `todoist_tasks` table keeps the Todoist-only detail: section, labels, due time, and recurrence. Fixed-zone due times are stored as UTC instants and shown in `Europe/Dublin`. Floating due times keep Todoist's wall-clock time. Date-only dues stay `YYYY-MM-DD`.
 
-A snapshot is published only when every page arrives and every task parses. A failure keeps the previous rows and shows the error in the drawer. It never touches Google or Microsoft data, because Todoist has its own tables, timer, and freshness record.
+A snapshot is published in one transaction, only when every page arrives and every task parses. A failure keeps the previous rows and shows the error in the drawer. It never touches Google or Microsoft data, because Todoist has its own timer and freshness record.
 
-The API returns active tasks only, so a task that leaves the snapshot was completed or deleted in Todoist, and Fox Focus drops it. Completed Todoist history is not imported.
+A task in neither the active nor the completed snapshot was deleted, moved to another account, or finished more than 30 days ago. Its row and plan stay, marked unavailable. Switching to a token for another Todoist account marks every row from the old account unavailable.
+
+### Complete and reopen
+
+Todoist rows use the same approval path as Google tasks. Clicking the checkbox records an approval with the exact before and after status and a fingerprint of the title, description, due date, and parent. The worker then reads the task, and refuses with a conflict if any of those changed. Otherwise it sends close or reopen and reads the task back. The action settles only on a readback that shows the approved state. Close and reopen answer with no body, so a completed task is confirmed from the completed-tasks endpoint.
+
+Closing a recurring task moves it to its next date and leaves it open, so Fox Focus settles that close on the advanced due date and keeps the row open. A task that has vanished fails without a write. Sync and approved writes run one at a time, so a snapshot read before a close cannot overwrite its readback.
 
 ### Views
 
-Todoist tasks appear in Tasks under the Todoist source, with project, section, priority, and labels. Today lists open Todoist tasks that are due today or overdue below the Attention tasks. Each Todoist project appears in List routing, so it can map to a Fox Focus area. Todoist tasks are not adoptable and have no local plan or reminder yet.
+Todoist rows appear in Today and Tasks beside Google tasks, with the Todoist source chip and a local plan. The Tasks source filter has a Todoist option. Each Todoist project appears in List routing, so it can map to a Fox Focus area. Fox and `/mcp` can read Todoist rows but cannot complete them.
 
 ## Email and Hermes
 
@@ -137,4 +143,4 @@ Use disposable records before trusting a real connection:
 - confirm one failed Google list or calendar retains its rows without blocking another scope;
 - confirm an expired email send is reconciliation-only and can never be sent again;
 - confirm a failed Todoist refresh keeps its previous tasks and leaves Google imports untouched;
-- confirm no provider delete, move, clear, calendar write, Microsoft or Todoist write, direct Gmail request, or Hermes database write occurs.
+- confirm no provider delete, move, clear, calendar write, Microsoft write, Todoist write other than an approved close or reopen, direct Gmail request, or Hermes database write occurs.

@@ -37,7 +37,7 @@ const MCP_TOOLS: Tool[] = [
   },
   {
     name: 'list_tasks', readOnly: true,
-    description: 'Open Google-backed tasks with their local plan. Filter "open" (default), "today", "overdue" or "all".',
+    description: 'Open Google and Todoist tasks with their local plan. Filter "open" (default), "today", "overdue" or "all".',
     inputSchema: { type: 'object', properties: { filter: { type: 'string', enum: ['open', 'today', 'overdue', 'all'] } }, additionalProperties: false },
   },
   {
