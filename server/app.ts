@@ -55,7 +55,23 @@ import {
   previewTaskAction,
   taskStatusProjection,
 } from './task-management.ts';
-import { compressJsonResponse, createJsonRouteCache, emptyIntegrationsOverview, isHermesApiRequest, serveCachedJson, tokenMatches } from './http-perf.ts';
+import {
+  buildWorkspaceResponse,
+  compressJsonResponse,
+  contextKeyFromVersions,
+  createExpiringJsonRouteCache,
+  createJsonRouteCache,
+  createRowsSectionCache,
+  earliestBriefingExpiryMs,
+  emptyIntegrationsOverview,
+  integrationsKeyFromVersions,
+  isHermesApiRequest,
+  mapTaskDestinations,
+  serveCachedJson,
+  serveExpiringCachedJson,
+  serveRowsSectionsCached,
+  tokenMatches,
+} from './http-perf.ts';
 
 const emptyIntegrations: IntegrationOverview = emptyIntegrationsOverview;
 
@@ -187,17 +203,19 @@ export function createApp(
   app.use('/api/*', bodyLimit({ maxSize: 512 * 1024 }));
   app.get('/healthz', (c) => c.json({ ok: true, mode: 'workspace' }));
   app.get('/app', (c) => c.redirect('/', 302));
-  const rowsCache = createJsonRouteCache();
+  const rowsCache = createRowsSectionCache();
   const integrationsCache = createJsonRouteCache();
+  const wsCache = createExpiringJsonRouteCache(2);
+  const ctxCache = createExpiringJsonRouteCache(16);
+  const hermesCache = createJsonRouteCache();
+  const destCache = createJsonRouteCache();
   app.get('/api/v1/workspace', (c) => {
-    const snapshot = store.read();
-    if (snapshot.data.inboxItems.length === 0) return compressJsonResponse(c, snapshot);
-    const records = store.listProviderRecords(2000);
-    const enriched = snapshot.data.inboxItems.map(item => enrichInboxSource(item, records));
-    const inboxItems = expireInboxItems(enriched, now());
-    if (JSON.stringify(inboxItems) === JSON.stringify(snapshot.data.inboxItems)) return compressJsonResponse(c, snapshot);
-    const saved = store.save(snapshot.revision, { ...snapshot.data, inboxItems });
-    return compressJsonResponse(c, saved ?? store.read());
+    const t = now();
+    const v = store.tableVersions();
+    return serveExpiringCachedJson(
+      c, wsCache, `ws:${v.dataVersion}:${v.tables.workspace},${v.tables.provider_records}`, t.getTime(),
+      () => buildWorkspaceResponse(store as never, t, enrichInboxSource as never, expireInboxItems),
+    );
   });
   const assistants: AssistantInfo[] = [
     { id: 'fox', name: 'Fox', role: 'Quick helper', engine: 'claude', available: options.agentWorker !== undefined },
@@ -206,26 +224,22 @@ export function createApp(
   function kickFor(assistant: 'fox' | 'hermes'): void {
     if (assistant === 'fox') options.agentWorker?.kick();
   }
-  app.get('/api/v1/rows', (c) => serveCachedJson(c, rowsCache, `rows:${store.dbStamp()}`, () => ({
+  app.get('/api/v1/rows', (c) => serveRowsSectionsCached(c, rowsCache, store.tableVersions(), {
     capabilities: { emailSendEnabled, assistants },
-    tasks: store.listTasks(),
-    taskPlans: store.listTaskPlans(),
-    inbox: store.listInboxItems(),
-    drafts: store.listDrafts(),
-    jobs: store.listJobs(),
-    jobUpdates: store.listJobUpdates(),
-    actions: store.listActions(),
-    reminders: store.listReminders(),
-    briefings: store.listBriefings(),
-    freshness: store.listSyncStates(),
-  })));
+    tasks: store.listTasks, taskPlans: store.listTaskPlans, inbox: store.listInboxItems,
+    drafts: store.listDrafts, jobs: store.listJobs, jobUpdates: store.listJobUpdates,
+    actions: store.listActions, reminders: store.listReminders, briefings: store.listBriefings, freshness: store.listSyncStates,
+  }));
   app.get('/api/v1/context', (c) => {
-    const from = c.req.query('from');
-    const to = c.req.query('to');
+    const from = c.req.query('from'), to = c.req.query('to');
     if (!from || !to || !isDateKey(from) || !isDateKey(to) || from > to) {
       return c.json({ error: 'A valid from and to date are required' }, 400);
     }
-    return compressJsonResponse(c, store.readContext(from, to, now().toISOString()));
+    const t = now();
+    return serveExpiringCachedJson(c, ctxCache, contextKeyFromVersions(store.tableVersions(), from, to), t.getTime(), () => {
+      const payload = store.readContext(from, to, t.toISOString());
+      return { payload, validUntilMs: earliestBriefingExpiryMs(payload.briefings) };
+    });
   });
   app.get('/api/v1/changes', (c) => {
     const afterText = c.req.query('after') ?? '0';
@@ -380,20 +394,9 @@ export function createApp(
     if (!('item' in result)) return c.json({ error: 'Request result failed' }, 409);
     return c.json({ kind: 'email-send', outcome: result.outcome, action: result.action, item: result.item });
   });
-  app.get('/api/v1/task-destinations', (c) => {
-    if (!integrations) return c.json({ error: 'Google Tasks is not configured' }, 503);
-    const catalogue = integrations.listGoogleTaskDestinations();
-    const destinations = catalogue.destinations.filter(destination => destination.fresh).map(destination => ({
-      accountId: destination.accountId,
-      listId: destination.listId,
-      listName: destination.name,
-      area: destination.area,
-      isFallback: destination.fallback,
-      explicitMapping: destination.explicitMapping,
-    }));
-    const fallback = destinations.find(destination => destination.listId === catalogue.fallbackListId) ?? null;
-    return c.json({ destinations, fallback });
-  });
+  app.get('/api/v1/task-destinations', (c) => integrations
+    ? serveCachedJson(c, destCache, `dest:${store.dbStamp()}`, () => mapTaskDestinations(integrations.listGoogleTaskDestinations()))
+    : c.json({ error: 'Google Tasks is not configured' }, 503));
   app.post('/api/v1/tasks', async (c) => {
     if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
     let body: unknown;
@@ -706,9 +709,14 @@ export function createApp(
     if (covered.size === 0) return feed;
     return { ...feed, board: { ...feed.board, tasks: feed.board.tasks.filter(task => !covered.has(task.id)) } };
   };
-  app.get('/api/v1/hermes', (c) => compressJsonResponse(c, hermes ? withoutMigratedHermesTasks(hermes.feed()) : {
-    state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
-  }));
+  app.get('/api/v1/hermes', (c) => serveCachedJson(
+    c,
+    hermesCache,
+    hermes ? `hermes:${store.dbStamp()}:${store.hermesCheckedAt()}` : null,
+    () => hermes ? withoutMigratedHermesTasks(hermes.feed()) : {
+      state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
+    },
+  ));
   app.post('/api/v1/hermes/sync', async (c) => c.json(
     hermes ? withoutMigratedHermesTasks(await hermes.poll()) : {
       state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
@@ -768,7 +776,7 @@ export function createApp(
     const etag = `"workspace-${snapshot.revision}"`;
     c.header('ETag', etag);
     if (c.req.header('If-None-Match') === etag) return c.body(null, 304);
-    return c.json(taskStatusProjection(snapshot, now().toISOString()));
+    return compressJsonResponse(c, taskStatusProjection(snapshot, now().toISOString()));
   });
   app.post('/api/v1/task-proposals', async (c) => {
     if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
@@ -815,7 +823,7 @@ export function createApp(
   app.get('/api/v1/integrations', (c) => serveCachedJson(
     c,
     integrationsCache,
-    options.connections?.isSyncing() ? null : `int:${store.dbStamp()}`,
+    options.connections?.isSyncing() ? null : integrationsKeyFromVersions(store.tableVersions()),
     () => {
       const overview = integrations?.overview() ?? {
         ...emptyIntegrations,

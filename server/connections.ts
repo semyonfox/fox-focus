@@ -43,8 +43,7 @@ function masterKey(value: string | null): Buffer | null {
   return key.length === 32 ? key : null;
 }
 
-// AES-256-GCM under the OAuth token key, bound to the provider so a stored key cannot be swapped between rows
-export function createApiKeyStore(db: DatabaseSync, keyText: string | null, environment: NodeJS.ProcessEnv = process.env) {
+function ensureApiKeysTable(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS api_keys (
     provider TEXT PRIMARY KEY CHECK(provider IN ('todoist', 'linear')),
     iv TEXT NOT NULL,
@@ -52,6 +51,11 @@ export function createApiKeyStore(db: DatabaseSync, keyText: string | null, envi
     tag TEXT NOT NULL,
     connected_at TEXT NOT NULL
   ) STRICT;`);
+}
+
+// AES-256-GCM under the OAuth token key, bound to the provider so a stored key cannot be swapped between rows
+export function createApiKeyStore(db: DatabaseSync, keyText: string | null, environment: NodeJS.ProcessEnv = process.env) {
+  ensureApiKeysTable(db);
   const key = masterKey(keyText);
   const fromEnvironment = Object.fromEntries(API_PROVIDERS.map(provider =>
     [provider, secretFromEnvironment(environment, ENVIRONMENT_NAMES[provider])])) as Record<ApiProvider, string | null>;
@@ -117,6 +121,7 @@ export function createApiKeyStore(db: DatabaseSync, keyText: string | null, envi
 export type ApiKeyStore = ReturnType<typeof createApiKeyStore>;
 
 export function apiStores(db: DatabaseSync) {
+  ensureApiKeysTable(db);
   return {
     todoist: createTodoistStore(db),
     linear: createLinearStore(db),
