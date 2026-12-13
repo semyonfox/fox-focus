@@ -8,6 +8,7 @@
     "android": "expo run:android",
     "web": "expo start --web",
     "typecheck": "node node_modules/typescript-7/bin/tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --import ./src/lib/test-register.mjs --test src/lib/offline.test.ts",
     "export:android": "expo export --platform android",
     "update": "eas update --channel production"
   },
@@ -15,6 +16,7 @@
     "expo": "^58",
     "expo-blur": "~58.0.6",
     "expo-constants": "~58.0.16",
+    "expo-file-system": "~58.0.16",
     "expo-font": "~58.0.12",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.34",
