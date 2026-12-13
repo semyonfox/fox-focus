@@ -56,6 +56,16 @@ import { filterCalendarContextByDateRange } from '../src/integration-model.ts';
 import type { ImportedRecord, Provider } from './store.ts';
 import { ensureSchema } from './row-schema.ts';
 import { prepareArrayCached, prepareCached } from './db-perf.ts';
+import {
+  listBriefingsFast,
+  listCalendarContextProviderRowsFast,
+  listDraftsFast,
+  listInboxItemsFast,
+  listJobUpdatesFast,
+  listJobsFast,
+  listRemindersFast,
+  listSyncStatesFast,
+} from './row-readers.ts';
 
 export const ROW_SCHEMA_VERSION = 12;
 
@@ -663,31 +673,6 @@ function briefingFromSql(row: Record<string, unknown>): BriefingRow | null {
     updatedAt: row.updated_at,
   };
   return isBriefingRow(briefing) ? briefing : null;
-}
-
-function syncStateFromSql(row: Record<string, unknown>): SyncStateRow | null {
-  if (
-    typeof row.scope_key !== 'string' || (row.provider !== 'google' && row.provider !== 'microsoft') ||
-    (row.resource_kind !== 'task-list' && row.resource_kind !== 'calendar') ||
-    typeof row.account_id !== 'string' || typeof row.container_id !== 'string' ||
-    typeof row.container_name !== 'string' || typeof row.connection_generation !== 'string' ||
-    (row.state !== 'fresh' && row.state !== 'failed') || typeof row.updated_at !== 'string'
-  ) return null;
-  return {
-    scopeKey: row.scope_key,
-    provider: row.provider,
-    resourceKind: row.resource_kind,
-    accountId: row.account_id,
-    containerId: row.container_id,
-    containerName: row.container_name,
-    connectionGeneration: row.connection_generation,
-    state: row.state,
-    successfulFetchAt: stringOrNull(row.successful_fetch_at),
-    coverageFrom: stringOrNull(row.coverage_from),
-    coverageTo: stringOrNull(row.coverage_to),
-    error: stringOrNull(row.error),
-    updatedAt: row.updated_at,
-  };
 }
 
 export function insertChange(
@@ -1303,13 +1288,7 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listInboxItems(): InboxItemRow[] {
-    const rows = prepareCached(db, 'SELECT * FROM inbox_items ORDER BY updated_at DESC, id').all() as Record<string, unknown>[];
-    const out: InboxItemRow[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const item = inboxRowFromSql(rows[i]!);
-      if (item) out.push(item);
-    }
-    return out;
+    return listInboxItemsFast(db);
   }
 
   function getInboxItem(id: string): InboxItemRow | null {
@@ -1348,15 +1327,7 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listDrafts(inboxId?: string): DraftRevision[] {
-    const rows = (inboxId
-      ? prepareCached(db, 'SELECT * FROM reply_drafts WHERE inbox_id=? ORDER BY revision').all(inboxId)
-      : prepareCached(db, 'SELECT * FROM reply_drafts ORDER BY inbox_id, revision').all()) as Record<string, unknown>[];
-    const out: DraftRevision[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const draft = draftFromSql(rows[i]!);
-      if (draft) out.push(draft);
-    }
-    return out;
+    return listDraftsFast(db, inboxId);
   }
 
   function getDraft(id: string): DraftRevision | null {
@@ -1391,15 +1362,7 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listJobs(includeSettled = true): Job[] {
-    const rows = (includeSettled
-      ? prepareCached(db, 'SELECT * FROM jobs ORDER BY updated_at DESC, id').all()
-      : prepareCached(db, "SELECT * FROM jobs WHERE state<>'settled' ORDER BY updated_at DESC, id").all()) as Record<string, unknown>[];
-    const out: Job[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const job = jobFromSql(rows[i]!);
-      if (job) out.push(job);
-    }
-    return out;
+    return listJobsFast(db, includeSettled);
   }
 
   function getJob(id: string): Job | null {
@@ -1408,25 +1371,11 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listJobUpdates(jobId?: string): JobUpdate[] {
-    const rows = (jobId
-      ? prepareCached(db, 'SELECT * FROM job_updates WHERE job_id=? ORDER BY seq').all(jobId)
-      : prepareCached(db, 'SELECT * FROM job_updates ORDER BY seq').all()) as Record<string, unknown>[];
-    const out: JobUpdate[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const update = jobUpdateFromSql(rows[i]!);
-      if (update) out.push(update);
-    }
-    return out;
+    return listJobUpdatesFast(db, jobId);
   }
 
   function listReminders(): ReminderRow[] {
-    const rows = prepareCached(db, 'SELECT * FROM reminders WHERE fire_at IS NOT NULL ORDER BY fire_at, id').all() as Record<string, unknown>[];
-    const out: ReminderRow[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const reminder = reminderFromSql(rows[i]!);
-      if (reminder) out.push(reminder);
-    }
-    return out;
+    return listRemindersFast(db);
   }
 
   function getReminder(id: string): ReminderRow | null {
@@ -1441,13 +1390,7 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listBriefings(): BriefingRow[] {
-    const rows = prepareCached(db, 'SELECT * FROM briefings ORDER BY day DESC').all() as Record<string, unknown>[];
-    const out: BriefingRow[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const briefing = briefingFromSql(rows[i]!);
-      if (briefing) out.push(briefing);
-    }
-    return out;
+    return listBriefingsFast(db);
   }
 
   function upsertBriefing(
@@ -1502,13 +1445,7 @@ export function createRowStore(db: DatabaseSync) {
   }
 
   function listSyncStates(): SyncStateRow[] {
-    const rows = prepareCached(db, 'SELECT * FROM sync_state ORDER BY provider, resource_kind, container_name, container_id').all() as Record<string, unknown>[];
-    const out: SyncStateRow[] = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const state = syncStateFromSql(rows[i]!);
-      if (state) out.push(state);
-    }
-    return out;
+    return listSyncStatesFast(db);
   }
 
   function updateTaskPlan(taskId: string, expectedVersion: number, input: Omit<TaskPlanRow, 'taskId' | 'version' | 'createdAt' | 'updatedAt'>, now: string): TaskPlanRow | null {
@@ -2092,10 +2029,11 @@ export function createRowStore(db: DatabaseSync) {
 
   function publishProviderScope(input: ProviderScopePublication): number {
     const marker = randomUUID();
+    const providerKind = input.resourceKind === 'task-list' ? 'task' : 'calendar_event';
     db.exec('BEGIN IMMEDIATE');
     try {
       const withheldCreateExternalIds = new Set<string>();
-      const upsertProvider = db.prepare(`INSERT INTO provider_records (
+      const upsertProvider = prepareCached(db, `INSERT INTO provider_records (
         provider, account_id, connection_id, kind, container_id, container_name, external_id, title, status,
         starts_at, ends_at, starts_on, ends_on, all_day, due_on, completed_at, source_updated_at, source_version,
         completion_writable, source_url, source_time_zone, imported_at, sync_marker, deleted_at,
@@ -2112,7 +2050,7 @@ export function createRowStore(db: DatabaseSync) {
         position=excluded.position`);
 
       if (input.provider === 'google' && input.resourceKind === 'task-list') {
-        const pendingRows = db.prepare(`SELECT actions.* FROM actions
+        const pendingRows = prepareCached(db, `SELECT actions.* FROM actions
           JOIN tasks ON tasks.id=actions.task_id AND tasks.binding_kind='pending'
           WHERE actions.kind IN ('task-create', 'task-migration') AND actions.state IN ('running', 'unknown')
             AND tasks.account_id=? AND tasks.list_id=?`).all(input.accountId, input.containerId) as Record<string, unknown>[];
@@ -2173,68 +2111,133 @@ export function createRowStore(db: DatabaseSync) {
       const existingGoogleTasks = new Map<string, TaskRow>();
       let legacyTaskRows: Record<string, unknown>[] | null = null;
       if (input.provider === 'google' && input.resourceKind === 'task-list') {
-        const existingGoogleRaw = prepareCached(
+        const existingGoogleRaw = prepareArrayCached(
           db,
-          "SELECT * FROM tasks WHERE binding_kind='google' AND account_id=? AND list_id=?",
-        ).all(input.accountId, input.containerId) as Record<string, unknown>[];
-        for (const raw of existingGoogleRaw) {
-          const parsed = taskRowFromSql(raw);
-          if (parsed && parsed.binding.kind === 'google') {
-            existingGoogleTasks.set(parsed.binding.ref.externalId, parsed);
-          }
+          `SELECT id, version, account_id, list_id, external_id, title, notes, status, completed_at, do_on,
+            parent_id, position, source_url, etag, observed_at, completion_writable, unavailable_at,
+            intent_version, origin_inbox_id, created_at, updated_at
+            FROM tasks WHERE binding_kind='google' AND account_id=? AND list_id=?`,
+        ).all(input.accountId, input.containerId);
+        for (let i = 0; i < existingGoogleRaw.length; i += 1) {
+          const r = existingGoogleRaw[i]!;
+          if (typeof r[0] !== 'string' || typeof r[1] !== 'number' || typeof r[2] !== 'string' ||
+            typeof r[3] !== 'string' || typeof r[4] !== 'string' || typeof r[17] !== 'number' ||
+            typeof r[19] !== 'string' || typeof r[20] !== 'string') continue;
+          const observed = typeof r[5] === 'string' && (r[7] === 'open' || r[7] === 'completed') && typeof r[14] === 'string'
+            ? {
+                title: r[5],
+                notes: stringOrNull(r[6]),
+                status: r[7] === 'open' ? 'open' as const : 'completed' as const,
+                completedAt: stringOrNull(r[8]),
+                doOn: stringOrNull(r[9]),
+                parentId: stringOrNull(r[10]),
+                position: stringOrNull(r[11]),
+                sourceUrl: stringOrNull(r[12]),
+                etag: stringOrNull(r[13]),
+                observedAt: r[14],
+                completionWritable: r[15] === 1,
+              }
+            : null;
+          existingGoogleTasks.set(r[4], {
+            id: r[0],
+            version: r[1],
+            binding: { kind: 'google', ref: { accountId: r[2], listId: r[3], externalId: r[4] } },
+            observed,
+            unavailableAt: stringOrNull(r[16]),
+            intentVersion: r[17],
+            originInboxId: stringOrNull(r[18]),
+            createdAt: r[19],
+            updatedAt: r[20],
+          });
         }
       }
-      const prevCalendarStmt = prepareCached(
+      const existingProviders = new Map<string, unknown[]>();
+      for (const row of prepareArrayCached(
         db,
-        `SELECT title, status, starts_at, ends_at, starts_on, ends_on,
-          all_day, due_on, completed_at, source_updated_at, source_version, source_url, notes, parent_id, position
-          FROM provider_records WHERE provider=? AND kind=? AND account_id=? AND container_id=? AND external_id=?`,
+        `SELECT external_id, connection_id, container_name, title, status, starts_at, ends_at, starts_on, ends_on,
+          all_day, due_on, completed_at, source_updated_at, source_version, completion_writable, source_url,
+          source_time_zone, deleted_at, notes, parent_id, position
+          FROM provider_records WHERE provider=? AND kind=? AND account_id=? AND container_id=?`,
+      ).all(input.provider, providerKind, input.accountId, input.containerId)) {
+        if (typeof row[0] === 'string') existingProviders.set(row[0], row);
+      }
+      const latestCalendarVersionStmt = prepareArrayCached(
+        db,
+        "SELECT entity_version FROM changes WHERE entity_kind='calendar' AND entity_id=? ORDER BY seq DESC LIMIT 1",
       );
       const updateGoogleTaskStmt = prepareCached(
         db,
         `UPDATE tasks SET version=?, title=?, notes=?, status=?, completed_at=?, do_on=?, parent_id=?,
           position=?, source_url=?, etag=?, observed_at=?, completion_writable=?, unavailable_at=NULL, updated_at=? WHERE id=?`,
       );
+      const seenExternalIds = new Set<string>();
       for (const record of input.records) {
-        const previousProvider = record.kind === 'calendar_event'
-          ? prevCalendarStmt.get(record.provider, record.kind, input.accountId, record.containerId, record.externalId) as Record<string, unknown> | undefined
-          : undefined;
-        upsertProvider.run(
-          record.provider, input.accountId, input.connectionGeneration, record.kind, record.containerId, record.containerName,
-          record.externalId, record.title, record.status, record.startsAt, record.endsAt, record.startsOn,
-          record.endsOn, record.allDay ? 1 : 0, record.dueOn, record.completedAt, record.sourceUpdatedAt,
-          record.sourceVersion ?? null, record.completionWritable ? 1 : 0, record.sourceUrl,
-          record.sourceTimeZone, input.fetchedAt, marker, record.notes ?? null, record.parentId ?? null,
-          record.position ?? null,
-        );
+        const isScopeRecord = record.provider === input.provider && record.kind === providerKind && record.containerId === input.containerId;
+        if (isScopeRecord) seenExternalIds.add(record.externalId);
+        const prev = isScopeRecord ? existingProviders.get(record.externalId) : undefined;
+        const allDayInt = record.allDay ? 1 : 0;
+        const writableInt = record.completionWritable ? 1 : 0;
+        const srcVersion = record.sourceVersion ?? null;
+        const notesVal = record.notes ?? null;
+        const parentVal = record.parentId ?? null;
+        const posVal = record.position ?? null;
+        const unchangedProvider = prev !== undefined &&
+          prev[17] === null &&
+          prev[1] === input.connectionGeneration &&
+          prev[2] === record.containerName &&
+          prev[3] === record.title &&
+          prev[4] === record.status &&
+          prev[5] === record.startsAt &&
+          prev[6] === record.endsAt &&
+          prev[7] === record.startsOn &&
+          prev[8] === record.endsOn &&
+          prev[9] === allDayInt &&
+          prev[10] === record.dueOn &&
+          prev[11] === record.completedAt &&
+          prev[12] === record.sourceUpdatedAt &&
+          prev[13] === srcVersion &&
+          prev[14] === writableInt &&
+          prev[15] === record.sourceUrl &&
+          prev[16] === record.sourceTimeZone &&
+          prev[18] === notesVal &&
+          prev[19] === parentVal &&
+          prev[20] === posVal;
+        if (!unchangedProvider) {
+          upsertProvider.run(
+            record.provider, input.accountId, input.connectionGeneration, record.kind, record.containerId, record.containerName,
+            record.externalId, record.title, record.status, record.startsAt, record.endsAt, record.startsOn,
+            record.endsOn, allDayInt, record.dueOn, record.completedAt, record.sourceUpdatedAt,
+            srcVersion, writableInt, record.sourceUrl,
+            record.sourceTimeZone, input.fetchedAt, marker, notesVal, parentVal, posVal,
+          );
+        }
         if (record.kind === 'calendar_event') {
-          const snapshot = {
-            source: {
-              provider: record.provider,
-              accountId: input.accountId,
-              calendarId: record.containerId,
-              externalId: record.externalId,
-            },
-            title: record.title,
-            startsAt: record.startsAt,
-            endsAt: record.endsAt,
-            startsOn: record.startsOn,
-            endsOn: record.endsOn,
-            allDay: record.allDay,
-            updatedAt: record.sourceUpdatedAt,
-          };
-          const calendarChanged = !previousProvider ||
-            previousProvider.title !== record.title ||
-            stringOrNull(previousProvider.starts_at) !== record.startsAt ||
-            stringOrNull(previousProvider.ends_at) !== record.endsAt ||
-            stringOrNull(previousProvider.starts_on) !== record.startsOn ||
-            stringOrNull(previousProvider.ends_on) !== record.endsOn ||
-            (previousProvider.all_day === 1) !== record.allDay ||
-            stringOrNull(previousProvider.source_updated_at) !== record.sourceUpdatedAt;
+          const calendarChanged = !prev ||
+            prev[3] !== record.title ||
+            stringOrNull(prev[5]) !== record.startsAt ||
+            stringOrNull(prev[6]) !== record.endsAt ||
+            stringOrNull(prev[7]) !== record.startsOn ||
+            stringOrNull(prev[8]) !== record.endsOn ||
+            (prev[9] === 1) !== record.allDay ||
+            stringOrNull(prev[12]) !== record.sourceUpdatedAt;
           if (calendarChanged) {
+            const snapshot = {
+              source: {
+                provider: record.provider,
+                accountId: input.accountId,
+                calendarId: record.containerId,
+                externalId: record.externalId,
+              },
+              title: record.title,
+              startsAt: record.startsAt,
+              endsAt: record.endsAt,
+              startsOn: record.startsOn,
+              endsOn: record.endsOn,
+              allDay: record.allDay,
+              updatedAt: record.sourceUpdatedAt,
+            };
             const entityId = `${record.provider}:${input.accountId}:${record.containerId}:${record.externalId}`;
-            const versionRow = prepareArrayCached(db, "SELECT COALESCE(MAX(entity_version), 0) FROM changes WHERE entity_kind='calendar' AND entity_id=?")
-              .get(entityId);
+            const versionRow = latestCalendarVersionStmt.get(entityId);
             const version = (typeof versionRow?.[0] === 'number' ? versionRow[0] : 0) + 1;
             insertChange(db, {
               actor: 'provider', mutationKey: `provider-calendar:${entityId}:${version}`, entityKind: 'calendar',
@@ -2344,22 +2347,24 @@ export function createRowStore(db: DatabaseSync) {
         }
       }
 
-      const providerKind = input.resourceKind === 'task-list' ? 'task' : 'calendar_event';
-      const absentRows = db.prepare(`SELECT external_id FROM provider_records
-        WHERE provider=? AND kind=? AND account_id=? AND container_id=? AND sync_marker<>?`).all(
-        input.provider, providerKind, input.accountId, input.containerId, marker,
-      ) as Record<string, unknown>[];
-      db.prepare(`DELETE FROM provider_records
-        WHERE provider=? AND kind=? AND account_id=? AND container_id=? AND sync_marker<>?`).run(
-        input.provider, providerKind, input.accountId, input.containerId, marker,
-      );
+      const absentIds: string[] = [];
+      for (const existingExternalId of existingProviders.keys()) {
+        if (!seenExternalIds.has(existingExternalId)) absentIds.push(existingExternalId);
+      }
+      if (absentIds.length > 0) {
+        const deleteProviderStmt = prepareCached(
+          db,
+          'DELETE FROM provider_records WHERE provider=? AND kind=? AND account_id=? AND container_id=? AND external_id=?',
+        );
+        for (const absentId of absentIds) {
+          deleteProviderStmt.run(input.provider, providerKind, input.accountId, input.containerId, absentId);
+        }
+      }
       if (input.resourceKind === 'calendar') {
-        for (const absent of absentRows) {
-          if (typeof absent.external_id !== 'string') continue;
-          const entityId = `${input.provider}:${input.accountId}:${input.containerId}:${absent.external_id}`;
-          const versionRow = db.prepare("SELECT COALESCE(MAX(entity_version), 0) AS version FROM changes WHERE entity_kind='calendar' AND entity_id=?")
-            .get(entityId) as Record<string, unknown>;
-          const version = (typeof versionRow.version === 'number' ? versionRow.version : 0) + 1;
+        for (const absentId of absentIds) {
+          const entityId = `${input.provider}:${input.accountId}:${input.containerId}:${absentId}`;
+          const versionRow = latestCalendarVersionStmt.get(entityId);
+          const version = (typeof versionRow?.[0] === 'number' ? versionRow[0] : 0) + 1;
           insertChange(db, {
             actor: 'provider', mutationKey: `provider-calendar:${entityId}:${version}`, entityKind: 'calendar',
             entityId, entityVersion: version, operation: 'remove', snapshot: null,
@@ -2368,17 +2373,13 @@ export function createRowStore(db: DatabaseSync) {
         }
       }
       if (input.provider === 'google' && input.resourceKind === 'task-list') {
-        for (const absent of absentRows) {
-          if (typeof absent.external_id !== 'string') continue;
-          const row = db.prepare(`SELECT * FROM tasks WHERE binding_kind='google' AND account_id=? AND list_id=? AND external_id=?`)
-            .get(input.accountId, input.containerId, absent.external_id) as Record<string, unknown> | undefined;
-          const task = row ? taskRowFromSql(row) : null;
+        const updateUnavailableStmt = prepareCached(db, 'UPDATE tasks SET version=?, unavailable_at=?, updated_at=? WHERE id=?');
+        for (const absentId of absentIds) {
+          const task = existingGoogleTasks.get(absentId) ?? null;
           if (!task || task.unavailableAt !== null) continue;
           const version = task.version + 1;
-          db.prepare('UPDATE tasks SET version=?, unavailable_at=?, updated_at=? WHERE id=?')
-            .run(version, input.fetchedAt, input.fetchedAt, task.id);
-          const next = getTask(task.id);
-          if (!next) throw new Error('Unavailable task disappeared');
+          updateUnavailableStmt.run(version, input.fetchedAt, input.fetchedAt, task.id);
+          const next: TaskRow = { ...task, version, unavailableAt: input.fetchedAt, updatedAt: input.fetchedAt };
           insertChange(db, {
             actor: 'provider', mutationKey: `provider:${input.accountId}:${input.containerId}:${task.id}:unavailable:${version}`,
             entityKind: 'task', entityId: task.id, entityVersion: version, operation: 'transition',
@@ -2387,7 +2388,7 @@ export function createRowStore(db: DatabaseSync) {
         }
       }
       const key = scopeKey(input);
-      db.prepare(`INSERT INTO sync_state (
+      prepareCached(db, `INSERT INTO sync_state (
         scope_key, provider, resource_kind, account_id, container_id, container_name, connection_generation,
         state, successful_fetch_at, coverage_from, coverage_to, error, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'fresh', ?, ?, ?, NULL, ?)
@@ -2438,6 +2439,8 @@ export function createRowStore(db: DatabaseSync) {
     return { changes, cursor: changes.at(-1)?.seq ?? after, resetRequired: false };
   }
 
+  let cachedContextWorkspace: { raw: string; listAreas: PrototypeData['listAreas']; events: PrototypeData['events'] } | null = null;
+
   function readContext(from: string, to: string, activeAt = new Date().toISOString()): {
     cursor: number;
     tasks: TaskWithPlan[];
@@ -2451,9 +2454,17 @@ export function createRowStore(db: DatabaseSync) {
   } {
     db.exec('BEGIN');
     try {
-      const workspaceRow = db.prepare('SELECT data FROM workspace WHERE id=1').get() as Record<string, unknown> | undefined;
-      const workspaceValue: unknown = typeof workspaceRow?.data === 'string' ? JSON.parse(workspaceRow.data) : null;
-      const workspace = isPrototypeData(workspaceValue) ? workspaceValue : { tasks: [], events: [], inboxItems: [], reminders: [], listAreas: {} };
+      const workspaceRow = prepareArrayCached(db, 'SELECT data FROM workspace WHERE id=1').get();
+      const rawWorkspace = typeof workspaceRow?.[0] === 'string' ? workspaceRow[0] : '';
+      let workspace: { listAreas: PrototypeData['listAreas']; events: PrototypeData['events'] };
+      if (cachedContextWorkspace && cachedContextWorkspace.raw === rawWorkspace) {
+        workspace = cachedContextWorkspace;
+      } else {
+        const workspaceValue: unknown = rawWorkspace ? JSON.parse(rawWorkspace) : null;
+        const parsed = isPrototypeData(workspaceValue) ? workspaceValue : { tasks: [], events: [], inboxItems: [], reminders: [], listAreas: {} };
+        cachedContextWorkspace = { raw: rawWorkspace, listAreas: parsed.listAreas, events: parsed.events };
+        workspace = cachedContextWorkspace;
+      }
       const plans = new Map(listTaskPlans().map(plan => [plan.taskId, plan]));
       const actions = listActions(['queued', 'running', 'failed', 'conflict', 'unknown']);
       const actionByTask = new Map<string, ActionRow>();
@@ -2503,25 +2514,7 @@ export function createRowStore(db: DatabaseSync) {
       }
       const draftMap = new Map(listDrafts().map(draft => [draft.id, draft]));
       const inbox = listInboxItems().map(item => ({ item, draft: item.currentDraftId ? draftMap.get(item.currentDraftId) ?? null : null }));
-      const providerCalendar = (db.prepare(`SELECT title, starts_at, ends_at, starts_on, ends_on, all_day,
-        provider, account_id, container_id, container_name, external_id, source_updated_at
-        FROM provider_records WHERE kind='calendar_event' AND deleted_at IS NULL`).all() as Record<string, unknown>[])
-        .flatMap(row => typeof row.title === 'string' ? [{
-          title: row.title,
-          startsAt: stringOrNull(row.starts_at),
-          endsAt: stringOrNull(row.ends_at),
-          startsOn: stringOrNull(row.starts_on),
-          endsOn: stringOrNull(row.ends_on),
-          allDay: row.all_day === 1,
-          source: {
-            provider: stringOrNull(row.provider),
-            accountId: stringOrNull(row.account_id),
-            calendarId: stringOrNull(row.container_id),
-            calendarName: stringOrNull(row.container_name),
-            externalId: stringOrNull(row.external_id),
-          },
-          updatedAt: stringOrNull(row.source_updated_at),
-        }] : []);
+      const providerCalendar = listCalendarContextProviderRowsFast(db, from, to);
       const localCalendar = workspace.events.map(event => ({
         title: event.title,
         startsAt: typeof event.startsAt === 'string' ? event.startsAt : null,
@@ -2534,10 +2527,10 @@ export function createRowStore(db: DatabaseSync) {
       const jobs = listJobs(false).filter(job => job.assistant === 'hermes');
       const jobIds = new Set(jobs.map(job => job.id));
       const jobUpdates = listJobUpdates().filter(update => jobIds.has(update.jobId));
-      const cursorRow = db.prepare('SELECT COALESCE(MAX(seq), 0) AS cursor FROM changes').get() as Record<string, unknown>;
-      const cursor = typeof cursorRow.cursor === 'number' ? cursorRow.cursor : 0;
-      const briefings = listBriefings().filter(briefing =>
-        briefing.day >= from && briefing.day <= to && Date.parse(briefing.expiresAt) > Date.parse(activeAt));
+      const cursorRow = prepareArrayCached(db, 'SELECT COALESCE(MAX(seq), 0) FROM changes').get();
+      const cursor = typeof cursorRow?.[0] === 'number' ? cursorRow[0] : 0;
+      const activeMs = Date.parse(activeAt);
+      const briefings = listBriefingsFast(db, { from, to }).filter(briefing => Date.parse(briefing.expiresAt) > activeMs);
       const freshness = listSyncStates();
       db.exec('COMMIT');
       return { cursor, tasks, calendar, inbox, jobs, jobUpdates, actions, briefings, freshness };

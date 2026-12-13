@@ -21,7 +21,18 @@ import type {
 import { isPushSubscription, type StoredPushDelivery, type StoredPushSubscription } from './push.ts';
 import { createRowStore, initializeRowStore } from './row-store.ts';
 import { apiStores } from './connections.ts';
-import { configureSqlitePragmas, dbVersionStamp, ensurePerformanceIndexes, listApprovedAdoptionMap, listProviderRecordsFast, prepareArrayCached, prepareCached } from './db-perf.ts';
+import {
+  configureSqlitePragmas,
+  dbVersionStamp,
+  ensurePerformanceIndexes,
+  installTableVersionTracker,
+  listApprovedAdoptionMap,
+  listProviderRecordsFast,
+  prepareArrayCached,
+  prepareCached,
+  readTableVersions,
+} from './db-perf.ts';
+import { createHermesMirrorCache, effectiveHermesCheckedAt, replaceHermesTasksFast } from './row-readers.ts';
 
 export function openReadonlyDatabase(path: string): DatabaseSync {
   return new DatabaseSync(path, { readOnly: true });
@@ -1031,63 +1042,16 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
         AND candidate.external_id=mirror.source_external_id
     )`;
 
+  const hermesCache = createHermesMirrorCache();
+
   function replaceHermesTasks(snapshot: HermesMirrorSnapshot): number {
-    const marker = randomUUID();
-    const nextState = snapshot.complete ? 'connected' : 'stale';
-    const upsert = db.prepare(`INSERT INTO hermes_task_mirrors (
-      task_id, board_slug, title, remote_status, priority, owner, source_label,
-      parent_title, remote_created_at, remote_updated_at, remote_version, source_provider,
-      source_external_id, sync_marker, last_seen_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(task_id) DO UPDATE SET
-      board_slug=excluded.board_slug, title=excluded.title,
-      remote_status=excluded.remote_status, priority=excluded.priority,
-      owner=excluded.owner, source_label=excluded.source_label,
-      parent_title=excluded.parent_title, remote_created_at=excluded.remote_created_at,
-      remote_updated_at=excluded.remote_updated_at,
-      remote_version=excluded.remote_version, source_provider=excluded.source_provider,
-      source_external_id=excluded.source_external_id,
-      sync_marker=excluded.sync_marker, last_seen_at=excluded.last_seen_at`);
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      for (const task of snapshot.board.tasks) {
-        upsert.run(
-          task.id, snapshot.board.slug, task.title, task.status, task.priority, task.owner,
-          task.source, task.parentTitle, task.createdAt, task.updatedAt, task.version, task.sourceProvider,
-          task.sourceExternalId, marker, snapshot.checkedAt,
-        );
-      }
-      // a failed or bounded read cannot prove that unseen mirror rows were removed
-      if (snapshot.complete) {
-        db.prepare('DELETE FROM hermes_task_mirrors WHERE board_slug=? AND sync_marker != ?')
-          .run(snapshot.board.slug, marker);
-      }
-      db.prepare(`INSERT INTO hermes_sync_state
-        (id, state, checked_at, last_successful_at, board_slug, board_name, total)
-        VALUES (1, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET state=excluded.state, checked_at=excluded.checked_at,
-          last_successful_at=CASE WHEN excluded.state='connected'
-            THEN excluded.last_successful_at ELSE hermes_sync_state.last_successful_at END,
-          board_slug=excluded.board_slug,
-          board_name=excluded.board_name, total=excluded.total`)
-        .run(
-          nextState,
-          snapshot.checkedAt,
-          snapshot.complete ? snapshot.checkedAt : null,
-          snapshot.board.slug,
-          snapshot.board.name,
-          snapshot.board.total,
-        );
-      db.exec('COMMIT');
-      return snapshot.board.tasks.length;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    return replaceHermesTasksFast(db, snapshot, hermesCache, randomUUID());
   }
 
   function markHermesUnavailable(checkedAt: string): void {
-    db.prepare(`INSERT INTO hermes_sync_state
+    hermesCache.fingerprint = null;
+    hermesCache.checkedAt = null;
+    prepareCached(db, `INSERT INTO hermes_sync_state
       (id, state, checked_at, last_successful_at, board_slug, board_name, total)
       VALUES (1, 'unavailable', ?, NULL, NULL, NULL, 0)
       ON CONFLICT(id) DO UPDATE SET
@@ -1103,7 +1067,8 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
 
   function readHermesFeed(): HermesFeed {
     const state = prepareCached(db, 'SELECT * FROM hermes_sync_state WHERE id=1').get() as Record<string, unknown> | undefined;
-    const checkedAt = typeof state?.checked_at === 'string' ? state.checked_at : new Date(0).toISOString();
+    const storedCheckedAt = typeof state?.checked_at === 'string' ? state.checked_at : new Date(0).toISOString();
+    const checkedAt = effectiveHermesCheckedAt(db, hermesCache, storedCheckedAt);
     if (!state || (state.state !== 'connected' && state.state !== 'stale') || typeof state.board_slug !== 'string' ||
       typeof state.board_name !== 'string' || typeof state.total !== 'number') {
       return { state: 'unavailable', checkedAt, board: null };
@@ -1677,9 +1642,12 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
 
   const apis = apiStores(db);
   ensurePerformanceIndexes(db);
+  installTableVersionTracker(db);
   return {
     ...rows,
     dbStamp: () => dbVersionStamp(db),
+    tableVersions: () => readTableVersions(db),
+    hermesCheckedAt: () => hermesCache.checkedAt ?? '',
     approvedAdoptionMap: () => listApprovedAdoptionMap(db),
     read,
     save,

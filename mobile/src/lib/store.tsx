@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 import { configureServer, emptyCalendar, emptyRows, fetchCalendar, fetchRows, type CalendarSource, type Rows } from "./api";
+import { createRefreshGate } from "./refresh-gate";
 import { loadConnection, saveConnection, type Connection } from "./settings";
+import { cacheKey, parseSnapshot, serializeSnapshot } from "./snapshot";
+import { clearSnapshotText, readSnapshotText, writeSnapshotText } from "./snapshot-file";
 import { colors, font, radius, space } from "./theme";
 import { telemetry } from "./telemetry";
 
@@ -11,6 +14,9 @@ type Store = {
   rows: Rows;
   calendar: CalendarSource;
   loading: boolean;
+  syncing: boolean;
+  offline: boolean;
+  freshness: "empty" | "cached" | "live";
   error: string | null;
   actionError: string | null;
   loadedAt: string | null;
@@ -37,6 +43,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [calendar, setCalendar] = useState<CalendarSource>(emptyCalendar);
   const calendarReadAt = useRef(0);
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [freshness, setFreshness] = useState<"empty" | "cached" | "live">("empty");
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [loadedAt, setLoadedAt] = useState<string | null>(null);
@@ -47,6 +56,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const requestGeneration = useRef(0);
   const changingConnection = useRef(false);
   const startupRead = useRef<Promise<void> | null>(null);
+  const freshnessRef = useRef(freshness);
+  const rowsRef = useRef(rows);
+  const calendarRef = useRef(calendar);
+  const gate = useRef(createRefreshGate());
+  rowsRef.current = rows;
+  calendarRef.current = calendar;
 
   const notify = useCallback((text: string) => {
     setNotice(text);
@@ -54,47 +69,86 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     noticeTimer.current = setTimeout(() => setNotice(null), 3000);
   }, []);
 
-  const load = useCallback(async (quiet = false) => {
+  const loadOnce = useCallback(async (quiet: boolean) => {
     if (!currentConnection.current || changingConnection.current) return;
     const connectionAtStart = connectionGeneration.current;
     const requestAtStart = ++requestGeneration.current;
+    const key = cacheKey(currentConnection.current);
     const isCurrent = () => connectionAtStart === connectionGeneration.current &&
       requestAtStart === requestGeneration.current;
     if (!quiet) setLoading(true);
+    setSyncing(true);
     try {
       const calendarDue = !quiet || Date.now() - calendarReadAt.current >= calendarPollMs;
       const [nextRows, nextCalendar] = await Promise.all([fetchRows(), calendarDue ? fetchCalendar() : null]);
       if (!isCurrent()) return;
-      setRows(nextRows);
-      if (nextCalendar) {
-        calendarReadAt.current = Date.now();
+      const savedAt = new Date().toISOString();
+      const nextCalendarValue = nextCalendar ?? calendarRef.current;
+      const rowsChanged = nextRows !== rowsRef.current;
+      const calendarChanged = nextCalendar !== null && nextCalendar !== calendarRef.current;
+      if (nextCalendar) calendarReadAt.current = Date.now();
+      if (calendarChanged && nextCalendar) {
+        calendarRef.current = nextCalendar;
         setCalendar(nextCalendar);
       }
-      setLoadedAt(new Date().toISOString());
-      setError(null);
+      if (rowsChanged) {
+        rowsRef.current = nextRows;
+        setRows(nextRows);
+      }
+      if (rowsChanged || calendarChanged || freshnessRef.current !== "live") {
+        setLoadedAt(savedAt);
+        setError(null);
+        setOffline(false);
+        freshnessRef.current = "live";
+        setFreshness("live");
+        void writeSnapshotText(serializeSnapshot({ cacheKey: key, savedAt, rows: nextRows, calendar: nextCalendarValue })).catch(() => undefined);
+      } else {
+        setError(null);
+        setOffline(false);
+      }
     } catch (cause) {
       if (isCurrent()) {
         setError(message(cause, "Could not reach Fox Focus"));
+        setOffline(true);
+        if (freshnessRef.current !== "empty") {
+          freshnessRef.current = "cached";
+          setFreshness("cached");
+        }
         telemetry.emit({ kind: "error", name: "request_failed" }, "workspace");
       }
     } finally {
       if (isCurrent()) setLoading(false);
+      setSyncing(false);
     }
   }, []);
+
+  const load = useCallback((quiet = false) => gate.current.run(() => loadOnce(quiet)), [loadOnce]);
 
   useEffect(() => {
     let cancelled = false;
     telemetry.emit({ kind: "count", name: "app_open" }, "app");
-    startupRead.current = loadConnection().then(saved => {
+    startupRead.current = loadConnection().then(async saved => {
       if (cancelled) return;
       configureServer(saved);
       currentConnection.current = saved;
       setConnection(saved);
-      if (saved) {
-        void load().finally(() => { if (!cancelled) setReady(true); });
-      } else {
+      if (!saved) {
+        setReady(true);
+        return;
+      }
+      const cached = parseSnapshot(await readSnapshotText() ?? "", cacheKey(saved));
+      if (cancelled) return;
+      if (cached) {
+        calendarRef.current = cached.calendar;
+        freshnessRef.current = "cached";
+        setRows(cached.rows);
+        setCalendar(cached.calendar);
+        setLoadedAt(cached.savedAt);
+        setFreshness("cached");
+        setOffline(false);
         setReady(true);
       }
+      void load(Boolean(cached)).finally(() => { if (!cancelled) setReady(true); });
     }).catch(cause => {
       if (!cancelled) {
         setError(message(cause, "Could not read saved connection"));
@@ -163,12 +217,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await fetchRows();
       }
       await saveConnection(next);
+      await clearSnapshotText();
       configureServer(next);
       currentConnection.current = next;
       setConnection(next);
       setRows(emptyRows);
       setCalendar(emptyCalendar);
+      calendarRef.current = emptyCalendar;
       calendarReadAt.current = 0;
+      freshnessRef.current = "empty";
+      setFreshness("empty");
+      setOffline(false);
       setLoadedAt(null);
       setError(null);
       setActionError(null);
@@ -184,8 +243,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [load]);
 
   const value = useMemo<Store>(() => ({
-    connection, ready, rows, calendar, loading, error, actionError, loadedAt, refresh, run, connect, notify,
-  }), [connection, ready, rows, calendar, loading, error, actionError, loadedAt, refresh, run, connect, notify]);
+    connection, ready, rows, calendar, loading, syncing, offline, freshness, error, actionError, loadedAt, refresh, run, connect, notify,
+  }), [connection, ready, rows, calendar, loading, syncing, offline, freshness, error, actionError, loadedAt, refresh, run, connect, notify]);
 
   return (
     <StoreContext.Provider value={value}>
