@@ -252,34 +252,40 @@ export type BackupManagerOptions = {
   open?: (path: string, purpose: 'source' | 'check') => SqliteSession;
 };
 
+const storeModuleUrl = new URL('./store.ts', import.meta.url).href;
+
 const backupWorkerCode = `
-const { parentPort, workerData } = require('node:worker_threads');
-const { DatabaseSync } = require('node:sqlite');
-const { chmodSync } = require('node:fs');
-const { sourcePath, tempPath, quotedTemp } = workerData;
-const source = new DatabaseSync(sourcePath, { readOnly: true });
-try {
-  source.exec('VACUUM INTO ' + quotedTemp);
-} finally {
-  source.close();
-}
-chmodSync(tempPath, 0o600);
-const check = new DatabaseSync(tempPath, { readOnly: true });
-let passed = false;
-try {
-  const rows = check.prepare('PRAGMA quick_check').all();
-  passed = rows.length === 1 && rows[0]?.quick_check === 'ok';
-} finally {
-  check.close();
-}
-parentPort.postMessage({ passed });
+(async () => {
+  const { parentPort, workerData } = await import('node:worker_threads');
+  const { chmodSync } = await import('node:fs');
+  const { openReadonlyDatabase } = await import(workerData.storeModuleUrl);
+  const { sourcePath, tempPath, quotedTemp } = workerData;
+  const source = openReadonlyDatabase(sourcePath);
+  try {
+    source.exec('VACUUM INTO ' + quotedTemp);
+  } finally {
+    source.close();
+  }
+  chmodSync(tempPath, 0o600);
+  const check = openReadonlyDatabase(tempPath);
+  let passed = false;
+  try {
+    const rows = check.prepare('PRAGMA quick_check').all();
+    passed = rows.length === 1 && rows[0]?.quick_check === 'ok';
+  } finally {
+    check.close();
+  }
+  parentPort.postMessage({ passed });
+})().catch((error) => {
+  setImmediate(() => { throw error; });
+});
 `;
 
 function runBackupInWorker(sourcePath: string, tempPath: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(backupWorkerCode, {
       eval: true,
-      workerData: { sourcePath, tempPath, quotedTemp: quoteSqlitePath(tempPath) },
+      workerData: { sourcePath, tempPath, quotedTemp: quoteSqlitePath(tempPath), storeModuleUrl },
     });
     let settled = false;
     worker.once('message', (msg: { passed?: boolean }) => {
