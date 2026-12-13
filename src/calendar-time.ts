@@ -15,7 +15,7 @@ type DublinDateTimeParts = DateParts & Readonly<{
   minute: number;
 }>;
 
-const dublinDateTimeFormatter = new Intl.DateTimeFormat("en-IE", {
+const dublinDateTimeFormatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: DUBLIN_TIME_ZONE,
   calendar: "gregory",
   numberingSystem: "latn",
@@ -27,7 +27,15 @@ const dublinDateTimeFormatter = new Intl.DateTimeFormat("en-IE", {
   hourCycle: "h23",
 });
 
+const dublinHourOffsetCache = new Map<number, number>();
+const formatDublinFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const formatDublinOutputCache = new Map<string, string>();
+const DEFAULT_DATE_FORMAT_OPTIONS: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "short" };
+
 function utcTimestamp(parts: DublinDateTimeParts): number {
+  if (parts.year >= 100) {
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, 0, 0);
+  }
   const date = new Date(0);
   date.setUTCFullYear(parts.year, parts.month - 1, parts.day);
   date.setUTCHours(parts.hour, parts.minute, 0, 0);
@@ -35,13 +43,14 @@ function utcTimestamp(parts: DublinDateTimeParts): number {
 }
 
 function parseDateKey(value: string): DateParts | null {
+  if (value.length !== 10 || value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) return null;
   const match = DATE_KEY_PATTERN.exec(value);
   if (!match) return null;
 
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  if (year === 0) return null;
+  if (year === 0 || month < 1 || month > 12 || day < 1 || day > 31) return null;
 
   const timestamp = utcTimestamp({ year, month, day, hour: 0, minute: 0 });
   const date = new Date(timestamp);
@@ -50,22 +59,46 @@ function parseDateKey(value: string): DateParts | null {
     : null;
 }
 
-function partNumber(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): number | null {
-  const value = parts.find((part) => part.type === type)?.value;
-  return value !== undefined && /^\d+$/.test(value) ? Number(value) : null;
+function dublinOffsetMsForHour(bucket: number): number {
+  let offset = dublinHourOffsetCache.get(bucket);
+  if (offset === undefined) {
+    const startMs = bucket * 3_600_000;
+    const text = dublinDateTimeFormatter.format(new Date(startMs));
+    const localMs = Date.UTC(
+      Number(text.slice(0, 4)),
+      Number(text.slice(5, 7)) - 1,
+      Number(text.slice(8, 10)),
+      Number(text.slice(11, 13)),
+      Number(text.slice(14, 16)),
+    );
+    offset = localMs - startMs;
+    if (dublinHourOffsetCache.size >= 4096) dublinHourOffsetCache.clear();
+    dublinHourOffsetCache.set(bucket, offset);
+  }
+  return offset;
 }
 
 function dublinParts(date: Date): DublinDateTimeParts | null {
-  if (!Number.isFinite(date.getTime())) return null;
-  const parts = dublinDateTimeFormatter.formatToParts(date);
-  const year = partNumber(parts, "year");
-  const month = partNumber(parts, "month");
-  const day = partNumber(parts, "day");
-  const hour = partNumber(parts, "hour");
-  const minute = partNumber(parts, "minute");
-  return year === null || month === null || day === null || hour === null || minute === null
-    ? null
-    : { year, month, day, hour, minute };
+  const ms = date.getTime();
+  if (!Number.isFinite(ms)) return null;
+  if (ms >= 0) {
+    const shifted = new Date(ms + dublinOffsetMsForHour(Math.floor(ms / 3_600_000)));
+    return {
+      year: shifted.getUTCFullYear(),
+      month: shifted.getUTCMonth() + 1,
+      day: shifted.getUTCDate(),
+      hour: shifted.getUTCHours(),
+      minute: shifted.getUTCMinutes(),
+    };
+  }
+  const text = dublinDateTimeFormatter.format(date);
+  return {
+    year: Number(text.slice(0, 4)),
+    month: Number(text.slice(5, 7)),
+    day: Number(text.slice(8, 10)),
+    hour: Number(text.slice(11, 13)),
+    minute: Number(text.slice(14, 16)),
+  };
 }
 
 function formatDateParts({ year, month, day }: DateParts): string {
@@ -99,16 +132,28 @@ export function dublinDateKey(value: Date): string {
 /** Formats a date-only value without allowing the host system time zone to shift its day. */
 export function formatDublinDateKey(
   dateKey: string,
-  options: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "short" },
+  options: Intl.DateTimeFormatOptions = DEFAULT_DATE_FORMAT_OPTIONS,
 ): string {
+  const optionsKey = options === DEFAULT_DATE_FORMAT_OPTIONS ? "default" : JSON.stringify(options);
+  const cacheKey = `${optionsKey}\0${dateKey}`;
+  const cached = formatDublinOutputCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   const parts = assertDateKey(dateKey);
-  const formatter = new Intl.DateTimeFormat("en-IE", {
-    ...options,
-    timeZone: DUBLIN_TIME_ZONE,
-    calendar: "gregory",
-    numberingSystem: "latn",
-  });
-  return formatter.format(new Date(utcTimestamp({ ...parts, hour: 12, minute: 0 })));
+  let formatter = formatDublinFormatterCache.get(optionsKey);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-IE", {
+      ...options,
+      timeZone: DUBLIN_TIME_ZONE,
+      calendar: "gregory",
+      numberingSystem: "latn",
+    });
+    if (formatDublinFormatterCache.size >= 32) formatDublinFormatterCache.clear();
+    formatDublinFormatterCache.set(optionsKey, formatter);
+  }
+  const result = formatter.format(new Date(utcTimestamp({ ...parts, hour: 12, minute: 0 })));
+  if (formatDublinOutputCache.size >= 1024) formatDublinOutputCache.clear();
+  formatDublinOutputCache.set(cacheKey, result);
+  return result;
 }
 
 /** Adds whole calendar days rather than fixed 24-hour periods. */

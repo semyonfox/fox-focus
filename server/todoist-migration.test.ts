@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createInitialData, type Task } from '../src/model.ts';
+import { openStore } from './store.ts';
+import { createTodoistMigration, planMigration } from './todoist-migration.ts';
+
+const NOW = new Date('2026-12-11T10:00:00Z');
+
+function local(id: string, title: string, overrides: Partial<Task> = {}): Task {
+  return { id, title, area: 'University', state: 'up-next', duration: '30 min', due: 'No deadline', priority: 'medium',
+    completed: false, scheduledTime: null, origin: 'manual', ...overrides };
+}
+
+function json(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+}
+
+// an in-memory Todoist. failCreates makes that many creates land but answer 500, like a dropped response
+function fakeTodoist(options: { failCreates?: number } = {}) {
+  const projects = [{ id: 'inbox', name: 'Inbox', inbox_project: true }, { id: 'uni', name: 'university' }];
+  const tasks: Array<Record<string, unknown>> = [{ id: 'old', project_id: 'inbox', content: 'Already there', description: '', priority: 1, labels: [], due: null, child_order: 1 }];
+  let failCreates = options.failCreates ?? 0;
+  let next = 1;
+  const writes: string[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (init.method === 'POST' && url.pathname === '/api/v1/projects') {
+      writes.push(`project ${String(body.name)}`);
+      const project = { id: `p${next++}`, name: String(body.name) };
+      projects.push(project);
+      return json(project);
+    }
+    if (init.method === 'POST' && url.pathname === '/api/v1/tasks') {
+      writes.push(`task ${String(body.content)}`);
+      const task = { id: `t${next++}`, project_id: body.project_id, content: body.content, description: body.description, priority: 1,
+        labels: [], due: body.due_date ? { date: body.due_date, string: String(body.due_date), is_recurring: false } : null, child_order: 1 };
+      tasks.push(task);
+      if (failCreates > 0) { failCreates -= 1; return json({}, 500); }
+      return json(task);
+    }
+    if (url.pathname === '/api/v1/projects') return json({ results: projects, next_cursor: null });
+    if (url.pathname === '/api/v1/tasks') {
+      const project = url.searchParams.get('project_id');
+      return json({ results: tasks.filter(task => !project || task.project_id === project), next_cursor: null });
+    }
+    const one = tasks.find(task => url.pathname === `/api/v1/tasks/${String(task.id)}`);
+    return one ? json(one) : json({}, 404);
+  };
+  return { fetch, tasks, writes };
+}
+
+function seeded() {
+  return openStore(':memory:', { ...createInitialData(), tasks: [
+    local('a', 'Revise CT331', { deadlineDate: '2026-12-14' }),
+    local('b', 'Call the bank', { area: 'Personal' }),
+    local('c', 'already there '),
+    local('d', 'Done thing', { completed: true }),
+  ] });
+}
+
+test('the preview maps lists to projects by name, creates missing ones and skips work Todoist already has', () => {
+  const preview = planMigration([
+    { sourceKey: 'google:a:1', source: 'google', title: 'Revise', notes: 'n', dueOn: '2026-12-14', listName: 'University' },
+    { sourceKey: 'hermes:2', source: 'hermes', title: 'Gym', notes: '', dueOn: null, listName: 'Health' },
+    { sourceKey: 'fox-focus:3', source: 'fox-focus', title: '  revise ', notes: '', dueOn: null, listName: 'University' },
+    { sourceKey: 'google:a:4', source: 'google', title: 'Old', notes: '', dueOn: null, listName: 'Inbox' },
+  ], [{ id: 'u', name: 'university', inbox: false }], new Set(['old']), NOW.toISOString());
+  assert.deepEqual(preview.items.map(item => [item.sourceKey, item.projectName, item.createProject]), [
+    ['google:a:1', 'university', false],
+    ['hermes:2', 'Health', true],
+  ]);
+  assert.deepEqual(preview.skipped.map(entry => [entry.sourceKey, entry.reason]), [
+    ['fox-focus:3', 'Same title as a google task in this batch'],
+    ['google:a:4', 'Already in Todoist'],
+  ]);
+});
+
+test('an approved migration creates exactly the previewed tasks, reads them back and leaves the originals alone', async () => {
+  const store = seeded();
+  const todoist = fakeTodoist();
+  try {
+    const migration = createTodoistMigration(store, { token: () => 'key', fetch: todoist.fetch, now: () => NOW });
+    const preview = await migration.preview();
+    assert.ok(typeof preview !== 'string');
+    assert.deepEqual(preview.items.map(item => [item.title, item.projectName, item.dueOn]), [
+      ['Revise CT331', 'university', '2026-12-14'],
+      ['Call the bank', 'Personal', null],
+    ]);
+    assert.deepEqual(preview.skipped.map(entry => entry.title), ['already there ']);
+
+    assert.equal((await migration.approve('stale-hash')).ok, false);
+    assert.deepEqual(todoist.writes, []);
+
+    assert.equal((await migration.approve(preview.hash)).ok, true);
+    await migration.run();
+    assert.deepEqual(todoist.writes, ['task Revise CT331', 'project Personal', 'task Call the bank']);
+    assert.deepEqual(migration.status()?.counts, { total: 2, queued: 0, succeeded: 2, failed: 0, unknown: 0 });
+    assert.ok(migration.status()?.finishedAt);
+    assert.equal(store.read().data.tasks.filter(task => !task.completed).length, 3, 'originals are not completed or removed');
+  } finally { store.close(); }
+});
+
+test('a create with no confirmed answer is found by its nonce on the next run instead of being sent twice', async () => {
+  const store = seeded();
+  const todoist = fakeTodoist({ failCreates: 1 });
+  try {
+    const migration = createTodoistMigration(store, { token: () => 'key', fetch: todoist.fetch, now: () => NOW });
+    const preview = await migration.preview();
+    assert.ok(typeof preview !== 'string');
+    await migration.approve(preview.hash);
+    await migration.run();
+    assert.equal(migration.status()?.counts.unknown, 1);
+    assert.equal(migration.status()?.finishedAt, null);
+
+    await migration.run();
+    assert.deepEqual(migration.status()?.counts, { total: 2, queued: 0, succeeded: 2, failed: 0, unknown: 0 });
+    assert.equal(todoist.writes.filter(write => write === 'task Revise CT331').length, 1);
+  } finally { store.close(); }
+});

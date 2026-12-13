@@ -75,7 +75,7 @@ test('the MCP handshake negotiates a version and lists the tools', async () => {
     assert.equal(notified.status, 202);
     const tools = await (await rpc('tools/list')).json() as { result: { tools: Array<{ name: string; annotations: { readOnlyHint: boolean } }> } };
     assert.deepEqual(tools.result.tools.map(tool => tool.name),
-      ['today', 'list_tasks', 'list_threads', 'read_thread', 'start_thread', 'reply', 'settle', 'dismiss', 'snooze']);
+      ['today', 'list_tasks', 'list_boards', 'search_tasks', 'list_threads', 'read_thread', 'start_thread', 'reply', 'settle', 'dismiss', 'snooze']);
     assert.equal(tools.result.tools.find(tool => tool.name === 'today')?.annotations.readOnlyHint, true);
     const missing = await (await rpc('resources/list')).json() as { error: { code: number } };
     assert.equal(missing.error.code, -32601);
@@ -189,5 +189,28 @@ test('tasks planned at a time count as today and overdue', async () => {
     assert.ok(timed);
     const today = await call('list_tasks', { filter: 'today' });
     assert.ok((today.structuredContent?.tasks as Array<{ planned_at: string | null }> | undefined)?.some(entry => entry.planned_at === '2026-11-04T15:00:00.000Z'));
+  } finally { store.close(); }
+});
+
+test('MCP shows Todoist and Linear as kanban boards and searches across sources', async () => {
+  const { call, store } = setup();
+  try {
+    store.todoist.publishSnapshot({
+      accountId: 'u1', projects: [{ id: 'p1', name: 'Personal', inbox: false }], sections: [{ id: 's1', projectId: 'p1', name: 'Doing' }],
+      tasks: [{ id: 't1', projectId: 'p1', sectionId: 's1', parentId: null, content: 'Pay rent', description: '', priority: 4,
+        labels: ['home'], dueOn: '2026-11-04', dueAt: null, dueTime: null, dueString: null, recurring: false, childOrder: 1,
+        addedAt: null, updatedAt: null }],
+      completed: [],
+    }, at);
+    store.linear.publish({ viewerId: 'v1', issues: [{ id: 'i1', identifier: 'ENG-7', title: 'Fix rent export', description: '',
+      priority: 2, dueOn: null, url: 'https://linear.app/acme/issue/ENG-7', updatedAt: at, stateName: 'In Review', stateType: 'started',
+      teamId: 't', teamName: 'Engineering', projectId: null, projectName: null, cycleName: null, labels: [] }] }, at);
+    const boards = (await call('list_boards')).structuredContent as { boards: Array<{ source: string; name: string; columns: Array<{ name: string; cards: Array<{ id: string; priority: number | null; url: string | null }> }> }> };
+    assert.deepEqual(boards.boards.map(board => [board.source, board.name, board.columns.map(column => [column.name, column.cards.map(card => [card.id, card.priority, card.url])])]), [
+      ['todoist', 'Personal', [['Doing', [['t1', 1, null]]]]],
+      ['linear', 'Engineering', [['In Review', [['ENG-7', 2, 'https://linear.app/acme/issue/ENG-7']]]]],
+    ]);
+    const found = (await call('search_tasks', { query: 'rent' })).structuredContent as { results: Array<{ source: string; id?: string }> };
+    assert.deepEqual(found.results.map(result => [result.source, result.id]), [['todoist', 't1'], ['linear', 'ENG-7']]);
   } finally { store.close(); }
 });

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { countRecordsFast } from './db-perf.ts';
 import {
   OAuthSecurityError,
   createOAuthAuthorizationRequest,
@@ -837,10 +838,10 @@ export function createIntegrationService(store: Store, input: IntegrationConfig)
   }
 
   function overview(): IntegrationOverview {
-    const records = [
-      ...store.listProviderRecords(2_000, 'calendar_event'),
-      ...store.listProviderRecords(2_000, 'task'),
-    ];
+    const calendarRecords = store.listProviderRecords(2_000, 'calendar_event');
+    const taskRecords = store.listProviderRecords(2_000, 'task');
+    const calCounts = countRecordsFast(calendarRecords, 2_000, p => store.countProviderRecords(p, 'calendar_event'));
+    const taskCounts = countRecordsFast(taskRecords, 2_000, p => store.countProviderRecords(p, 'task'));
     const connections = new Map(store.listConnections().map(connection => [connection.provider, connection]));
     return {
       providers: (['google', 'microsoft'] as const).map(provider => ({
@@ -849,10 +850,10 @@ export function createIntegrationService(store: Store, input: IntegrationConfig)
         configured: providerConfig(config, provider) !== null,
         connection: connections.get(provider) ?? null,
         sync: store.getSyncSummary(provider),
-        calendarEventCount: store.countProviderRecords(provider, 'calendar_event'),
-        taskCount: store.countProviderRecords(provider, 'task'),
+        calendarEventCount: calCounts[provider],
+        taskCount: taskCounts[provider],
       })),
-      records,
+      records: [...calendarRecords, ...taskRecords],
     };
   }
 

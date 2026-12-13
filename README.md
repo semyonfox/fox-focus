@@ -22,7 +22,7 @@ An owner checkbox click approves completing or reopening the displayed Google ta
 
 Email sending is off by default. When enabled, the owner approves one immutable reply envelope; Hermes builds MIME and returns a receipt bound to the stored payload hash. An uncertain send becomes reconciliation-only and can never be resent by Fox Focus.
 
-Fox Focus has no provider delete, Google move or clear, calendar write, Microsoft write, Canvas submission, direct Gmail access or Hermes database write path. Fox can settle its own thread when the owner says the work is finished.
+Fox Focus has no provider delete, Google move or clear, calendar write, Microsoft or Linear write, Todoist write other than an approved complete, reopen or migration create, Canvas submission, direct Gmail access or Hermes database write path. Fox can settle its own thread when the owner says the work is finished.
 
 ## What is implemented
 
@@ -35,6 +35,12 @@ Fox Focus has no provider delete, Google move or clear, calendar write, Microsof
 - Guarded email-send actions with exact envelopes, deterministic hashes, receipts, and unknown-outcome reconciliation. `EMAIL_SEND_ENABLED` defaults off.
 - Expiring news and event briefings on Today. Save as task uses normal Google creation; Remind me also creates a local timed reminder.
 - Read-only Google Calendar, Microsoft Calendar, and Microsoft To Do adapters. Microsoft controls stay hidden from daily views while unconfigured.
+- Native Todoist tasks. An API token imports projects, sections, active tasks and the last 30 days of completions as Fox Focus task rows with their own plans. The checkbox completes or reopens a task in Todoist after a readback. It stays hidden until a token is connected.
+- Connect buttons for Todoist and Linear. Paste a personal API key once and Fox Focus checks it, stores it encrypted and starts syncing.
+- Read-only Linear issues assigned to you, shown in Today when they are in progress or due, and in Tasks under the Linear source.
+- An approved move to Todoist. It previews every open Google, Fox Focus and Hermes task with its target project, skips what Todoist already has, then copies the batch you approve and reads each task back.
+- Remembered devices. One sign-in per browser keeps you signed in for 180 days.
+- `/mcp` board and search tools: Todoist projects by section and Linear issues by state, plus search across every source.
 - An owner-facing, resumable migration preview for native Fox tasks and `personal-tasks` board items. It is built and fixture-tested, not run against live data.
 - Fox, an in-process Claude assistant that reads context, asks one question at a time and settles its own thread on the owner's word. It stays off until an API key file is mounted.
 - An optional owner-token `/mcp` endpoint for local Inbox and thread work from any MCP client.

@@ -348,7 +348,11 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
     timer = null;
   }
 
-  return { kick, runUntilIdle, start, stop };
+  function settled(): Promise<void> {
+    return running.size === 0 ? Promise.resolve() : Promise.allSettled(running).then(() => undefined);
+  }
+
+  return { kick, runUntilIdle, start, stop, settled };
 }
 
 export type AgentWorker = ReturnType<typeof createAgentWorker>;

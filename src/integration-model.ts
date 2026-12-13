@@ -1,4 +1,4 @@
-import { dublinDateKey, isDateKey } from './calendar-time.ts';
+import { dublinDateKey, isDateKey, isTimeValue } from './calendar-time.ts';
 import { isIsoInstant, isRecord, type Area } from './model.ts';
 
 const areaKeywords: Array<[Area, readonly string[]]> = [
@@ -33,27 +33,37 @@ type CalendarContextItem = {
   allDay?: boolean;
 };
 
-function itemDateKey(item: CalendarContextItem): string {
-  if (item.startsOn && isDateKey(item.startsOn)) return item.startsOn;
-  if (!item.startsAt) return '';
-  const instant = new Date(item.startsAt);
-  return Number.isNaN(instant.getTime()) ? '' : dublinDateKey(instant);
+const titleCollator = new Intl.Collator(undefined, { sensitivity: 'variant' });
+
+type DecoratedCalendarItem<T extends CalendarContextItem> = {
+  item: T;
+  day: string;
+  allDay: boolean;
+  instant: number;
+};
+
+function decorateCalendarItem<T extends CalendarContextItem>(item: T): DecoratedCalendarItem<T> {
+  const hasStartDate = Boolean(item.startsOn && isDateKey(item.startsOn));
+  const instant = item.startsAt ? Date.parse(item.startsAt) : Number.NaN;
+  const day = hasStartDate
+    ? item.startsOn!
+    : Number.isFinite(instant)
+      ? dublinDateKey(new Date(instant))
+      : '';
+  return {
+    item,
+    day,
+    allDay: item.allDay === true || hasStartDate,
+    instant: Number.isFinite(instant) ? instant : Number.POSITIVE_INFINITY,
+  };
 }
 
-function compareCalendarContext(first: CalendarContextItem, second: CalendarContextItem): number {
-  const dayOrder = itemDateKey(first).localeCompare(itemDateKey(second));
-  if (dayOrder !== 0) return dayOrder;
-
-  const firstAllDay = first.allDay === true || isDateKey(first.startsOn);
-  const secondAllDay = second.allDay === true || isDateKey(second.startsOn);
-  if (firstAllDay !== secondAllDay) return firstAllDay ? -1 : 1;
-
-  const firstInstant = first.startsAt ? Date.parse(first.startsAt) : Number.POSITIVE_INFINITY;
-  const secondInstant = second.startsAt ? Date.parse(second.startsAt) : Number.POSITIVE_INFINITY;
-  const timeOrder = firstInstant - secondInstant;
+function compareDecorated<T extends CalendarContextItem>(first: DecoratedCalendarItem<T>, second: DecoratedCalendarItem<T>): number {
+  if (first.day !== second.day) return first.day < second.day ? -1 : 1;
+  if (first.allDay !== second.allDay) return first.allDay ? -1 : 1;
+  const timeOrder = first.instant - second.instant;
   if (Number.isFinite(timeOrder) && timeOrder !== 0) return timeOrder;
-
-  return first.title.localeCompare(second.title);
+  return titleCollator.compare(first.item.title, second.item.title);
 }
 
 // assign timed starts to Dublin dates. All-day date keys must stay on their original date
@@ -64,28 +74,30 @@ export function filterCalendarContextByDateRange<T extends CalendarContextItem>(
 ): T[] {
   if (!isDateKey(startDate) || !isDateKey(endDate) || startDate > endDate) return [];
 
-  return items
-    .filter((item) => {
-      const date = itemDateKey(item);
-      return date >= startDate && date <= endDate;
-    })
-    .sort(compareCalendarContext);
+  const decorated: DecoratedCalendarItem<T>[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const entry = decorateCalendarItem(items[i]!);
+    if (entry.day >= startDate && entry.day <= endDate) decorated.push(entry);
+  }
+  decorated.sort(compareDecorated);
+  return decorated.map(entry => entry.item);
 }
 
 export function sortTodayCalendarContext<T extends CalendarContextItem>(items: readonly T[], now = new Date()): T[] {
   const today = dublinDateKey(now);
-  return [...items].sort((first, second) => {
-    const firstDay = itemDateKey(first);
-    const secondDay = itemDateKey(second);
-    const firstCurrentOrUpcoming = firstDay >= today;
-    const secondCurrentOrUpcoming = secondDay >= today;
+  const decorated = items.map(decorateCalendarItem);
+  decorated.sort((first, second) => {
+    const firstCurrentOrUpcoming = first.day >= today;
+    const secondCurrentOrUpcoming = second.day >= today;
     if (firstCurrentOrUpcoming !== secondCurrentOrUpcoming) return firstCurrentOrUpcoming ? -1 : 1;
-    if (firstCurrentOrUpcoming) return compareCalendarContext(first, second);
-    return secondDay.localeCompare(firstDay) || compareCalendarContext(first, second);
+    if (firstCurrentOrUpcoming) return compareDecorated(first, second);
+    if (second.day !== first.day) return second.day < first.day ? -1 : 1;
+    return compareDecorated(first, second);
   });
+  return decorated.map(entry => entry.item);
 }
 
-export type Provider = 'google' | 'microsoft';
+export type Provider = 'google' | 'microsoft' | 'todoist' | 'linear';
 type SyncState = 'idle' | 'syncing' | 'failed';
 type ConnectionState = 'connected' | 'needs_reconnect';
 
@@ -125,12 +137,18 @@ export type ImportedRecord = {
   dueOn: string | null;
   allDay: boolean;
   adoptedTaskId: string | null;
+  // Todoist and Linear only. For Linear the section is the workflow state
+  sectionName?: string | null;
+  priority?: number;
+  labels?: string[];
+  dueTime?: string | null;
+  sourceUrl?: string;
 };
 
 export type Overview = { providers: ProviderStatus[]; records: ImportedRecord[] };
 
 function isProvider(value: unknown): value is Provider {
-  return value === 'google' || value === 'microsoft';
+  return value === 'google' || value === 'microsoft' || value === 'todoist' || value === 'linear';
 }
 
 function isConnection(value: unknown): value is Connection {
@@ -165,7 +183,18 @@ function isImportedRecord(value: unknown): value is ImportedRecord {
     (value.startsOn === null || isDateKey(value.startsOn)) &&
     (value.endsOn === null || isDateKey(value.endsOn)) &&
     (value.dueOn === null || typeof value.dueOn === 'string') && typeof value.allDay === 'boolean' &&
-    (value.adoptedTaskId === null || typeof value.adoptedTaskId === 'string');
+    (value.adoptedTaskId === null || typeof value.adoptedTaskId === 'string') &&
+    (value.sectionName === undefined || value.sectionName === null || typeof value.sectionName === 'string') &&
+    (value.priority === undefined || (typeof value.priority === 'number' && Number.isInteger(value.priority) && value.priority >= 1 && value.priority <= 4)) &&
+    (value.labels === undefined || (Array.isArray(value.labels) && value.labels.every(label => typeof label === 'string'))) &&
+    (value.dueTime === undefined || value.dueTime === null || isTimeValue(value.dueTime)) &&
+    (value.sourceUrl === undefined || (typeof value.sourceUrl === 'string' && value.sourceUrl.startsWith('https://linear.app/')));
+}
+
+export function todayLinearIssues(records: readonly ImportedRecord[], today: string): ImportedRecord[] {
+  return records
+    .filter(record => record.provider === 'linear' && (record.status === 'started' || (record.dueOn !== null && record.dueOn <= today)))
+    .sort((first, second) => (first.dueOn ?? '9999').localeCompare(second.dueOn ?? '9999') || (second.priority ?? 1) - (first.priority ?? 1));
 }
 
 export function isOverview(value: unknown): value is Overview {

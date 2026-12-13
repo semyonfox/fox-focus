@@ -1,8 +1,8 @@
 # Provider connections
 
-Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser.
+Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser. Todoist and Linear use a personal API key, read from a private file, an environment variable, or saved encrypted from Sources.
 
-Google Tasks owns task content and completion. Google task creation and status changes are the only provider writes in the current system. Google Calendar and both Microsoft imports remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
+Google Tasks and Todoist own task content and completion. Google task creation and Google or Todoist status changes are the only provider writes in the current system. Google Calendar and both Microsoft imports remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
 
 ## Private configuration
 
@@ -87,6 +87,54 @@ Tasks.Read
 
 Do not add application permissions or `Tasks.ReadWrite`. Microsoft refresh currently publishes a provider-wide snapshot rather than the per-list isolation used for Google, so do not treat a partial Microsoft refresh as independently fresh scope data.
 
+## Todoist
+
+Todoist owns its task content and completion. Fox Focus talks to the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1`. Its only writes are owner-approved `POST /tasks/{id}/close` and `/reopen`, plus the creates from an approved migration. There is no edit, move, or delete path.
+
+### Token
+
+The adapter stays hidden until a token is configured. The quick way is Sources, then Connect next to Todoist: paste a personal API token from Todoist under Settings, Integrations, Developer. Fox Focus checks it against `GET /user`, stores it AES-256-GCM encrypted under `OAUTH_TOKEN_KEY_FILE` in the `api_keys` table, and starts a sync. The key never goes back to the browser. Disconnect removes the saved key and keeps the imported rows.
+
+A mounted file still works and wins over a saved key:
+
+```dotenv
+TODOIST_API_TOKEN_FILE=/run/secrets/fox-focus/todoist-token
+```
+
+With the supplied Compose file, set `TODOIST_API_TOKEN_FILE_HOST` to the absolute host path instead, as described in [Deployment](deployment.md#todoist).
+
+`TODOIST_API_TOKEN` works for local runs. The file wins when both are set, and an empty file stops startup. A file or variable token is never stored in SQLite. No token is logged or sent to the browser. A rejected token shows as a failed refresh.
+
+### Import
+
+Every 15 minutes, on its own timer, and from the connection drawer's Refresh button, Fox Focus reads the user ID, projects, sections, all active tasks, and tasks completed in the last 30 days. Each one becomes a `tasks` row bound to Todoist, with a default plan the first time it is seen. Priority 4 starts as a high plan priority. The `todoist_tasks` table keeps the Todoist-only detail: section, labels, due time, and recurrence. Fixed-zone due times are stored as UTC instants and shown in `Europe/Dublin`. Floating due times keep Todoist's wall-clock time. Date-only dues stay `YYYY-MM-DD`.
+
+A snapshot is published in one transaction, only when every page arrives and every task parses. A failure keeps the previous rows and shows the error in the drawer. It never touches Google or Microsoft data, because Todoist has its own timer and freshness record.
+
+A task in neither the active nor the completed snapshot was deleted, moved to another account, or finished more than 30 days ago. Its row and plan stay, marked unavailable. Switching to a token for another Todoist account marks every row from the old account unavailable.
+
+### Complete and reopen
+
+Todoist rows use the same approval path as Google tasks. Clicking the checkbox records an approval with the exact before and after status and a fingerprint of the title, description, due date, and parent. The worker then reads the task, and refuses with a conflict if any of those changed. Otherwise it sends close or reopen and reads the task back. The action settles only on a readback that shows the approved state. Close and reopen answer with no body, so a completed task is confirmed from the completed-tasks endpoint.
+
+Closing a recurring task moves it to its next date and leaves it open, so Fox Focus settles that close on the advanced due date and keeps the row open. A task that has vanished fails without a write. Sync and approved writes run one at a time, so a snapshot read before a close cannot overwrite its readback.
+
+### Views
+
+Todoist rows appear in Today and Tasks beside Google tasks, with the Todoist source chip and a local plan. Tasks opens on Boards: one board per Todoist project, sections as columns, and one board per Linear project, workflow states as columns. List is the same tasks in a single column. The Tasks source filter has a Todoist option. Each Todoist project appears in List routing, so it can map to a Fox Focus area. Fox and `/mcp` can read Todoist rows but cannot complete them.
+
+### Moving tasks to Todoist
+
+Once Todoist is connected, Sources shows Move open tasks to Todoist. Preview reads Todoist live and lists every open Google task, Fox Focus task and native Hermes card. Hermes cards that mirror a Google task are left to the Google copy. Each one maps to the Todoist project with the same name as its Google list or Fox Focus area, ignoring case, or to a new project with that name. A task whose title Todoist already has, or that repeats an earlier title in the batch, is skipped and listed with the reason.
+
+Approve sends the preview's hash. The server rebuilds the preview and refuses if anything changed, then stores the approval text and every item before the first create. Each create carries a `Fox-Focus-ID` nonce line in its description and is read back. A create without a confirmed answer is marked unknown and, on the next run, looked up by its nonce before anything is sent again. Unfinished runs resume every 15 minutes. Originals are never completed or removed.
+
+## Linear
+
+Linear is read-only. Connect it from Sources with a personal API key from Settings, Security and access, or mount `LINEAR_API_KEY_FILE`. Fox Focus sends only GraphQL `query` documents to `https://api.linear.app/graphql` and reads issues assigned to you that are not completed or canceled: identifier, title, description, state, team, project, cycle, labels, priority, due date and URL. The snapshot replaces the last one only when every page parses, and a failure keeps the previous issues.
+
+Issues appear in Tasks under the Linear source. On Boards each project or team is its own board and the workflow state is the column. Today lists issues that are in progress or due today or earlier. Titles link to Linear.
+
 ## Email and Hermes
 
 Fox Focus does not connect to Gmail. Hermes may upsert structured email Inbox items, but message identity is account plus message ID and the thread ID is context only. An owner-approved send stores the exact reply envelope and base64url SHA-256 payload hash, not MIME. Hermes claims that action, builds MIME deterministically, and returns a hash-bound receipt.
@@ -108,4 +156,5 @@ Use disposable records before trusting a real connection:
 - confirm a checkbox writes only status, honors the ETag, and reads back;
 - confirm one failed Google list or calendar retains its rows without blocking another scope;
 - confirm an expired email send is reconciliation-only and can never be sent again;
-- confirm no provider delete, move, clear, calendar write, Microsoft write, direct Gmail request, or Hermes database write occurs.
+- confirm a failed Todoist refresh keeps its previous tasks and leaves Google imports untouched;
+- confirm no provider delete, move, clear, calendar write, Microsoft write, Todoist write other than an approved close or reopen, direct Gmail request, or Hermes database write occurs.

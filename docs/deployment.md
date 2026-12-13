@@ -64,6 +64,20 @@ FOX_AGENT_CONCURRENCY=3
 
 Compose mounts the file read-only at `/run/secrets/fox-focus/anthropic-api-key` and sets `ANTHROPIC_API_KEY_FILE`. Do not pass the key value in the environment. The budget caps estimated spend over the last 24 hours. Requests already running when the cap is reached still finish, so it can go over by up to one request per running thread. Concurrency is how many threads run at once. Fox can read tasks, calendar and Inbox context and ask questions. It cannot write to any provider.
 
+## Todoist and Linear
+
+Both stay hidden until connected. Use Sources, then Connect, to paste a key. That needs `OAUTH_TOKEN_KEY_FILE`, which encrypts the saved key. A mounted file wins over a saved key and cannot be changed from the UI:
+
+```dotenv
+TODOIST_API_TOKEN_FILE_HOST=/absolute/private/todoist-token
+```
+
+Compose mounts the file read-only at `/run/secrets/fox-focus/todoist-token` and sets `TODOIST_API_TOKEN_FILE`. `LINEAR_API_KEY_FILE` works the same way. Do not pass key values in the environment. See [Provider connections](integrations.md#todoist).
+
+## Remembered devices
+
+A browser that signs in with the workspace password gets a `__Host-fox_session` cookie for 180 days. It is `HttpOnly`, `Secure` and `SameSite=Strict`, and only an HMAC of it, keyed by the workspace password, is stored in `device_sessions`. Requests that write with only the cookie must carry an `Origin` from the same host. `POST /api/v1/session/logout` ends the session for that device. Changing the password ends every remembered device.
+
 ## MCP endpoint
 
 `/mcp` lets Claude Code, T3 or Codex work with Fox Focus directly. It is a stateless Streamable HTTP MCP server with JSON responses and no SSE stream. It stays off until you mount a token file:
@@ -72,7 +86,7 @@ Compose mounts the file read-only at `/run/secrets/fox-focus/anthropic-api-key` 
 MCP_TOKEN_FILE_HOST=/absolute/private/mcp-token
 ```
 
-The token needs at least 24 characters and must differ from the Hermes token. Clients send it as `Authorization: Bearer <token>`. It works only on `/mcp`, never on `/api/*`, and requests from another site's page are refused. The tools read today, tasks and Inbox threads, and can start, answer, settle, snooze or dismiss threads. None of them writes to Google, Gmail or calendars.
+The token needs at least 24 characters and must differ from the Hermes token. Clients send it as `Authorization: Bearer <token>`. It works only on `/mcp`, never on `/api/*`, and requests from another site's page are refused. The tools read today, tasks across Google and Todoist, Todoist and Linear boards, search across every source, and Inbox threads, and can start, answer, settle, snooze or dismiss threads. None of them writes to a provider. It is a static bearer token, not OAuth, which suits Claude Code, Codex and Hermes. A browser-only connector that needs OAuth cannot use it.
 
 To add it to Claude Code:
 
@@ -141,7 +155,7 @@ that client registration.
 
 ## SQLite and backups
 
-The workspace opens SQLite with WAL mode, full synchronous writes, and a five-second busy timeout. Keep one app replica and place the database, WAL, and shared-memory files on local disk. Do not use NFS or SMB for the live database.
+The workspace opens SQLite with WAL mode, normal synchronous writes (crash-safe in WAL), a 16 MB page cache, 64 MB mmap, and a five-second busy timeout. Keep one app replica and place the database, WAL, and shared-memory files on local disk. Do not use NFS or SMB for the live database.
 
 Back up a running database through SQLite's online backup API or `VACUUM INTO`. Validate the result with `PRAGMA quick_check`. Copying only `focus.sqlite` while WAL is active can omit recent transactions.
 
