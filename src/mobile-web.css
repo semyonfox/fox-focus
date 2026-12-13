@@ -1,0 +1,191 @@
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.command-bar {
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+
+.skip-link:focus {
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+}
+
+@media (max-width: 768px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  .control-room,
+  .workspace-page,
+  .editor-dialog,
+  .integrations-drawer,
+  .today-grid,
+  .calendar-toolbar,
+  .thread-workbench,
+  .api-connections {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .control-room {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-bottom: max(88px, calc(72px + env(safe-area-inset-bottom)));
+  }
+
+  .command-bar,
+  .workspace-nav,
+  .brand-lockup,
+  .workspace-heading,
+  .workspace-heading h1 {
+    min-width: 0;
+  }
+
+  .workspace-nav {
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+    scroll-behavior: smooth;
+    scroll-snap-type: x proximity;
+  }
+
+  .workspace-nav-item {
+    scroll-snap-align: start;
+  }
+
+  .overlay {
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    padding-left: max(12px, env(safe-area-inset-left));
+  }
+
+  .editor-dialog {
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  .status-footer {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+  }
+
+  .workspace-heading h1,
+  .today-empty strong,
+  .today-empty small,
+  .integration-record strong,
+  .integration-record small,
+  .task-create-preview pre,
+  .reply-preview pre {
+    overflow-wrap: anywhere;
+  }
+
+  .integration-record small {
+    white-space: normal;
+  }
+
+  .integration-provider,
+  .integration-record {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  :is(
+    summary,
+    .workspace-nav-item,
+    .task-category-tab,
+    .task-check,
+    .today-tools button,
+    .today-briefing-actions button,
+    .today-task-summary button,
+    .mini-action,
+    .pane-link,
+    .calendar-step,
+    .calendar-view-option,
+    .page-primary-action,
+    .submit-button,
+    .secondary-action,
+    .danger-button
+  ) {
+    min-height: 44px;
+  }
+
+  :is(.task-check, .calendar-step, .theme-action, .status-dismiss, .close-composer) {
+    width: 44px;
+    min-width: 44px;
+  }
+
+  :is(button, a, summary, label, input, select, textarea) {
+    touch-action: manipulation;
+  }
+
+  :is(
+    input,
+    select,
+    textarea,
+    .field input,
+    .field select,
+    .field textarea,
+    .task-search input,
+    .review-decision select,
+    .review-decision textarea,
+    .job-response input,
+    .api-connection-form input
+  ) {
+    font-size: 16px;
+  }
+
+  .task-browser-list--lifeboard:focus-visible,
+  :is(.task-row-main, .inbox-list-item, .thread-row-main, .calendar-chip):focus-visible {
+    outline: 2px solid var(--text-strong);
+    outline-offset: -2px;
+  }
+}
+
+@media (max-width: 480px) {
+  .workspace-heading h1 {
+    font-size: 1.75rem;
+  }
+
+  .today-task-summary {
+    gap: 0;
+  }
+
+  .today-task-summary button {
+    padding-inline: 8px;
+  }
+
+  .today-briefing-actions {
+    gap: 8px;
+  }
+}
+
+@media (min-width: 769px) {
+  .control-room {
+    padding-left: max(24px, env(safe-area-inset-left));
+    padding-right: max(24px, env(safe-area-inset-right));
+  }
+
+  .overlay {
+    padding-top: max(20px, env(safe-area-inset-top));
+    padding-right: max(20px, env(safe-area-inset-right));
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    padding-left: max(20px, env(safe-area-inset-left));
+  }
+}
+
+:is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-nav,
+  .boards-projects,
+  .boards-columns,
+  .thread-board {
+    scroll-behavior: auto;
+  }
+}

@@ -82,3 +82,44 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+@media (max-width: 768px) {
+  .api-connections,
+  .todoist-migration,
+  .api-connection,
+  .api-connection-form {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .api-connection-form input,
+  .api-connection-form select,
+  .api-connection-form textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .api-connection .mini-action,
+  .api-connection .secondary-action,
+  .api-connection .submit-button,
+  .todoist-migration .migration-approval button,
+  .todoist-migration summary {
+    min-height: 44px;
+  }
+
+  .api-connection-form > div,
+  .todoist-migration .migration-approval {
+    flex-wrap: wrap;
+  }
+
+  .api-connection-form > div > button,
+  .todoist-migration .migration-approval > button {
+    flex: 1 1 8rem;
+  }
+}
+
+.api-connection-form input:focus-visible,
+.todoist-migration summary:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 2px;
+}
