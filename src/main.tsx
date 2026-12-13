@@ -1,7 +1,5 @@
 import { reviewItemFromRow } from './inbox-review.ts';
 import { enrichInboxSource, expireInboxItems } from './inbox-time.ts';
-import { InboxTiming } from './inbox-timing.tsx';
-import { ReviewDecision } from './review-decision.tsx';
 import type { CalendarEntry } from './calendar-layout.ts';
 import { inboxLane, importedTaskArea, isUniversityWork, localTaskArea, type InboxLane } from './workspace-rules.ts';
 import "@fontsource-variable/instrument-sans";
@@ -26,7 +24,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Send,
   SlidersHorizontal,
   Sun,
   Trash2,
@@ -52,7 +49,6 @@ import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 import { areaForList, todayLinearIssues, type ImportedRecord } from './integration-model.ts';
 import { ImportedTaskRow } from './imported-task-row.tsx';
 import { projectBoards } from "./task-boards.ts";
-import { TaskBoards } from "./task-boards-view.tsx";
 import {
   answerJob,
   approveEmailSend,
@@ -96,16 +92,13 @@ import {
 import { taskCreateNotes } from "./row-model.ts";
 import { deadlineDateLabel, rowTaskProjection } from "./task-projection.ts";
 import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
-import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, JobUpdate, TaskRow, ThreadEntry } from "./row-model.ts";
-import { ThreadBoard, ThreadSidebar, type AssistantFilter } from "./thread-sidebar.tsx";
-import { ThreadView } from "./thread-view.tsx";
+import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, TaskRow, ThreadEntry } from "./row-model.ts";
+import type { AssistantFilter } from "./thread-sidebar.tsx";
 import {
   buildWorkThreads,
   inboxSourceLabel,
   hermesThreadEntries,
-  inboxStateLabel,
   isRoutineMirror,
-  jobStateLabel,
   latestSendActions,
   relativeTime,
   type WorkThread,
@@ -117,9 +110,17 @@ import { type Area, type Priority, type TaskState, type ActiveTaskState, type In
 const loadCalendar = () => import("./calendar.tsx");
 const loadIntegrations = () => import("./integrations.tsx");
 const loadAssistants = () => import("./assistants-page.tsx");
+const loadWorkInbox = () => import("./work-inbox-view.tsx");
+const loadTaskBoards = () => import("./task-boards-view.tsx");
+const loadInboxTiming = () => import("./inbox-timing.tsx");
+const loadReviewDecision = () => import("./review-decision.tsx");
 const Calendar = lazy(() => loadCalendar().then((module) => ({ default: module.Calendar })));
 const IntegrationsDrawer = lazy(() => loadIntegrations().then((module) => ({ default: module.IntegrationsDrawer })));
 const AssistantsPage = lazy(() => loadAssistants().then((module) => ({ default: module.AssistantsPage })));
+const WorkInboxView = lazy(() => loadWorkInbox().then((module) => ({ default: module.WorkInboxView })));
+const TaskBoards = lazy(() => loadTaskBoards().then((module) => ({ default: module.TaskBoards })));
+const InboxTiming = lazy(() => loadInboxTiming().then((module) => ({ default: module.InboxTiming })));
+const ReviewDecision = lazy(() => loadReviewDecision().then((module) => ({ default: module.ReviewDecision })));
 
 function loadData(): PrototypeData {
   if (typeof window === "undefined") return createInitialData();
@@ -702,7 +703,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   if (showIntegrations && !integrationsMounted) setIntegrationsMounted(true);
   useEffect(() => {
     // a failed preload is retried by the view itself when it is opened
-    const preload = () => { void Promise.all([loadCalendar(), loadIntegrations(), loadAssistants()]).catch(() => undefined); };
+    const preload = () => { void Promise.all([loadCalendar(), loadIntegrations(), loadAssistants(), loadWorkInbox(), loadTaskBoards(), loadInboxTiming(), loadReviewDecision()]).catch(() => undefined); };
     if (typeof window.requestIdleCallback === "function") {
       const handle = window.requestIdleCallback(preload, { timeout: 5_000 });
       return () => window.cancelIdleCallback(handle);
@@ -1360,22 +1361,28 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     [latestSendActionByInbox, workRows?.inbox, workRows?.jobs],
   );
   const routineMirrors = useMemo(() => (workRows?.inbox ?? []).filter(isRoutineMirror), [workRows?.inbox]);
-  const filteredThreads = workThreads.filter((thread) => assistantFilter === "all" || thread.assistant === assistantFilter);
-  const activeThreads = filteredThreads.filter((thread) => thread.shelf === "active");
-  const needsYouThreads = activeThreads.filter((thread) => thread.attention);
-  const workingThreads = activeThreads.filter((thread) => !thread.attention);
-  const snoozedThreads = filteredThreads.filter((thread) => thread.shelf === "snoozed");
-  const settledThreads = filteredThreads.filter((thread) => thread.shelf === "settled")
-    .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt));
-  const noiseThreads = filteredThreads.filter((thread) => thread.shelf === "noise");
-  const selectedWorkThread = workThreads.find((thread) => thread.key === selectedWorkKey) ?? activeThreads[0] ?? null;
+  const filteredThreads = useMemo(
+    () => workThreads.filter((thread) => assistantFilter === "all" || thread.assistant === assistantFilter),
+    [assistantFilter, workThreads],
+  );
+  const activeThreads = useMemo(() => filteredThreads.filter((thread) => thread.shelf === "active"), [filteredThreads]);
+  const needsYouThreads = useMemo(() => activeThreads.filter((thread) => thread.attention), [activeThreads]);
+  const workingThreads = useMemo(() => activeThreads.filter((thread) => !thread.attention), [activeThreads]);
+  const snoozedThreads = useMemo(() => filteredThreads.filter((thread) => thread.shelf === "snoozed"), [filteredThreads]);
+  const settledThreads = useMemo(() => filteredThreads.filter((thread) => thread.shelf === "settled")
+    .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt)), [filteredThreads]);
+  const noiseThreads = useMemo(() => filteredThreads.filter((thread) => thread.shelf === "noise"), [filteredThreads]);
+  const selectedWorkThread = useMemo(
+    () => workThreads.find((thread) => thread.key === selectedWorkKey) ?? activeThreads[0] ?? null,
+    [activeThreads, selectedWorkKey, workThreads],
+  );
   // keyboard order matches the sidebar: active threads, then any open shelves
-  const visibleWorkThreads = [
+  const visibleWorkThreads = useMemo(() => [
     ...activeThreads,
     ...(snoozedOpen ? snoozedThreads : []),
     ...(settledOpen ? settledThreads : []),
     ...(noiseOpen ? noiseThreads : []),
-  ];
+  ], [activeThreads, noiseOpen, noiseThreads, settledOpen, settledThreads, snoozedOpen, snoozedThreads]);
   const selectedWorkIndex = selectedWorkThread
     ? visibleWorkThreads.findIndex((thread) => thread.key === selectedWorkThread.key)
     : -1;
@@ -1403,7 +1410,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         .flatMap((job) => (workRows?.jobUpdates ?? []).filter((update) => update.jobId === job.id))
         .sort((first, second) => first.at.localeCompare(second.at) || first.seq - second.seq)
       : [];
-  const activeTasks = displayTasks.filter((task) => !task.completed);
+  const activeTasks = useMemo(() => displayTasks.filter((task) => !task.completed), [displayTasks]);
   const activeReminder = allReminders.find((reminder) => reminder.id === activeReminderId) ?? null;
   const microsoftConfigured = integrations.overview?.providers.some((status) =>
     status.provider === "microsoft" && status.configured) === true;
@@ -1419,7 +1426,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const microsoftTasksAvailable = microsoftConfigured;
   const todoistTasksAvailable = providerIsAvailable("todoist");
   const linearAvailable = providerIsAvailable("linear");
-  const todayLinear = todayLinearIssues(importedTasks, todayDate);
+  const todayLinear = useMemo(() => todayLinearIssues(importedTasks, todayDate), [importedTasks, todayDate]);
   const dailyIntegrations: OverviewState = {
     ...integrations,
     overview: integrations.overview ? {
@@ -1501,62 +1508,64 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   // Stable provider IDs survive title and list changes. A completed Hermes
   // mirror must not hide a still-open authoritative provider task.
   // ADR-0001
-  const hermesProviderIdentities = new Set(hermesTasks.flatMap(task => {
+  const hermesProviderIdentities = useMemo(() => new Set(hermesTasks.flatMap(task => {
     const identity = deduplicatedProviderIdentity(task);
     return identity ? [identity] : [];
-  }));
-  const combinedImportedTasks = visibleImportedTasks.filter((task) =>
-    !hermesProviderIdentities.has(`${task.provider}\u0000${task.externalId}`));
-  const categoryDistinctImportedTasks = categoryImportedTasks.filter((task) =>
-    !hermesProviderIdentities.has(`${task.provider}\u0000${task.externalId}`));
-  const visibleFoxTasks = visibleTasks.filter((task) => !rowSourceById.has(task.id));
-  const visibleGoogleTasks = visibleTasks.filter((task) => rowSourceById.get(task.id) === googleTaskSource);
-  const visibleTodoistTasks = visibleTasks.filter((task) => rowSourceById.get(task.id) === todoistTaskSource);
-  const taskSourceOptions: Array<{ id: TaskSource; label: string; count: number }> = [
-    { id: allTaskSources, label: "All sources", count: visibleTasks.length + visibleHermesTasks.length + combinedImportedTasks.length },
-    { id: localTaskSource, label: "Fox Focus", count: visibleFoxTasks.length },
-  ];
-  if (hermesBoard) taskSourceOptions.push({ id: hermesTaskSource, label: "Hermes", count: visibleHermesTasks.length });
-  if (googleTasksAvailable || visibleGoogleTasks.length) taskSourceOptions.push({ id: googleTaskSource, label: "Google Tasks", count: visibleGoogleTasks.length + combinedImportedTasks.filter((task) => task.provider === "google").length });
-  if (microsoftTasksAvailable) taskSourceOptions.push({ id: microsoftTaskSource, label: "Microsoft To Do", count: combinedImportedTasks.filter((task) => task.provider === "microsoft").length });
-  if (todoistTasksAvailable) taskSourceOptions.push({ id: todoistTaskSource, label: "Todoist", count: visibleTodoistTasks.length + combinedImportedTasks.filter((task) => task.provider === "todoist").length });
-  if (linearAvailable) taskSourceOptions.push({ id: linearTaskSource, label: "Linear", count: combinedImportedTasks.filter((task) => task.provider === "linear").length });
+  })), [hermesTasks]);
+  const combinedImportedTasks = useMemo(() => visibleImportedTasks.filter((task) =>
+    !hermesProviderIdentities.has(`${task.provider}\u0000${task.externalId}`)), [hermesProviderIdentities, visibleImportedTasks]);
+  const categoryDistinctImportedTasks = useMemo(() => categoryImportedTasks.filter((task) =>
+    !hermesProviderIdentities.has(`${task.provider}\u0000${task.externalId}`)), [categoryImportedTasks, hermesProviderIdentities]);
+  const visibleFoxTasks = useMemo(() => visibleTasks.filter((task) => !rowSourceById.has(task.id)), [rowSourceById, visibleTasks]);
+  const visibleGoogleTasks = useMemo(() => visibleTasks.filter((task) => rowSourceById.get(task.id) === googleTaskSource), [rowSourceById, visibleTasks]);
+  const visibleTodoistTasks = useMemo(() => visibleTasks.filter((task) => rowSourceById.get(task.id) === todoistTaskSource), [rowSourceById, visibleTasks]);
+  const taskSourceOptions = useMemo(() => {
+    const options: Array<{ id: TaskSource; label: string; count: number }> = [
+      { id: allTaskSources, label: "All sources", count: visibleTasks.length + visibleHermesTasks.length + combinedImportedTasks.length },
+      { id: localTaskSource, label: "Fox Focus", count: visibleFoxTasks.length },
+    ];
+    if (hermesBoard) options.push({ id: hermesTaskSource, label: "Hermes", count: visibleHermesTasks.length });
+    if (googleTasksAvailable || visibleGoogleTasks.length) options.push({ id: googleTaskSource, label: "Google Tasks", count: visibleGoogleTasks.length + combinedImportedTasks.filter((task) => task.provider === "google").length });
+    if (microsoftTasksAvailable) options.push({ id: microsoftTaskSource, label: "Microsoft To Do", count: combinedImportedTasks.filter((task) => task.provider === "microsoft").length });
+    if (todoistTasksAvailable) options.push({ id: todoistTaskSource, label: "Todoist", count: visibleTodoistTasks.length + combinedImportedTasks.filter((task) => task.provider === "todoist").length });
+    if (linearAvailable) options.push({ id: linearTaskSource, label: "Linear", count: combinedImportedTasks.filter((task) => task.provider === "linear").length });
+    return options;
+  }, [combinedImportedTasks, googleTasksAvailable, hermesBoard, linearAvailable, microsoftTasksAvailable, todoistTasksAvailable, visibleFoxTasks, visibleGoogleTasks, visibleHermesTasks, visibleTasks, visibleTodoistTasks]);
   const isExternalOnlyScope = taskSource === microsoftTaskSource || taskSource === linearTaskSource;
   const isHermesOnlyScope = taskSource === hermesTaskSource;
 
   const taskNeedle = taskQuery.trim().toLocaleLowerCase();
-  const matchesTitle = (title: string) => title.toLocaleLowerCase().includes(taskNeedle);
-  const shownLocalTasks = (taskSource === allTaskSources
+  const shownLocalTasks = useMemo(() => (taskSource === allTaskSources
     ? visibleTasks
     : taskSource === localTaskSource
       ? visibleFoxTasks
       : taskSource === googleTaskSource
         ? visibleGoogleTasks
-        : taskSource === todoistTaskSource ? visibleTodoistTasks : []).filter(task => matchesTitle(task.title) && (!taskDueDay || (task.deadlineDate === taskDueDay || !task.deadlineDate && task.due === "Tomorrow")));
-  const shownHermesTasks = (taskSource === allTaskSources || taskSource === hermesTaskSource ? visibleHermesTasks : []).filter(task => matchesTitle(task.title) && !taskDueDay);
-  const shownImportedTasks = (taskSource === allTaskSources
+        : taskSource === todoistTaskSource ? visibleTodoistTasks : []).filter(task => task.title.toLocaleLowerCase().includes(taskNeedle) && (!taskDueDay || (task.deadlineDate === taskDueDay || !task.deadlineDate && task.due === "Tomorrow"))), [taskDueDay, taskNeedle, taskSource, visibleFoxTasks, visibleGoogleTasks, visibleTasks, visibleTodoistTasks]);
+  const shownHermesTasks = useMemo(() => (taskSource === allTaskSources || taskSource === hermesTaskSource ? visibleHermesTasks : []).filter(task => task.title.toLocaleLowerCase().includes(taskNeedle) && !taskDueDay), [taskDueDay, taskNeedle, taskSource, visibleHermesTasks]);
+  const shownImportedTasks = useMemo(() => (taskSource === allTaskSources
     ? combinedImportedTasks
     : providerTaskSources.includes(taskSource)
       ? combinedImportedTasks.filter((task) => providerTaskSource(task.provider) === taskSource)
-      : []).filter(task => matchesTitle(task.title) && (!taskDueDay || task.dueOn === taskDueDay));
+      : []).filter(task => task.title.toLocaleLowerCase().includes(taskNeedle) && (!taskDueDay || task.dueOn === taskDueDay)), [combinedImportedTasks, taskDueDay, taskNeedle, taskSource]);
 
   const reminderCount = activeReminders.length;
-  const reviewCount = initial && workRows
+  const reviewCount = useMemo(() => initial && workRows
     ? workThreads.filter(thread => thread.attention).length
-    : inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").length;
-  const automationCount = inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "automation").length;
-  const plannedTaskCount = activeTasks.filter((task) => Boolean(task.scheduledTime || task.scheduledDate ||
+    : inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").length, [inboxItems, initial, workRows, workThreads]);
+  const automationCount = useMemo(() => inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "automation").length, [inboxItems]);
+  const plannedTaskCount = useMemo(() => activeTasks.filter((task) => Boolean(task.scheduledTime || task.scheduledDate ||
     (task.linkedEventId && eventById.has(task.linkedEventId)))).length +
-    hermesTasks.filter(task => task.status !== "done" && Boolean(task.scheduledAt)).length;
-  const activeHermesTaskCount = hermesTasks.filter((task) => task.status !== "done").length;
-  const taskFilterCounts: Record<TaskFilter, number> = {
+    hermesTasks.filter(task => task.status !== "done" && Boolean(task.scheduledAt)).length, [activeTasks, eventById, hermesTasks]);
+  const activeHermesTaskCount = useMemo(() => hermesTasks.filter((task) => task.status !== "done").length, [hermesTasks]);
+  const taskFilterCounts: Record<TaskFilter, number> = useMemo(() => ({
     all: categoryLocalTasks.length + categoryHermesTasks.length + categoryDistinctImportedTasks.length,
     open: categoryLocalTasks.filter((task) => !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed").length,
     "due-today": categoryLocalTasks.filter((task) => (task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today") && !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done" && hermesTaskDue(task, todayDate) === "Today").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed" && task.dueOn === todayDate).length,
     planned: categoryLocalTasks.filter((task) => Boolean(task.scheduledTime || task.scheduledDate) && !task.completed).length + categoryHermesTasks.filter((task) => Boolean(task.scheduledAt) && task.status !== "done").length,
     waiting: categoryLocalTasks.filter((task) => task.state === "waiting" && !task.completed).length + categoryHermesTasks.filter((task) => hermesTaskProjection(task, todayDate).state === "waiting").length,
     done: categoryLocalTasks.filter((task) => task.completed).length + categoryHermesTasks.filter((task) => task.status === "done").length + categoryDistinctImportedTasks.filter((task) => task.status === "completed").length,
-  };
+  }), [categoryDistinctImportedTasks, categoryHermesTasks, categoryLocalTasks, todayDate]);
   const activeTaskFilterCount = Number(taskFilter !== "all") + Number(taskSource !== allTaskSources) + Number(taskSort !== "due");
   const shownTaskCount = shownLocalTasks.length + shownHermesTasks.length + shownImportedTasks.length;
   const todayBriefing = (workRows?.briefings ?? []).find((briefing) =>
@@ -1571,23 +1580,25 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     return start !== null && Date.parse(start) > now.getTime();
   });
   const todayFocusEvents = [...currentEvents, ...nextEvents].slice(0, 3);
-  const priorityOrder: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
-  const attentionDueOrder: Record<string, number> = { Today: 0, Tomorrow: 1, Friday: 2, Waiting: 4, "No deadline": 5 };
-  const attentionTasks = [...activeTasks]
-    .sort((first, second) => {
-      const firstWaiting = Number(first.state === "waiting");
-      const secondWaiting = Number(second.state === "waiting");
-      return firstWaiting - secondWaiting ||
-        (first.deadlineDate ?? "9999-12-31").localeCompare(second.deadlineDate ?? "9999-12-31") ||
-        (attentionDueOrder[first.due] ?? 3) - (attentionDueOrder[second.due] ?? 3) ||
-        priorityOrder[first.priority] - priorityOrder[second.priority] || compareTasksByCreatedAt(first, second);
-    })
-    .slice(0, 5);
+  const attentionTasks = useMemo(() => {
+    const priorityOrder: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
+    const attentionDueOrder: Record<string, number> = { Today: 0, Tomorrow: 1, Friday: 2, Waiting: 4, "No deadline": 5 };
+    return [...activeTasks]
+      .sort((first, second) => {
+        const firstWaiting = Number(first.state === "waiting");
+        const secondWaiting = Number(second.state === "waiting");
+        return firstWaiting - secondWaiting ||
+          (first.deadlineDate ?? "9999-12-31").localeCompare(second.deadlineDate ?? "9999-12-31") ||
+          (attentionDueOrder[first.due] ?? 3) - (attentionDueOrder[second.due] ?? 3) ||
+          priorityOrder[first.priority] - priorityOrder[second.priority] || compareTasksByCreatedAt(first, second);
+      })
+      .slice(0, 5);
+  }, [activeTasks]);
   const attentionCount = attentionTasks.length + todayLinear.length;
-  const dueTodayCount = activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today").length;
+  const dueTodayCount = useMemo(() => activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today").length, [activeTasks, todayDate]);
   const tomorrowDate = addCalendarDays(todayDate, 1);
-  const dueTomorrowCount = activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === tomorrowDate : task.due === "Tomorrow").length;
-  const waitingTaskCount = activeTasks.filter((task) => task.state === "waiting").length;
+  const dueTomorrowCount = useMemo(() => activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === tomorrowDate : task.due === "Tomorrow").length, [activeTasks, tomorrowDate]);
+  const waitingTaskCount = useMemo(() => activeTasks.filter((task) => task.state === "waiting").length, [activeTasks]);
 
   useEffect(() => {
     if ((taskSource === hermesTaskSource && !hermesBoard) ||
@@ -3128,133 +3139,60 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   function renderWorkInboxView() {
-    const actionItem = selectedWorkThread?.kind === "inbox" ? selectedWorkItem : null;
-    const problemSend = selectedWorkItem ? problemSendInboxIds.has(selectedWorkItem.id) : false;
-    const sendState = selectedWorkItem
-      ? emailSendUiState(
-          selectedWorkItem,
-          selectedWorkDraft,
-          latestSendActionByInbox.get(selectedWorkItem.id),
-          workRows?.capabilities.emailSendEnabled ?? false,
-        )
-      : "disabled";
-    const detailState = selectedWorkJob
-      ? jobStateLabel(selectedWorkJob)
-      : selectedWorkItem
-        ? inboxStateLabel(selectedWorkItem, sendState)
-        : "";
-    const itemCanAct = actionItem ? canMutateInboxItem(actionItem) : false;
-    const jobBusy = workBusyKey !== null;
-    const itemCanAskHermes = Boolean(actionItem && !selectedWorkJob && itemCanAct);
-    const itemShowsSendAction = Boolean(actionItem?.source.kind === "email" && selectedWorkDraft && sendState !== "disabled");
-    const sendButtonLabel = sendState === "sending"
-      ? "Sending"
-      : sendState === "reconciling"
-        ? "Reconciling"
-        : sendState === "unknown"
-          ? "Needs reconciliation"
-          : sendState === "failed"
-            ? "Send failed"
-            : "Send";
-
-    const sidebar = <ThreadSidebar
-      threads={workThreads}
-      assistants={workRows?.capabilities.assistants ?? []}
-      filter={assistantFilter}
-      onFilter={setAssistantFilter}
-      selectedKey={inboxBoard ? null : selectedWorkThread?.key ?? null}
-      view={inboxBoard ? "board" : "threads"}
-      onView={view => setInboxBoard(view === "board")}
-      onSelect={thread => { setInboxBoard(false); selectWorkThread(thread); }}
-      onSettle={settleThread}
-      onSnooze={snoozeThread}
-      canSettle={canSettleThread}
-      canSnooze={canSnoozeThread}
-      contextLabel={threadContextLabel}
-      onNewThread={() => openJobComposer({ title: "" })}
-      shelves={{ snoozed: snoozedOpen, settled: settledOpen, noise: noiseOpen }}
-      onShelf={shelf => shelf === "snoozed" ? setSnoozedOpen(open => !open) : shelf === "settled" ? setSettledOpen(open => !open) : setNoiseOpen(open => !open)}
-      search={threadSearch}
-      onSearch={setThreadSearch}
-      rowRef={(key, element) => { if (element) workThreadRefs.current.set(key, element); else workThreadRefs.current.delete(key); }}
+    return <WorkInboxView
+      selectedWorkThread={selectedWorkThread}
+      selectedWorkItem={selectedWorkItem}
+      selectedWorkJob={selectedWorkJob}
+      selectedWorkDraft={selectedWorkDraft}
+      selectedWorkUpdates={selectedWorkUpdates}
+      selectedWorkIndex={selectedWorkIndex}
+      visibleWorkThreads={visibleWorkThreads}
+      workThreads={workThreads}
+      workRows={workRows}
+      workRowsError={workRowsError}
+      workBusyKey={workBusyKey}
+      problemSendInboxIds={problemSendInboxIds}
+      latestSendActionByInbox={latestSendActionByInbox}
+      assistantFilter={assistantFilter}
+      setAssistantFilter={setAssistantFilter}
+      inboxBoard={inboxBoard}
+      setInboxBoard={setInboxBoard}
+      snoozedOpen={snoozedOpen}
+      settledOpen={settledOpen}
+      noiseOpen={noiseOpen}
+      setSnoozedOpen={setSnoozedOpen}
+      setSettledOpen={setSettledOpen}
+      setNoiseOpen={setNoiseOpen}
+      threadSearch={threadSearch}
+      setThreadSearch={setThreadSearch}
+      workDetailOpen={workDetailOpen}
+      setWorkDetailOpen={setWorkDetailOpen}
+      jobReply={jobReply}
+      setJobReply={setJobReply}
+      reviewCount={reviewCount}
+      setRowsRetry={setRowsRetry}
+      workThreadRefs={workThreadRefs}
+      workDetailHeadingRef={workDetailHeadingRef}
+      selectWorkThread={selectWorkThread}
+      settleThread={settleThread}
+      snoozeThread={snoozeThread}
+      canSettleThread={canSettleThread}
+      canSnoozeThread={canSnoozeThread}
+      canMutateInboxItem={canMutateInboxItem}
+      threadContextLabel={threadContextLabel}
+      openJobComposer={openJobComposer}
+      openTaskComposer={openTaskComposer}
+      entriesForJob={entriesForJob}
+      answerThreadJob={answerThreadJob}
+      replyThreadJob={replyThreadJob}
+      settleSelectedJob={settleSelectedJob}
+      moveWorkSelection={moveWorkSelection}
+      sendWorkItem={sendWorkItem}
+      dismissWorkItem={dismissWorkItem}
+      answerSelectedJob={answerSelectedJob}
+      sendBackSelectedJob={sendBackSelectedJob}
     />;
-    const threadJob = selectedWorkThread?.job && !selectedWorkThread.item ? selectedWorkThread.job : null;
-
-    return <section className="workspace-page workspace-page--review" aria-labelledby="review-heading">
-      <header className="workspace-heading"><div><p className="eyebrow">Threads</p><h1 id="review-heading">Inbox</h1><p>{reviewCount ? `${reviewCount} need${reviewCount === 1 ? "s" : ""} you` : "You're caught up"}</p></div><button className="page-primary-action" type="button" onClick={() => openJobComposer({ title: "" })}><Plus size={13} /> New thread</button></header>
-      <article className="pane review-workspace work-inbox thread-inbox">
-        {workRowsError ? <p className="task-sync-note task-sync-note--warning" role="alert"><RefreshCw size={13} /> {workRows ? "Inbox could not refresh. Showing the last loaded state." : "Inbox could not load."} <button type="button" className="mini-action" onClick={() => setRowsRetry(value => value + 1)}>Retry</button></p> : null}
-        <div className={`review-workbench thread-workbench${workDetailOpen ? " review-workbench--detail" : ""}${inboxBoard ? " thread-workbench--board" : ""}`}>
-          {sidebar}
-          {inboxBoard ? <ThreadBoard threads={workThreads} filter={assistantFilter} contextLabel={threadContextLabel}
-            onOpen={thread => { setInboxBoard(false); selectWorkThread(thread); }} />
-          : threadJob ? <div className="work-thread-detail thread-detail">
-            <button className="work-inbox-back" type="button" onClick={() => setWorkDetailOpen(false)}><ChevronLeft size={16} /> Inbox</button>
-            <ThreadView key={threadJob.id} job={threadJob} entries={entriesForJob(threadJob)} busy={workBusyKey !== null}
-              onAnswer={text => answerThreadJob(threadJob, text)} onReply={text => replyThreadJob(threadJob, text)}
-              onSettle={() => settleSelectedJob(threadJob, "accepted")} onSnooze={until => selectedWorkThread && snoozeThread(selectedWorkThread, until)} />
-          </div>
-          : selectedWorkThread ? <section className="work-thread-detail" aria-label={selectedWorkThread.title}>
-            <div className="review-queue-nav">
-              <button className="work-inbox-back" type="button" onClick={() => setWorkDetailOpen(false)}><ChevronLeft size={16} /> Inbox</button>
-              <span>{selectedWorkIndex >= 0 ? `${selectedWorkIndex + 1} of ${visibleWorkThreads.length}` : detailState}</span>
-              <div><button type="button" onClick={() => moveWorkSelection(-1)} disabled={selectedWorkIndex <= 0} aria-label="Previous thread"><ChevronLeft size={14} /><b>Previous</b></button><button type="button" onClick={() => moveWorkSelection(1)} disabled={selectedWorkIndex < 0 || selectedWorkIndex >= visibleWorkThreads.length - 1} aria-label="Next thread"><b>Next</b><ChevronRight size={14} /></button></div>
-            </div>
-            <header className="work-thread-heading">
-              <div><span>{selectedWorkThread.source}</span><time dateTime={selectedWorkThread.updatedAt}>{relativeTime(selectedWorkThread.updatedAt)}</time></div>
-              <h2 ref={workDetailHeadingRef} tabIndex={-1}>{selectedWorkThread.title}</h2>
-              <em className={`work-state work-state--${selectedWorkThread.group}`}>{detailState}</em>
-            </header>
-            <p className="work-thread-summary">{selectedWorkJob?.instruction ?? selectedWorkItem?.summary}</p>
-            {selectedWorkJob?.question ? <blockquote className="job-question"><span>Hermes asks</span>{selectedWorkJob.question}</blockquote> : null}
-            {selectedWorkJob?.taskId ? <p className="work-link-note"><ListTodo size={12} /> Linked task</p> : null}
-            {problemSend ? <p className="work-warning"><RefreshCw size={12} /> {sendState === "unknown" ? "Send outcome needs reconciliation." : "Send failed and needs review."}</p> : null}
-            {selectedWorkDraft ? <section className="reply-preview">
-              <header><span>Reply draft</span><em>{selectedWorkDraft.author} · r{selectedWorkDraft.revision}</em></header>
-              <dl>
-                <div><dt>Account</dt><dd>{selectedWorkDraft.reply.accountId}</dd></div>
-                <div><dt>From</dt><dd>{selectedWorkDraft.reply.from}</dd></div>
-                <div><dt>To</dt><dd>{selectedWorkDraft.reply.to.join(", ") || "None"}</dd></div>
-                {selectedWorkDraft.reply.cc.length ? <div><dt>Cc</dt><dd>{selectedWorkDraft.reply.cc.join(", ")}</dd></div> : null}
-                {selectedWorkDraft.reply.bcc.length ? <div><dt>Bcc</dt><dd>{selectedWorkDraft.reply.bcc.join(", ")}</dd></div> : null}
-                <div><dt>Subject</dt><dd>{selectedWorkDraft.reply.subject}</dd></div>
-                <div><dt>Thread</dt><dd>{selectedWorkDraft.reply.threadId}</dd></div>
-                <div><dt>Reply to</dt><dd>{selectedWorkDraft.reply.replyToMessageId}</dd></div>
-                <div><dt>In reply to</dt><dd>{selectedWorkDraft.reply.inReplyTo}</dd></div>
-                <div><dt>References</dt><dd>{selectedWorkDraft.reply.references.join(" ") || "None"}</dd></div>
-              </dl>
-              <pre>{selectedWorkDraft.reply.bodyText}</pre>
-            </section> : null}
-            <section className="job-timeline" aria-label="Updates">
-              <header><span>Updates</span><small>{selectedWorkUpdates.length}</small></header>
-              {selectedWorkUpdates.map((update: JobUpdate) => <article className={`job-update job-update--${update.author}`} key={`${update.jobId}:${update.seq}`}>
-                <i />
-                <div><header><strong>{update.author === "hermes" ? "Hermes" : "You"}</strong><span>{update.kind.replace("_", " ")} · {relativeTime(update.at)}</span></header><p>{update.text}</p>{update.url ? <a href={update.url} target="_blank" rel="noreferrer">Open result <ChevronRight size={11} /></a> : null}</div>
-              </article>)}
-              {!selectedWorkUpdates.length ? <p className="timeline-empty">No updates yet.</p> : null}
-            </section>
-            {selectedWorkJob?.state === "needs_you" ? <div className="job-response"><label htmlFor="job-reply">One-line answer</label><div><input id="job-reply" maxLength={280} value={jobReply} onChange={(event) => setJobReply(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); answerSelectedJob(selectedWorkJob); } }} /><button className="page-primary-action" type="button" disabled={jobBusy} onClick={() => answerSelectedJob(selectedWorkJob)}>Answer</button></div></div> : null}
-            {selectedWorkJob?.state === "review" ? <div className="job-response"><label htmlFor="job-reply">Send-back note</label><div><input id="job-reply" maxLength={280} value={jobReply} onChange={(event) => setJobReply(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); sendBackSelectedJob(selectedWorkJob); } }} /><button className="secondary-action" type="button" disabled={jobBusy} onClick={() => sendBackSelectedJob(selectedWorkJob)}><CornerUpLeft size={12} /> Send back <kbd>b</kbd></button></div></div> : null}
-            <footer className="work-thread-actions">
-              {actionItem && !selectedWorkJob && actionItem.state !== "resolved" ? <>
-                {itemShowsSendAction ? <button className="page-primary-action" type="button" disabled={sendState !== "ready" || jobBusy} onClick={() => sendWorkItem(actionItem)}><Send size={12} /> {sendButtonLabel}</button> : null}
-                <button className={itemShowsSendAction ? "secondary-action" : "page-primary-action"} type="button" disabled={!itemCanAskHermes} onClick={() => openJobComposer({ title: actionItem.title, inboxId: actionItem.id })}><MessageSquare size={13} /> Ask Hermes <kbd>h</kbd></button>
-                <button className="secondary-action" type="button" disabled={!itemCanAct} onClick={() => selectedWorkThread && settleThread(selectedWorkThread)}><Check size={13} /> Settle <kbd>e</kbd></button>
-                <button className="secondary-action" type="button" disabled={!itemCanAct} onClick={() => dismissWorkItem(actionItem)}><X size={13} /> Dismiss <kbd>x</kbd></button>
-              </> : null}
-              {selectedWorkJob?.state === "review" ? <>
-                {selectedWorkItem?.source.kind === "email" && selectedWorkDraft && sendState !== "disabled" ? <button className="page-primary-action" type="button" disabled={sendState !== "ready" || jobBusy} onClick={() => sendWorkItem(selectedWorkItem)}><Send size={12} /> {sendButtonLabel}</button> : null}
-                {selectedWorkItem && !selectedWorkItem.taskId ? <button className="secondary-action" type="button" disabled={jobBusy} onClick={() => openTaskComposer(undefined, selectedWorkItem)}><ListTodo size={12} /> Review task</button> : null}
-                <button className="secondary-action" type="button" disabled={jobBusy} onClick={() => settleSelectedJob(selectedWorkJob, "accepted")}><Check size={12} /> Settle <kbd>e</kbd></button>
-                <button className="danger-button" type="button" disabled={jobBusy} onClick={() => settleSelectedJob(selectedWorkJob, "dropped")}><Trash2 size={12} /> Drop</button>
-              </> : null}
-            </footer>
-          </section> : <section className="work-thread-detail work-thread-detail--empty"><Inbox size={19} /><span>{!workRows ? workRowsError ? "Inbox unavailable. Retry the read." : "Loading Inbox…" : workThreads.length ? "Choose a thread." : "Inbox is clear."}</span></section>}
-        </div>
-      </article>
-    </section>;
   }
-
   function renderAssistantsView() {
     if (!initial || !workRows) {
       return <section className="workspace-page assistants-page" aria-labelledby="assistants-heading">
@@ -3281,8 +3219,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   function renderWorkspaceView() {
     if (activeSection === "agenda") return <Suspense fallback={null}>{renderCalendarView()}</Suspense>;
-    if (activeSection === "tasks") return renderTasksView();
-    if (activeSection === "review") return initial ? renderWorkInboxView() : renderLegacyReviewView();
+    if (activeSection === "tasks") return <Suspense fallback={null}>{renderTasksView()}</Suspense>;
+    if (activeSection === "review") return <Suspense fallback={null}>{initial ? renderWorkInboxView() : renderLegacyReviewView()}</Suspense>;
     if (activeSection === "assistants") return <Suspense fallback={null}>{renderAssistantsView()}</Suspense>;
     return renderTodayView();
   }

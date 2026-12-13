@@ -1,4 +1,5 @@
 import { isDateKey, isTimeValue } from "./calendar-time.ts";
+import { isIsoInstant } from "./instant.ts";
 
 export type Area = "University" | "Work" | "Personal" | "Health" | "Admin";
 export type Priority = "high" | "medium" | "low";
@@ -244,17 +245,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const isoInstantPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
-
-export function isIsoInstant(value: unknown): value is string {
-  if (typeof value !== "string" || !isoInstantPattern.test(value) || !Number.isFinite(Date.parse(value))) return false;
-  const [, year, month, day] = value.match(/^(\d{4})-(\d{2})-(\d{2})T/) ?? [];
-  if (!year || !month || !day) return false;
-  const calendarDate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  return calendarDate.getUTCFullYear() === Number(year) &&
-    calendarDate.getUTCMonth() === Number(month) - 1 &&
-    calendarDate.getUTCDate() === Number(day);
-}
+export { isIsoInstant };
 
 export function isTask(value: unknown): value is Task {
   if (!isRecord(value)) return false;
