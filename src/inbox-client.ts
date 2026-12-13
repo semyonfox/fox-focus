@@ -1,4 +1,4 @@
-import { apiFetch } from "./api-transport.ts";
+import { apiFetch, apiFetchCachedJson } from "./api-transport.ts";
 import { keepEqual, mergeLatest, mergeVersioned } from "./row-client.ts";
 import { dublinDateKey, dublinDateTimeToInstant, dublinTimeValue, isDateKey } from "./calendar-time.ts";
 import { areas, isOneOf, isRecord, priorities, type Area } from "./model.ts";
@@ -357,23 +357,18 @@ async function request(path: string, method: "POST" | "PUT", body: unknown): Pro
   return value;
 }
 
-export async function loadTaskDestinations(signal?: AbortSignal): Promise<{
-  destinations: TaskDestination[];
-  fallback: TaskDestination | null;
+export function loadTaskDestinations(signal?: AbortSignal): Promise<{
+  destinations: TaskDestination[]; fallback: TaskDestination | null;
 }> {
-  const response = await apiFetch("/api/v1/task-destinations", { cache: "no-store", signal });
-  const value: unknown = await response.json();
-  if (!response.ok || !isRecord(value) || !Array.isArray(value.destinations) ||
-    !value.destinations.every(isTaskDestination) || !(value.fallback === null || isTaskDestination(value.fallback))) {
-    throw new Error(isRecord(value) && typeof value.error === "string" ? value.error : "Google task lists are unavailable");
-  }
-  const destinations = [...value.destinations];
-  const fallback = value.fallback;
-  if (fallback && !destinations.some((destination) =>
-    destination.accountId === fallback.accountId && destination.listId === fallback.listId)) {
-    destinations.push(fallback);
-  }
-  return { destinations, fallback };
+  return apiFetchCachedJson("/api/v1/task-destinations", (v, res) => {
+    if (!res.ok || !isRecord(v) || !Array.isArray(v.destinations) || !v.destinations.every(isTaskDestination) ||
+      !(v.fallback === null || isTaskDestination(v.fallback))) {
+      throw new Error(isRecord(v) && typeof v.error === "string" ? v.error : "Google task lists are unavailable");
+    }
+    const destinations = [...v.destinations], fallback = v.fallback;
+    if (fallback && !destinations.some(d => d.accountId === fallback.accountId && d.listId === fallback.listId)) destinations.push(fallback);
+    return { destinations, fallback };
+  }, signal);
 }
 
 export async function createGoogleTask(input: CreateTaskInput): Promise<unknown> {

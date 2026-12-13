@@ -268,7 +268,7 @@ test('rows and integrations negotiate zstd, brotli and gzip, and 304 on If-None-
   } finally { store.close(); }
 });
 
-test('writes to tasks, plans, inbox, jobs, Todoist and Linear drop a stale ETag', async () => {
+test('each write drops only the ETags whose payload it changes', async () => {
   const titles = { todoist: 'Keep the rent payment', linear: 'Ship the cache test' };
   const { store, app } = workspace(titles);
   try {
@@ -306,7 +306,8 @@ test('writes to tasks, plans, inbox, jobs, Todoist and Linear drop a stale ETag'
     assert.equal(planVersion, 1);
     if (typeof taskId !== 'string') return;
     let rowsToken = await fresh('/api/v1/rows', rowsEtag, 'Buy oat milk');
-    let integrationsToken = await fresh('/api/v1/integrations', integrationsEtag, 'Dentist appointment stays');
+    assert.equal((await request(app, '/api/v1/integrations', { 'if-none-match': integrationsEtag })).status, 304);
+    let integrationsToken = integrationsEtag;
 
     const plan = await app.request(`/api/v1/tasks/${taskId}/plan`, {
       method: 'PUT',
@@ -359,7 +360,7 @@ test('writes to tasks, plans, inbox, jobs, Todoist and Linear drop a stale ETag'
     titles.linear = 'Ship the cache test again';
     assert.equal((await app.request('/api/v1/integrations/linear/sync', { method: 'POST', headers: { authorization: basic } })).status, 200);
     await fresh('/api/v1/integrations', integrationsToken, 'Ship the cache test again');
-    await fresh('/api/v1/rows', rowsToken, 'Dentist appointment stays');
+    assert.equal((await request(app, '/api/v1/rows', { 'if-none-match': rowsToken })).status, 304);
   } finally { store.close(); }
 });
 
