@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   isHermesFeed,
   isHermesTask,
@@ -31,6 +31,7 @@ export function useHermesFeed(enabled: boolean) {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const etagRef = useRef<string | null>(null);
   const refresh = useCallback(() => setRefreshKey(key => key + 1), []);
   const replaceTask = useCallback((task: HermesTask) => {
     setFeed(current => current && current.state !== "unavailable"
@@ -45,10 +46,16 @@ export function useHermesFeed(enabled: boolean) {
     async function load() {
       setLoading(true);
       try {
-        const response = await fetch("/api/v1/hermes", { signal: controller.signal });
+        const headers = etagRef.current ? { "If-None-Match": etagRef.current } : undefined;
+        const response = await fetch("/api/v1/hermes", { signal: controller.signal, ...(headers ? { headers } : {}) });
+        if (response.status === 304) {
+          if (!disposed) setFailed(false);
+          return;
+        }
         if (!response.ok) throw new Error("Feed unavailable");
         const next: unknown = await response.json();
         if (!isHermesFeed(next)) throw new Error("Feed unavailable");
+        etagRef.current = response.headers.get("ETag");
         if (!disposed) { setFeed(next); setFailed(false); }
       } catch { if (!disposed) setFailed(true); }
       finally { if (!disposed) setLoading(false); }

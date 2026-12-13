@@ -45,7 +45,7 @@
   "server/row-schema.ts": 4,
   "server/row-store.ts": 12,
   "server/session.ts": 4,
-  "server/store.ts": 11,
+  "server/store.ts": 10,
   "server/task-completion-fingerprint.ts": 1,
   "server/todoist-migration.test.ts": 1,
   "server/todoist-migration.ts": 3,
