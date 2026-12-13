@@ -34,6 +34,14 @@ import {
 } from './db-perf.ts';
 import { createHermesMirrorCache, effectiveHermesCheckedAt, replaceHermesTasksFast } from './row-readers.ts';
 
+export function openReadonlyDatabase(path: string): DatabaseSync {
+  return new DatabaseSync(path, { readOnly: true });
+}
+
+export function openDatabase(path: string): DatabaseSync {
+  return new DatabaseSync(path);
+}
+
 export type Snapshot = { revision: number; data: PrototypeData };
 export type Provider = 'google' | 'microsoft';
 type ProviderConnectionState = 'connected' | 'needs_reconnect';
@@ -1687,6 +1695,9 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     findAdoptedTaskId,
     addAgentProposal,
     ...apis,
+    ping: () => {
+      try { return prepareArrayCached(db, 'SELECT 1').get()?.[0] === 1; } catch { return false; }
+    },
     close: () => db.close(),
   };
 }
