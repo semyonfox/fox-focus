@@ -57,6 +57,9 @@ export function ensurePerformanceIndexes(db: DatabaseSync): void {
       ON provider_records(provider, kind, external_id) WHERE deleted_at IS NULL;
     CREATE INDEX IF NOT EXISTS provider_records_kind_active
       ON provider_records(kind, provider) WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS provider_records_kind_order
+      ON provider_records(kind, COALESCE(starts_at, due_on, source_updated_at, imported_at), title COLLATE NOCASE)
+      WHERE deleted_at IS NULL;
     CREATE INDEX IF NOT EXISTS task_adoption_approved
       ON task_adoption_requests(status, source, container_id, external_id)
       WHERE status='approved' AND adopted_task_id IS NOT NULL;
@@ -68,9 +71,83 @@ export function ensurePerformanceIndexes(db: DatabaseSync): void {
       ON inbox_items(updated_at DESC, id);
     CREATE INDEX IF NOT EXISTS jobs_updated_at
       ON jobs(updated_at DESC, id);
+    CREATE INDEX IF NOT EXISTS reply_drafts_inbox_rev
+      ON reply_drafts(inbox_id, revision);
+    CREATE INDEX IF NOT EXISTS reminders_fire_at
+      ON reminders(fire_at, id) WHERE fire_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS sync_state_order
+      ON sync_state(provider, resource_kind, container_name, container_id);
     CREATE INDEX IF NOT EXISTS todoist_tasks_account_project
       ON todoist_tasks(account_id, project_id);
   `);
+}
+
+const TRACKED_TABLES = [
+  'tasks',
+  'task_plans',
+  'inbox_items',
+  'reply_drafts',
+  'jobs',
+  'job_updates',
+  'actions',
+  'reminders',
+  'briefings',
+  'sync_state',
+  'provider_records',
+  'provider_connections',
+  'provider_sync_state',
+  'task_adoption_requests',
+  'workspace',
+  'todoist_tasks',
+  'todoist_sync',
+  'linear_sync',
+  'api_keys',
+] as const;
+
+export type TrackedTable = typeof TRACKED_TABLES[number];
+export type TableVersions = { dataVersion: number; tables: Record<TrackedTable, number> };
+
+const trackedDbs = new WeakSet<DatabaseSync>();
+
+export function installTableVersionTracker(db: DatabaseSync): void {
+  if (trackedDbs.has(db)) return;
+  trackedDbs.add(db);
+  db.exec('CREATE TEMP TABLE IF NOT EXISTS _row_versions (name TEXT PRIMARY KEY, ver INTEGER NOT NULL)');
+  const existing = new Set(
+    (prepareArrayCached(db, "SELECT name FROM sqlite_master WHERE type='table'").all())
+      .map(r => r[0])
+      .filter((v): v is string => typeof v === 'string'),
+  );
+  const seed = db.prepare('INSERT OR IGNORE INTO temp._row_versions (name, ver) VALUES (?, 0)');
+  for (const table of TRACKED_TABLES) {
+    seed.run(table);
+    if (!existing.has(table)) continue;
+    db.exec(
+      `CREATE TEMP TRIGGER IF NOT EXISTS _rv_${table}_ins AFTER INSERT ON main.${table} ` +
+      `BEGIN UPDATE temp._row_versions SET ver = ver + 1 WHERE name = '${table}'; END; ` +
+      `CREATE TEMP TRIGGER IF NOT EXISTS _rv_${table}_upd AFTER UPDATE ON main.${table} ` +
+      `BEGIN UPDATE temp._row_versions SET ver = ver + 1 WHERE name = '${table}'; END; ` +
+      `CREATE TEMP TRIGGER IF NOT EXISTS _rv_${table}_del AFTER DELETE ON main.${table} ` +
+      `BEGIN UPDATE temp._row_versions SET ver = ver + 1 WHERE name = '${table}'; END;`,
+    );
+  }
+}
+
+export function readTableVersions(db: DatabaseSync): TableVersions {
+  if (!trackedDbs.has(db)) installTableVersionTracker(db);
+  const dvRow = prepareArrayCached(db, 'PRAGMA data_version').get();
+  const dataVersion = typeof dvRow?.[0] === 'number' ? dvRow[0] : 0;
+  const rows = prepareArrayCached(db, 'SELECT name, ver FROM temp._row_versions').all();
+  const tables = {} as Record<TrackedTable, number>;
+  for (let i = 0; i < TRACKED_TABLES.length; i += 1) tables[TRACKED_TABLES[i]!] = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    const name = rows[i]![0];
+    const ver = rows[i]![1];
+    if (typeof name === 'string' && typeof ver === 'number') {
+      tables[name as TrackedTable] = ver;
+    }
+  }
+  return { dataVersion, tables };
 }
 
 export function listApprovedAdoptionMap(db: DatabaseSync): Map<string, string> {
