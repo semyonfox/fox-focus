@@ -10,6 +10,7 @@ import type { Store } from './store.ts';
 // keep MCP stateless and tools-only. Streamable HTTP returns JSON here without opening an SSE stream
 // ADR-0004
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
+const todayLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', dateStyle: 'full', timeStyle: 'short' });
 
 type McpStore = Pick<Store,
   'listInboxItems' | 'listJobs' | 'listActions' | 'listJobUpdates' | 'getDraft' | 'listJobMessages' | 'getJob' |
@@ -128,20 +129,33 @@ function threadSummary(thread: WorkThread) {
 export function createMcpHandler(store: McpStore, options: McpOptions) {
   const boardCache = new Map<string, { stamp: string; boards: ReturnType<typeof readBoards> }>();
   let contextCache: { stamp: string; day: string; nextExpiryAt: string | null; value: ReturnType<McpStore['readContext']> } | undefined;
-  let jobsCache: ReturnType<McpStore['listJobs']> | undefined;
-  let threadCache: WorkThread[] | undefined;
+  let threadCache: { stamp: string; from: number; until: number; jobs: Job[]; threads: WorkThread[] } | undefined;
 
-  function resetCallReads(): void {
-    jobsCache = undefined;
-    threadCache = undefined;
+  // threads only change with the database or when a snooze ends, so reuse them until either happens
+  function threadState() {
+    const stamp = store.dbStamp();
+    const now = options.now().getTime();
+    if (threadCache && threadCache.stamp === stamp && now >= threadCache.from && now < threadCache.until) return threadCache;
+    const inbox = store.listInboxItems();
+    const jobs = store.listJobs();
+    let from = -Infinity;
+    let until = Infinity;
+    const snoozes = [...inbox.filter(item => item.state === 'waiting'), ...jobs.filter(job => job.state !== 'settled')];
+    for (const { snoozedUntil } of snoozes) {
+      const at = snoozedUntil ? Date.parse(snoozedUntil) : NaN;
+      if (at > now) until = Math.min(until, at);
+      else if (at <= now) from = Math.max(from, at);
+    }
+    threadCache = { stamp, from, until, jobs, threads: buildWorkThreads(inbox, jobs, latestSendActions(store.listActions()), now) };
+    return threadCache;
   }
 
   function allJobs() {
-    return jobsCache ??= store.listJobs();
+    return threadState().jobs;
   }
 
   function allThreads(): WorkThread[] {
-    return threadCache ??= buildWorkThreads(store.listInboxItems(), allJobs(), latestSendActions(store.listActions()), options.now().getTime());
+    return threadState().threads;
   }
 
   function cachedContext(day: string, activeAt: string) {
@@ -227,7 +241,6 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
   }
 
   function callTool(name: string, args: Record<string, unknown>): unknown {
-    resetCallReads();
     const at = options.now().toISOString();
     switch (name) {
       case 'today': {
@@ -235,7 +248,7 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
         const today = dublinDateKey(now);
         const context = cachedContext(today, now.toISOString());
         return {
-          now: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', dateStyle: 'full', timeStyle: 'short' }).format(now),
+          now: todayLabel.format(now),
           calendar: context.calendar.map(event => ({ title: event.title, starts_at: event.startsAt ?? null, ends_at: event.endsAt ?? null, starts_on: event.startsOn ?? null })),
           tasks: projectTasks(context, 'today', today),
           waiting_on_you: allThreads().filter(thread => thread.attention).map(threadSummary),

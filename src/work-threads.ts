@@ -191,8 +191,10 @@ export function buildWorkThreads(
     }];
   });
   // newest first and stable, like T3: status changes recolour a row instead of moving it
-  return [...inboxThreads, ...jobThreads]
-    .sort((first, second) => second.createdAt.localeCompare(first.createdAt) || first.key.localeCompare(second.key));
+  return [...inboxThreads, ...jobThreads].sort((first, second) =>
+    first.createdAt === second.createdAt
+      ? (first.key < second.key ? -1 : first.key > second.key ? 1 : 0)
+      : (second.createdAt < first.createdAt ? -1 : 1));
 }
 
 export function assistantName(assistant: AssistantId): string {

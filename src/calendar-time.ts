@@ -1,6 +1,6 @@
 export const DUBLIN_TIME_ZONE = "Europe/Dublin";
 
-const DATE_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONTH_DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const TIME_VALUE_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const DAY_IN_MILLISECONDS = 86_400_000;
 
@@ -42,21 +42,28 @@ function utcTimestamp(parts: DublinDateTimeParts): number {
   return date.getTime();
 }
 
+function digitPair(value: string, index: number): number {
+  const tens = value.charCodeAt(index);
+  const ones = value.charCodeAt(index + 1);
+  if (tens < 48 || tens > 57 || ones < 48 || ones > 57) return -1;
+  return (tens - 48) * 10 + (ones - 48);
+}
+
+function validDateParts(year: number, month: number, day: number): boolean {
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
+  const leap = month === 2 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return day <= (leap ? 29 : MONTH_DAYS[month]!);
+}
+
 function parseDateKey(value: string): DateParts | null {
   if (value.length !== 10 || value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) return null;
-  const match = DATE_KEY_PATTERN.exec(value);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year === 0 || month < 1 || month > 12 || day < 1 || day > 31) return null;
-
-  const timestamp = utcTimestamp({ year, month, day, hour: 0, minute: 0 });
-  const date = new Date(timestamp);
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-    ? { year, month, day }
-    : null;
+  const hi = digitPair(value, 0);
+  const lo = digitPair(value, 2);
+  const month = digitPair(value, 5);
+  const day = digitPair(value, 8);
+  if (hi < 0 || lo < 0 || month < 0 || day < 0) return null;
+  const year = hi * 100 + lo;
+  return validDateParts(year, month, day) ? { year, month, day } : null;
 }
 
 function dublinOffsetMsForHour(bucket: number): number {
@@ -116,7 +123,12 @@ function assertNonNegativeInteger(value: number, name: string): void {
 }
 
 export function isDateKey(value: unknown): value is string {
-  return typeof value === "string" && parseDateKey(value) !== null;
+  if (typeof value !== "string" || value.length !== 10 || value.charCodeAt(4) !== 45 || value.charCodeAt(7) !== 45) return false;
+  const hi = digitPair(value, 0);
+  const lo = digitPair(value, 2);
+  const month = digitPair(value, 5);
+  const day = digitPair(value, 8);
+  return hi >= 0 && lo >= 0 && month >= 0 && day >= 0 && validDateParts(hi * 100 + lo, month, day);
 }
 
 export function isTimeValue(value: unknown): value is string {

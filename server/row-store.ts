@@ -2495,6 +2495,7 @@ export function createRowStore(db: DatabaseSync) {
         }
       } catch {}
       const tasks: TaskWithPlan[] = [];
+      const areaByList = new Map<string, Area>();
       for (const task of listTasks()) {
         const plan = plans.get(task.id);
         if (!plan) continue;
@@ -2503,13 +2504,23 @@ export function createRowStore(db: DatabaseSync) {
           : null;
         const listRef = 'ref' in task.binding ? task.binding.ref
           : task.binding.kind === 'pending' ? task.binding.destination : null;
-        const provider = task.binding.kind === 'todoist' ? 'todoist' : 'google';
-        const listName = listRef
-          ? (provider === 'todoist' ? todoistProjectNames : googleListNames).get(`${listRef.accountId}\0${listRef.listId}`)
-          : undefined;
-        const area = legacyArea ?? (listRef
-          ? areaForList(workspace.listAreas, provider, listRef.listId, listName ?? listRef.listId)
-          : 'Personal');
+        let area: Area;
+        if (legacyArea) {
+          area = legacyArea;
+        } else if (listRef) {
+          const provider = task.binding.kind === 'todoist' ? 'todoist' : 'google';
+          const cacheKey = `${provider}\0${listRef.accountId}\0${listRef.listId}`;
+          const cachedArea = areaByList.get(cacheKey);
+          if (cachedArea !== undefined) {
+            area = cachedArea;
+          } else {
+            const listName = (provider === 'todoist' ? todoistProjectNames : googleListNames).get(`${listRef.accountId}\0${listRef.listId}`);
+            area = areaForList(workspace.listAreas, provider, listRef.listId, listName ?? listRef.listId);
+            areaByList.set(cacheKey, area);
+          }
+        } else {
+          area = 'Personal';
+        }
         tasks.push({ task, plan, area, pendingAction: actionByTask.get(task.id) ?? null });
       }
       const draftMap = new Map(listDrafts().map(draft => [draft.id, draft]));
