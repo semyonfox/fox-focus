@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import * as Sentry from '@sentry/node';
+import { captureException } from './sentry.ts';
 import { addCalendarDays, dublinDateKey } from '../src/calendar-time.ts';
 import { isRecord } from '../src/model.ts';
 import type { AssistantId, Job, JobPrompt, ThreadEntry } from '../src/row-model.ts';
@@ -202,7 +202,7 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
   const leaseMilliseconds = options.leaseMilliseconds ?? AGENT_LEASE_MS;
   const pollMilliseconds = options.pollMilliseconds ?? AGENT_POLL_MS;
   const onError = options.onError ?? ((error: unknown) => {
-    Sentry.captureException(error);
+    captureException(error);
     log('error', 'agent worker failed', errorFields(error));
   });
   const running = new Set<Promise<void>>();
@@ -299,7 +299,7 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
           fallbacks: 'default',
         });
       } catch (error) {
-        Sentry.captureException(error, { tags: { job_id: job.id, assistant } });
+        captureException(error, { tags: { job_id: job.id, assistant } });
         log('error', 'agent model request failed', { job_id: job.id, assistant, ...errorFields(error) });
         finish({ kind: 'failed', note: 'The model request failed. Reply to try again.' }, 'model_error');
         return;

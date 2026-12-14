@@ -36,7 +36,7 @@
   "server/linear.ts": 4,
   "server/log.ts": 2,
   "server/mcp.test.ts": 1,
-  "server/mcp.ts": 2,
+  "server/mcp.ts": 3,
   "server/oauth.ts": 15,
   "server/providers.test.ts": 1,
   "server/providers.ts": 38,
@@ -74,5 +74,6 @@
   "src/telemetry.ts": 1,
   "src/todoist-migration-panel.tsx": 1,
   "src/work-threads.ts": 4,
-  "src/workspace-rules.ts": 2
+  "src/workspace-rules.ts": 2,
+  "tools/bench/stats.ts": 1
 }

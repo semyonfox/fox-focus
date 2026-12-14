@@ -358,9 +358,14 @@ export function annotateAdoptedRecords(
       if (!linked.has(key)) linked.set(key, task.id);
     }
   }
+  if (recorded.size === 0 && linked.size === 0) {
+    return records.map(record => ({ ...record, adoptedTaskId: null }));
+  }
   return records.map(record => {
-    const fromTable = recorded.get(`${record.provider}\0${record.connectionId ?? ''}\0${record.containerId}\0${record.externalId}`);
-    if (fromTable) return { ...record, adoptedTaskId: fromTable };
+    if (recorded.size > 0) {
+      const fromTable = recorded.get(`${record.provider}\0${record.connectionId ?? ''}\0${record.containerId}\0${record.externalId}`);
+      if (fromTable) return { ...record, adoptedTaskId: fromTable };
+    }
     if (linked.size === 0) return { ...record, adoptedTaskId: null };
     const provider = record.provider === 'google' ? 'google_tasks' : 'microsoft_todo';
     return { ...record, adoptedTaskId: linked.get(`${provider}\0${record.connectionId ?? ''}\0${record.containerId}\0${record.externalId}`) ?? null };

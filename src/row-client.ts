@@ -25,6 +25,8 @@ type TaskConflictSnapshot = {
   completionWritable: boolean;
 };
 
+const ACTION_STATES = new Set(["queued", "running", "succeeded", "failed", "conflict", "unknown", "superseded", "cancelled"]);
+
 function isPositiveVersion(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
@@ -82,7 +84,7 @@ export function isTaskStatusActionRow(value: unknown): value is TaskStatusAction
     !isNullableString(value.payload.expectedEtag) ||
     (value.payload.before !== "open" && value.payload.before !== "completed") ||
     (value.payload.after !== "open" && value.payload.after !== "completed")) return false;
-  return ["queued", "running", "succeeded", "failed", "conflict", "unknown", "superseded", "cancelled"].includes(String(value.state)) &&
+  return typeof value.state === "string" && ACTION_STATES.has(value.state) &&
     typeof value.operationKey === "string" && typeof value.requestHash === "string" &&
     isRecord(value.approval) && value.approval.actor === "owner" && isUtcInstant(value.approval.at) &&
     typeof value.approval.previewText === "string" && typeof value.attemptCount === "number" &&

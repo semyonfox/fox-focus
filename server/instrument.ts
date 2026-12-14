@@ -1,8 +1,9 @@
 // loaded with `node --import` so Sentry wraps http and hono before the app imports them
-import * as Sentry from '@sentry/node';
+import { registerSentry } from './sentry.ts';
 
 const dsn = process.env.SENTRY_DSN;
 if (dsn) {
+  const Sentry = await import('@sentry/node');
   const tracesSampleRate = Number(process.env.SENTRY_TRACES_SAMPLE_RATE ?? 0.05);
   if (!Number.isFinite(tracesSampleRate) || tracesSampleRate < 0 || tracesSampleRate > 1) {
     throw new Error('Invalid SENTRY_TRACES_SAMPLE_RATE');
@@ -34,4 +35,5 @@ if (dsn) {
       Sentry.httpIntegration({ ignoreIncomingRequests: url => new URL(url, 'http://local').pathname === '/healthz' }),
     ],
   });
+  registerSentry(Sentry);
 }

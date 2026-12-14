@@ -24,7 +24,7 @@ import { adoptedTaskIdForHermes } from './task-management.ts';
 import { createTaskStatusActionWorker } from './action-worker.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { createAgentWorker, type AgentWorker } from './agent-worker.ts';
-import * as Sentry from '@sentry/node';
+import { captureException, isSentryActive } from './sentry.ts';
 import { errorFields, log } from './log.ts';
 import {
   checkpointDatabase,
@@ -234,7 +234,7 @@ listening = serve({
 }, () => log('info', 'Fox Focus listening', {
   port,
   release: process.env.SENTRY_RELEASE,
-  sentry: Boolean(Sentry.getClient()),
+  sentry: isSentryActive(),
   agent: Boolean(agentWorker),
   mcp: Boolean(mcpToken),
 }));
@@ -291,7 +291,7 @@ async function sendDuePushNotifications(): Promise<void> {
       log(summary.failed > 0 ? 'warn' : 'info', 'push tick', { ...summary });
     }
   } catch (error) {
-    Sentry.captureException(error);
+    captureException(error);
     log('error', 'push tick failed', errorFields(error));
   } finally {
     pushTickRunning = false;

@@ -6,7 +6,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import { HTTPException } from 'hono/http-exception';
 import { routePath } from 'hono/route';
-import * as Sentry from '@sentry/node';
+import { captureException, setRequestIdTag } from './sentry.ts';
 import { areas, isOneOf, isPrototypeData, isReviewRecommendation, isInboxSourceContext, isRecord, type InboxItem } from '../src/model.ts';
 import { isDateKey } from '../src/calendar-time.ts';
 import { isHermesCompletionInput, isHermesTaskAnnotationInput, type HermesFeed } from '../src/hermes-model.ts';
@@ -129,7 +129,7 @@ export function createApp(
     const incoming = c.req.header('x-request-id');
     const requestId = incoming && /^[A-Za-z0-9-]{8,64}$/.test(incoming) ? incoming : randomUUID();
     c.set('requestId', requestId);
-    Sentry.getIsolationScope().setTag('request_id', requestId);
+    setRequestIdTag(requestId);
     await next();
     c.header('X-Request-Id', requestId);
     if (c.req.path === '/healthz') return;
@@ -1060,7 +1060,7 @@ export function createApp(
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
     // send the stack only to Sentry when enabled. Keep the local log to route and error metadata
-    Sentry.captureException(error);
+    captureException(error);
     log('error', 'request failed', { request_id: c.get('requestId'), route: routePath(c, -1), ...errorFields(error) });
     return c.json({ error: 'Request failed' }, 500);
   });
