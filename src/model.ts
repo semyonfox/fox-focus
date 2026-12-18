@@ -311,6 +311,33 @@ function taskDueWeight(due: string): number {
 // Hermes stores display labels. Parse the dates Fox Focus writes so Due first
 // sorts by deadline even for those rows
 // ADR-0003
+const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function weekdayLabelDate(due: string, referenceDate: string): string | null {
+  const match = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i.exec(due);
+  if (!match || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) return null;
+  const weekday = `${match[1].charAt(0).toUpperCase()}${match[1].slice(1, 3).toLowerCase()}`;
+  const month = monthIndex[`${match[3].charAt(0).toUpperCase()}${match[3].slice(1, 3).toLowerCase()}`];
+  if (month === undefined) return null;
+  const day = Number(match[2]);
+  const reference = Date.parse(`${referenceDate}T00:00:00Z`);
+  if (!Number.isFinite(reference)) return null;
+  const year = new Date(reference).getUTCFullYear();
+  let closest: number | null = null;
+  for (const offset of [-1, 0, 1]) {
+    const candidate = new Date(Date.UTC(year + offset, month, day));
+    if (candidate.getUTCMonth() !== month || candidate.getUTCDate() !== day || weekdayNames[candidate.getUTCDay()] !== weekday) continue;
+    if (closest === null || Math.abs(candidate.getTime() - reference) < Math.abs(closest - reference)) closest = candidate.getTime();
+  }
+  return closest === null ? null : new Date(closest).toISOString().slice(0, 10);
+}
+
+export function hermesDueOn(value: string, referenceDate: string): string | null {
+  const due = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(due)) return isDateKey(due) ? due : null;
+  return weekdayLabelDate(due, referenceDate);
+}
+
 function taskDueTimestamp(due: string, referenceDate: string | undefined): number | null {
   if (!referenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) return null;
   const reference = new Date(`${referenceDate}T00:00:00Z`);
@@ -321,19 +348,8 @@ function taskDueTimestamp(due: string, referenceDate: string | undefined): numbe
     const daysUntilFriday = (5 - reference.getUTCDay() + 7) % 7;
     return reference.getTime() + daysUntilFriday * 86_400_000;
   }
-  const match = due.match(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/);
-  if (!match) return null;
-  const [, weekday, dayText, monthText] = match;
-  const day = Number(dayText);
-  const month = monthIndex[monthText];
-  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const candidates = [-1, 0, 1]
-    .map(offset => new Date(Date.UTC(reference.getUTCFullYear() + offset, month, day)))
-    .filter(candidate => candidate.getUTCMonth() === month && candidate.getUTCDate() === day &&
-      weekdays[candidate.getUTCDay()] === weekday);
-  candidates.sort((first, second) => Math.abs(first.getTime() - reference.getTime()) -
-    Math.abs(second.getTime() - reference.getTime()));
-  return candidates[0]?.getTime() ?? null;
+  const labelled = weekdayLabelDate(due, referenceDate);
+  return labelled === null ? null : Date.parse(`${labelled}T00:00:00Z`);
 }
 
 export function compareTasksByDue(first: Task, second: Task, referenceDate?: string): number {

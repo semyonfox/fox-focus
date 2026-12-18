@@ -20,7 +20,7 @@ import {
   type ReminderRow,
   type SyncStateRow,
 } from '../src/row-model.ts';
-import { prepareArrayCached, prepareCached } from './db-perf.ts';
+import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
 
 const strOrNull = (value: unknown): string | null => typeof value === 'string' ? value : null;
 
@@ -478,7 +478,7 @@ export function replaceHermesTasksFast(
     cache.checkedAt = snapshot.checkedAt;
     return snapshot.board.tasks.length;
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollbackOpenTransaction(db, error);
     throw error;
   }
 }

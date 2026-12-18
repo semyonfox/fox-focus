@@ -31,6 +31,7 @@ import {
   prepareArrayCached,
   prepareCached,
   readTableVersions,
+  rollbackOpenTransaction,
 } from './db-perf.ts';
 import { createHermesMirrorCache, effectiveHermesCheckedAt, replaceHermesTasksFast } from './row-readers.ts';
 
@@ -508,7 +509,7 @@ function migrateProviderRecordIdentity(db: DatabaseSync): void {
       ON provider_records(provider, kind, deleted_at, starts_at, due_on);
     COMMIT;`);
   } catch (error) {
-    try { db.exec('ROLLBACK'); } catch {}
+    rollbackOpenTransaction(db, error);
     throw error;
   }
 }
@@ -719,7 +720,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
         PRAGMA user_version=4;`);
       db.exec('COMMIT');
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -843,7 +844,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       );
       db.exec('COMMIT');
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -870,7 +871,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
         expiresAt: row.expires_at,
       };
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -961,7 +962,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       db.exec('COMMIT');
       return records.length;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -978,7 +979,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
         .run(provider, now);
       db.exec('COMMIT');
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1180,7 +1181,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
         },
       };
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1276,7 +1277,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       }
       db.exec('COMMIT');
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1458,7 +1459,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       if (!action) throw new Error('Task action disappeared');
       return { outcome: 'started', action, snapshot: read() };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1524,7 +1525,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       db.exec('COMMIT');
       return read();
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1598,7 +1599,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
       if (!approved) throw new Error('Task adoption disappeared');
       return { request: approved, snapshot: read(), adoptedTaskId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
