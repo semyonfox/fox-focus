@@ -163,7 +163,7 @@ export function createTodoistMigration(store: Store, input: {
         if (unconfirmed.has(normalize(item.projectName))) continue;
         const created = await createTodoistProject(api, item.projectName);
         if (!created.ok) {
-          if (created.failure === 'unauthorized' || created.failure === 'not-found') {
+          if (created.status === 400 || created.failure === 'unauthorized' || created.failure === 'not-found') {
             setItem(current.id, item.sourceKey, 'failed', null, `Project "${item.projectName}" could not be created`);
             continue;
           }
@@ -187,7 +187,8 @@ export function createTodoistMigration(store: Store, input: {
       if (!created.ok) {
         // a refused request never reached Todoist. Anything else might have, so it is reconciled before a retry
         if (created.failure === 'unauthorized' || created.failure === 'rate-limited') return;
-        setItem(current.id, item.sourceKey, created.failure === 'not-found' ? 'failed' : 'unknown', null, 'Todoist did not confirm the create');
+        const refused = created.status === 400 || created.failure === 'not-found';
+        setItem(current.id, item.sourceKey, refused ? 'failed' : 'unknown', null, refused ? 'Todoist refused the task' : 'Todoist did not confirm the create');
         continue;
       }
       const readback = await getActiveTodoistTask(api, created.value.id);
