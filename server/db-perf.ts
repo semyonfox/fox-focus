@@ -1,5 +1,20 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
 
+export function rollbackOpenTransaction(db: DatabaseSync, error: unknown): void {
+  let open = false;
+  try {
+    open = db.isTransaction;
+  } catch (cleanup) {
+    throw new AggregateError([error, cleanup], 'SQLite rollback failed');
+  }
+  if (!open) return;
+  try {
+    db.exec('ROLLBACK');
+  } catch (cleanup) {
+    throw new AggregateError([error, cleanup], 'SQLite rollback failed');
+  }
+}
+
 export type ArrayStatement = {
   all: (...params: SQLInputValue[]) => unknown[][];
   get: (...params: SQLInputValue[]) => unknown[] | undefined;

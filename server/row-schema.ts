@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { rollbackOpenTransaction } from './db-perf.ts';
 
 // added in schema 12 for in-process agent requests; nullable or defaulted so old rows stay valid
 const JOB_EXTRA_COLUMNS = [
@@ -306,7 +307,7 @@ function allowTodoistBinding(db: DatabaseSync): void {
       if (db.prepare('PRAGMA foreign_key_check').all().length > 0) throw new Error('The tasks rebuild broke a foreign key');
       db.exec('COMMIT');
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   } finally {

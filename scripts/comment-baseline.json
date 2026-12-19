@@ -48,7 +48,7 @@
   "server/store.ts": 10,
   "server/task-completion-fingerprint.ts": 1,
   "server/todoist-migration.test.ts": 1,
-  "server/todoist-migration.ts": 3,
+  "server/todoist-migration.ts": 4,
   "server/todoist-store.ts": 6,
   "server/todoist-sync.ts": 5,
   "server/todoist.test.ts": 1,
