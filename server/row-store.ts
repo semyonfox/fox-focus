@@ -55,7 +55,7 @@ import {
 import { filterCalendarContextByDateRange } from '../src/integration-model.ts';
 import type { ImportedRecord, Provider } from './store.ts';
 import { ensureSchema } from './row-schema.ts';
-import { prepareArrayCached, prepareCached } from './db-perf.ts';
+import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
 import {
   listBriefingsFast,
   listCalendarContextProviderRowsFast,
@@ -976,7 +976,7 @@ export function initializeRowStore(
     if (count.total === 0) migrateWorkspace(db, workspace, now);
     db.exec(`PRAGMA user_version=${ROW_SCHEMA_VERSION}; COMMIT;`);
   } catch (error) {
-    try { db.exec('ROLLBACK'); } catch {}
+    rollbackOpenTransaction(db, error);
     throw error;
   }
 }
@@ -1321,7 +1321,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return count;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1439,7 +1439,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: current ? 'updated' : 'created', briefing };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1474,7 +1474,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return getTaskPlan(taskId);
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1518,7 +1518,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return getInboxItem(id);
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1541,7 +1541,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { created: true, item };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1700,7 +1700,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: current ? 'updated' : 'created', item, draft, draftOutcome };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1763,7 +1763,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', item, draft };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -1795,7 +1795,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { created: true, conflict: false, item };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -2007,7 +2007,7 @@ export function createRowStore(db: DatabaseSync) {
       db.prepare('DELETE FROM sync_state WHERE provider=? AND account_id=?').run(provider, accountId);
       db.exec('COMMIT');
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -2402,7 +2402,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return input.records.length;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -2546,7 +2546,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { cursor, tasks, calendar, inbox, jobs, jobUpdates, actions, briefings, freshness };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -2673,7 +2673,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'queued', action, item };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -2714,7 +2714,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return recovered;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -2766,7 +2766,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'claimed', action: claimed as EmailSendAction, mode, claimId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -2851,7 +2851,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'settled', action: settled as EmailSendAction, item: resolved };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -3359,8 +3359,8 @@ export function createRowStore(db: DatabaseSync) {
       }
       db.exec('COMMIT');
       return { outcome: 'queued', migrationId, actions };
-    } catch {
-      try { db.exec('ROLLBACK'); } catch {}
+    } catch (error) {
+      rollbackOpenTransaction(db, error);
       return { outcome: 'conflict', migrationId, actions: migrationActions(migrationId) };
     }
   }
@@ -3527,7 +3527,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'queued', task, plan, action, inbox, reminder };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -3631,7 +3631,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'created', job };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -3689,7 +3689,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'claimed', job, claimId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -3759,7 +3759,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -3852,7 +3852,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -3928,7 +3928,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -3968,7 +3968,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'settled', job, update };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4006,7 +4006,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { outcome: 'updated', job };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4038,7 +4038,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return { job, claimId };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4069,7 +4069,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return inserted;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4115,7 +4115,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return job;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4234,7 +4234,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return result;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4335,7 +4335,7 @@ export function createRowStore(db: DatabaseSync) {
         mode,
       };
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4419,7 +4419,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return settled;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4505,7 +4505,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return null;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }
@@ -4613,7 +4613,7 @@ export function createRowStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return settled;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }

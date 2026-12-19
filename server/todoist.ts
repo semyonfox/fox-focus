@@ -11,7 +11,7 @@ export type TodoistClient = {
 };
 
 export type TodoistFailure = 'unauthorized' | 'not-found' | 'rate-limited' | 'network-error' | 'remote-error' | 'invalid-response';
-export type TodoistResult<T> = { ok: true; value: T } | { ok: false; failure: TodoistFailure };
+export type TodoistResult<T> = { ok: true; value: T } | { ok: false; failure: TodoistFailure; status?: number };
 
 export type TodoistProject = { id: string; name: string; inbox: boolean };
 export type TodoistSection = { id: string; projectId: string; name: string };
@@ -168,7 +168,7 @@ async function request(
   }
   if (!response.ok) {
     try { await response.body?.cancel(); } catch {}
-    return { ok: false, failure: failureFor(response.status) };
+    return { ok: false, failure: failureFor(response.status), status: response.status };
   }
   return { ok: true, value: response };
 }
