@@ -15,8 +15,8 @@ function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 }
 
-// an in-memory Todoist. failCreates and projectFaults land then answer 500, or reject a project with 429
-function fakeTodoist(options: { failCreates?: number; projectFaults?: Array<'dropped' | 'rate-limited'> } = {}) {
+// an in-memory Todoist. failCreates and projectFaults land then answer 500, or reject a project with 429 or 403
+function fakeTodoist(options: { failCreates?: number; projectFaults?: Array<'dropped' | 'garbled' | 'rate-limited' | 'forbidden'> } = {}) {
   const projects = [{ id: 'inbox', name: 'Inbox', inbox_project: true }, { id: 'uni', name: 'university' }];
   const tasks: Array<Record<string, unknown>> = [{ id: 'old', project_id: 'inbox', content: 'Already there', description: '', priority: 1, labels: [], due: null, child_order: 1 }];
   let failCreates = options.failCreates ?? 0;
@@ -29,10 +29,12 @@ function fakeTodoist(options: { failCreates?: number; projectFaults?: Array<'dro
     if (init.method === 'POST' && url.pathname === '/api/v1/projects') {
       const fault = projectFaults.shift();
       if (fault === 'rate-limited') return json({}, 429);
+      if (fault === 'forbidden') return json({}, 403);
       writes.push(`project ${String(body.name)}`);
       const project = { id: `p${next++}`, name: String(body.name) };
       projects.push(project);
       if (fault === 'dropped') return json({}, 500);
+      if (fault === 'garbled') return json({});
       return json(project);
     }
     if (init.method === 'POST' && url.pathname === '/api/v1/tasks') {
@@ -124,20 +126,27 @@ test('a create with no confirmed answer is found by its nonce on the next run in
 });
 
 test('a project create that lands but is not confirmed is reused on the next run', async () => {
-  const store = seeded();
-  const todoist = fakeTodoist({ projectFaults: ['dropped'] });
-  try {
-    const migration = createTodoistMigration(store, { token: () => 'key', fetch: todoist.fetch, now: () => NOW });
-    const preview = await migration.preview();
-    assert.ok(typeof preview !== 'string');
-    await migration.approve(preview.hash);
-    await migration.run();
-    assert.deepEqual(migration.status()?.counts, { total: 2, queued: 1, succeeded: 1, failed: 0, unknown: 0 });
-    await migration.run();
-    assert.deepEqual(migration.status()?.counts, { total: 2, queued: 0, succeeded: 2, failed: 0, unknown: 0 });
-    assert.deepEqual(todoist.writes.filter(write => write.startsWith('project')), ['project Personal']);
-    assert.equal(todoist.writes.filter(write => write === 'task Call the bank').length, 1);
-  } finally { store.close(); }
+  for (const fault of ['dropped', 'garbled'] as const) {
+    const store = openStore(':memory:', { ...createInitialData(), tasks: [
+      local('b', 'Call the bank', { area: 'Personal' }),
+      local('e', 'Renew passport', { area: 'Personal' }),
+      local('a', 'Revise CT331'),
+    ] });
+    const todoist = fakeTodoist({ projectFaults: [fault] });
+    try {
+      const migration = createTodoistMigration(store, { token: () => 'key', fetch: todoist.fetch, now: () => NOW });
+      const preview = await migration.preview();
+      assert.ok(typeof preview !== 'string');
+      await migration.approve(preview.hash);
+      await migration.run();
+      assert.deepEqual(migration.status()?.counts, { total: 3, queued: 2, succeeded: 1, failed: 0, unknown: 0 });
+      await migration.run();
+      assert.deepEqual(migration.status()?.counts, { total: 3, queued: 0, succeeded: 3, failed: 0, unknown: 0 });
+      assert.deepEqual(todoist.writes.filter(write => write.startsWith('project')), ['project Personal']);
+      assert.equal(todoist.writes.filter(write => write === 'task Call the bank').length, 1);
+      assert.equal(todoist.writes.filter(write => write === 'task Renew passport').length, 1);
+    } finally { store.close(); }
+  }
 });
 
 test('a rate-limited project create stays queued and is sent once the limit lifts', async () => {
@@ -154,5 +163,19 @@ test('a rate-limited project create stays queued and is sent once the limit lift
     await migration.run();
     assert.deepEqual(migration.status()?.counts, { total: 2, queued: 0, succeeded: 2, failed: 0, unknown: 0 });
     assert.deepEqual(todoist.writes.filter(write => write.startsWith('project')), ['project Personal']);
+  } finally { store.close(); }
+});
+
+test('a project create Todoist refuses fails that item and lets the migration finish', async () => {
+  const store = seeded();
+  const todoist = fakeTodoist({ projectFaults: ['forbidden'] });
+  try {
+    const migration = createTodoistMigration(store, { token: () => 'key', fetch: todoist.fetch, now: () => NOW });
+    const preview = await migration.preview();
+    assert.ok(typeof preview !== 'string');
+    await migration.approve(preview.hash);
+    await migration.run();
+    assert.deepEqual(migration.status()?.counts, { total: 2, queued: 0, succeeded: 1, failed: 1, unknown: 0 });
+    assert.notEqual(migration.status()?.finishedAt, null);
   } finally { store.close(); }
 });

@@ -154,17 +154,23 @@ export function createTodoistMigration(store: Store, input: {
     const projects = await listTodoistProjects(api);
     if (!projects.ok) return;
     const known = [...projects.value];
+    const unconfirmed = new Set<string>();
     for (const item of pending) {
       const nonce = String((db.prepare('SELECT nonce FROM todoist_migration_items WHERE migration_id=? AND source_key=?').get(current.id, item.sourceKey) as Record<string, unknown>).nonce);
       let project = known.find(candidate => normalize(candidate.name) === normalize(item.projectName));
       if (!project && item.createProject) {
+        // a create that may have landed is found by name on the next run. creating it again now would duplicate it
+        if (unconfirmed.has(normalize(item.projectName))) continue;
         const created = await createTodoistProject(api, item.projectName);
         if (!created.ok) {
-          if (created.failure === 'not-found') {
+          if (created.failure === 'unauthorized' || created.failure === 'not-found') {
             setItem(current.id, item.sourceKey, 'failed', null, `Project "${item.projectName}" could not be created`);
             continue;
           }
-          return;
+          setItem(current.id, item.sourceKey, 'queued', null, `Project "${item.projectName}" was not confirmed yet and will be retried`);
+          if (created.failure === 'rate-limited' || created.failure === 'network-error') return;
+          unconfirmed.add(normalize(item.projectName));
+          continue;
         }
         project = created.value;
         known.push(project);
