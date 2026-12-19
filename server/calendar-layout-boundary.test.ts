@@ -39,6 +39,11 @@ test("a column frees when the painted block ends even if another column is still
   ]);
 });
 
+test("an event inside the repeated autumn hour still paints forward", () => {
+  // 01:30 IST to 01:15 GMT is 45 minutes, but the wall clock runs backwards
+  assert.deepEqual(daySegment({ id: "repeat", date: "2026-10-25", time: "01:30", duration: 45, startsAt: "2026-10-25T00:30:00.000Z" }, "2026-10-25"), { start: 90, end: 91 });
+});
+
 test("a ten minute block still reserves the minimum painted column", () => {
   const rows = layoutDay([
     { id: "blip", date, time: "15:00", duration: 10 },

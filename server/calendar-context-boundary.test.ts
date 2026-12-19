@@ -6,11 +6,13 @@ test("a date-only start wins, an invalid date does not, and equal instants sort 
   const items = [
     { title: "Zulu", startsAt: "2026-06-10T10:00:00.000Z", startsOn: "2026-02-30", allDay: false },
     { title: "Bravo", startsAt: "2026-06-10T09:00:00.000Z", startsOn: null, allDay: true },
+    { title: "Charlie", startsAt: "2026-06-10T09:00:00.000Z", startsOn: null, allDay: false },
     { title: "Alpha", startsAt: "2026-06-10T09:00:00.000Z", startsOn: null, allDay: false },
   ];
   assert.deepEqual(filterCalendarContextByDateRange(items, "2026-06-10", "2026-06-10").map(item => item.title), [
-    "Bravo", "Alpha", "Zulu",
+    "Bravo", "Alpha", "Charlie", "Zulu",
   ]);
+  assert.deepEqual(filterCalendarContextByDateRange(items, "2026-06-10", "2026-06-31"), []);
   assert.deepEqual(filterCalendarContextByDateRange(items, "2026-02-30", "2026-06-10"), []);
   assert.deepEqual(filterCalendarContextByDateRange(items, "not-a-date", "2026-06-10"), []);
   assert.deepEqual(filterCalendarContextByDateRange(items, "2026-06-12", "2026-06-10"), []);

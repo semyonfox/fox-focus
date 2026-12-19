@@ -139,9 +139,28 @@ test("a pending create shows the approved fields and stays manual until a legacy
   });
   const projected = rowTaskProjection(pending, plan({ waiting: true }), undefined, "University", today, create);
   assert.equal(projected?.title, "Approved title");
+  assert.equal(projected?.completed, false);
   assert.equal(projected?.due, "Tomorrow");
   assert.equal(projected?.state, "waiting");
   assert.equal(projected?.origin, "inbox");
   assert.equal(projected?.source, "Google Tasks · pending");
   assert.equal(rowTaskProjection(pending, undefined, undefined, "University", today), null);
+});
+
+test("legacy rows keep completion over waiting and fall back to the planned day for an unreadable instant", () => {
+  const binding = { kind: "legacy" as const, source: legacy({ title: "Old", priority: "low" }) };
+  const planned = rowTaskProjection(row({ binding }), plan({ plannedAt: "not-an-instant", plannedOn: "2026-09-04", priority: "high" }), undefined, "Personal", today);
+  assert.equal(planned?.title, "Old");
+  assert.equal(planned?.state, "scheduled");
+  assert.equal(planned?.scheduledDate, "2026-09-04");
+  assert.equal(planned?.scheduledTime, null);
+  assert.equal(planned?.priority, "high");
+
+  const timed = rowTaskProjection(row({ binding }), plan({ plannedAt: "2026-03-29T01:30:00.000Z" }), undefined, "Personal", today);
+  assert.equal(timed?.scheduledDate, "2026-03-29");
+  assert.equal(timed?.scheduledTime, "02:30");
+
+  const done = rowTaskProjection(row({ binding: { kind: "legacy", source: legacy({ completed: true }) } }), plan({ waiting: true }), undefined, "Personal", today);
+  assert.equal(done?.state, "done");
+  assert.equal(rowTaskProjection(row({ binding: { kind: "legacy", source: {} } }), undefined, undefined, "Personal", today), null);
 });
