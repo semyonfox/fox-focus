@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { HermesFeed, HermesTask } from '../src/hermes-model.ts';
-import { isDateKey } from '../src/calendar-time.ts';
-import { isTask, type Area, type Task, type TaskExternalLink } from '../src/model.ts';
+import { dublinDateKey } from '../src/calendar-time.ts';
+import { hermesDueOn, isTask, type Area, type Task, type TaskExternalLink } from '../src/model.ts';
 import {
   taskCreateNotes,
   type ActionRow,
@@ -70,21 +70,8 @@ function utcInstant(value: string | null): string | null | undefined {
   return Number.isNaN(milliseconds) ? undefined : new Date(milliseconds).toISOString();
 }
 
-export function hermesDueOn(value: string, year: number): string | null {
-  const due = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(due)) return isDateKey(due) ? due : null;
-  const match = due.match(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i);
-  if (!match) return null;
-  const month = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(match[2].toLowerCase()) / 3;
-  const day = Number(match[1]);
-  const date = new Date(Date.UTC(year, month, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day
-    ? date.toISOString().slice(0, 10)
-    : null;
-}
-
-function planForHermes(task: HermesTask, year: number): TaskMigrationPlan {
-  const dueOn = hermesDueOn(task.due, year);
+function planForHermes(task: HermesTask, referenceDate: string): TaskMigrationPlan {
+  const dueOn = hermesDueOn(task.due, referenceDate);
   return {
     priority: hermesPriority(task.priority),
     waiting: task.localState === 'waiting',
@@ -95,16 +82,16 @@ function planForHermes(task: HermesTask, year: number): TaskMigrationPlan {
   };
 }
 
-function hermesDueConflict(task: HermesTask, year: number): string | null {
+function hermesDueConflict(task: HermesTask, referenceDate: string): string | null {
   const due = task.due.trim();
   const lowered = due.toLowerCase();
-  if (!due || lowered === 'no deadline' || hermesDueOn(due, year)) return null;
+  if (!due || lowered === 'no deadline' || hermesDueOn(due, referenceDate)) return null;
   if (lowered === 'waiting' && task.localState === 'waiting') return null;
   return `Hermes task ${task.id} has a due label without an exact migration date.`;
 }
 
-function hermesPlanningConflict(task: HermesTask, year: number): string | null {
-  const due = hermesDueConflict(task, year);
+function hermesPlanningConflict(task: HermesTask, referenceDate: string): string | null {
+  const due = hermesDueConflict(task, referenceDate);
   if (due) return due;
   const duration = task.duration.trim();
   if (duration && duration.toLowerCase() !== 'no estimate' && durationMinutes(duration) === null) {
@@ -275,7 +262,7 @@ export function buildTaskMigrationPreview(
   feed: HermesFeed,
   generatedAt = new Date().toISOString(),
 ): TaskMigrationPreview {
-  const generatedYear = new Date(generatedAt).getUTCFullYear();
+  const referenceDate = dublinDateKey(new Date(generatedAt));
   const items: TaskMigrationPreviewItem[] = [];
   const blockers: TaskMigrationBlocker[] = [];
   const accountId = catalogue.accountId;
@@ -537,12 +524,12 @@ export function buildTaskMigrationPreview(
     let desiredPlan = plan;
     let reminder: TaskMigrationPreviewItem['reminder'] = null;
     if (relatedHermes?.annotationUpdatedAt) {
-      const planningConflict = hermesPlanningConflict(relatedHermes, generatedYear);
+      const planningConflict = hermesPlanningConflict(relatedHermes, referenceDate);
       if (planningConflict) {
         blockers.push(sourceBlocker(sourceKey, 'planning_conflict', planningConflict));
         continue;
       }
-      const annotatedPlan = planForHermes(relatedHermes, generatedYear);
+      const annotatedPlan = planForHermes(relatedHermes, referenceDate);
       if (!samePlan(plan, annotatedPlan) && !defaultPlan(plan)) {
         blockers.push(sourceBlocker(sourceKey, 'planning_conflict', `Fox Focus and Hermes have different local planning for task ${row.id}.`));
         continue;
@@ -668,12 +655,12 @@ export function buildTaskMigrationPreview(
       const sourceStatus = task.status === 'done' || task.sourceStatus === 'completed'
         ? 'completed' as const
         : 'open' as const;
-      const planningConflict = hermesPlanningConflict(task, generatedYear);
+      const planningConflict = hermesPlanningConflict(task, referenceDate);
       if (planningConflict) {
         blockers.push(sourceBlocker(sourceKey, 'planning_conflict', planningConflict));
         continue;
       }
-      const plan = planForHermes(task, generatedYear);
+      const plan = planForHermes(task, referenceDate);
       const reminder = reminderForHermes(task);
       if (task.reminderMode !== 'none' && !reminder) {
         blockers.push(sourceBlocker(sourceKey, 'planning_conflict', `Hermes task ${task.id} has a reminder without an exact fire time.`));

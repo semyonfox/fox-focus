@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TaskRow } from '../src/row-model.ts';
-import { prepareArrayCached, prepareCached } from './db-perf.ts';
+import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
 import { insertChange, insertPlan, insertTask, planSnapshot, taskRowFromSql, taskSnapshot } from './row-store.ts';
 import type { TodoistSnapshot, TodoistTask } from './todoist.ts';
 
@@ -280,7 +280,7 @@ export function createTodoistStore(db: DatabaseSync) {
       db.exec('COMMIT');
       return entries.length;
     } catch (error) {
-      try { db.exec('ROLLBACK'); } catch {}
+      rollbackOpenTransaction(db, error);
       throw error;
     }
   }

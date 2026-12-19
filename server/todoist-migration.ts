@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { dublinDateKey } from '../src/calendar-time.ts';
-import { isTask } from '../src/model.ts';
+import { hermesDueOn, isTask } from '../src/model.ts';
+import { rollbackOpenTransaction } from './db-perf.ts';
 import type { Store } from './store.ts';
-import { hermesDueOn } from './task-migration.ts';
 import {
   createTodoistProject, createTodoistTask, getActiveTodoistTask, listActiveTodoistTasks, listTodoistProjects, nonceLine,
   type TodoistClient, type TodoistProject,
@@ -67,11 +67,11 @@ function sourceTasks(store: Store, now: Date): SourceTask[] {
     tasks.push({ sourceKey: `fox-focus:${task.id}`, source: 'fox-focus', title: task.title, notes: '', dueOn: task.deadlineDate ?? null, listName: task.area });
   }
   const feed = store.readHermesFeed();
-  const year = Number(dublinDateKey(now).slice(0, 4));
+  const today = dublinDateKey(now);
   for (const task of feed.board?.tasks ?? []) {
     if (task.status === 'done' || task.sourceProvider) continue;
     tasks.push({ sourceKey: `hermes:${task.id}`, source: 'hermes', title: task.title, notes: task.parentTitle ? `Part of: ${task.parentTitle}` : '',
-      dueOn: hermesDueOn(task.due, year), listName: task.area });
+      dueOn: hermesDueOn(task.due, today), listName: task.area });
   }
   return tasks.filter(task => task.title.trim());
 }
@@ -154,12 +154,24 @@ export function createTodoistMigration(store: Store, input: {
     const projects = await listTodoistProjects(api);
     if (!projects.ok) return;
     const known = [...projects.value];
+    const unconfirmed = new Set<string>();
     for (const item of pending) {
       const nonce = String((db.prepare('SELECT nonce FROM todoist_migration_items WHERE migration_id=? AND source_key=?').get(current.id, item.sourceKey) as Record<string, unknown>).nonce);
       let project = known.find(candidate => normalize(candidate.name) === normalize(item.projectName));
       if (!project && item.createProject) {
+        // a create that may have landed is found by name on the next run. creating it again now would duplicate it
+        if (unconfirmed.has(normalize(item.projectName))) continue;
         const created = await createTodoistProject(api, item.projectName);
-        if (!created.ok) { setItem(current.id, item.sourceKey, 'failed', null, `Project "${item.projectName}" could not be created`); continue; }
+        if (!created.ok) {
+          if (created.failure === 'unauthorized' || created.failure === 'not-found') {
+            setItem(current.id, item.sourceKey, 'failed', null, `Project "${item.projectName}" could not be created`);
+            continue;
+          }
+          setItem(current.id, item.sourceKey, 'queued', null, `Project "${item.projectName}" was not confirmed yet and will be retried`);
+          if (created.failure === 'rate-limited' || created.failure === 'network-error') return;
+          unconfirmed.add(normalize(item.projectName));
+          continue;
+        }
         project = created.value;
         known.push(project);
       }
@@ -211,7 +223,7 @@ export function createTodoistMigration(store: Store, input: {
       current.items.forEach((item, index) => insert.run(id, index, item.sourceKey, JSON.stringify(item), randomUUID()));
       db.exec('COMMIT');
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackOpenTransaction(db, error);
       throw error;
     }
     void run();
