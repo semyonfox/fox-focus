@@ -16,6 +16,8 @@ test('university evidence survives generic Google list names and legacy adoption
   assert.equal(importedTaskArea({ 'google:id:p': 'Work' }, { provider: 'google', containerId: 'p', containerName: 'Personal', title: 'Client follow-up' }), 'Work');
   assert.equal(importedTaskArea({}, { provider: 'google', containerId: 'p', containerName: 'Canvas', title: 'Read chapter' }), 'University');
   assert.equal(localTaskArea({ ...task, title: 'Paint a canvas' , origin: 'manual' }), 'Personal');
+  assert.equal(localTaskArea({ ...task, origin: 'manual', externalLinks: [{ provider: 'google_tasks', externalId: 'ext', containerId: 'course', containerName: 'Canvas', policy: 'read_only', linkedAt: '2026-09-11T10:00:00.000Z' }] }), 'University');
+  assert.equal(localTaskArea({ ...task, origin: 'inbox', title: 'CT 318 lab', source: undefined }), 'University');
 });
 
 test('routine jobs leave the review count without hiding requests for a decision', () => {

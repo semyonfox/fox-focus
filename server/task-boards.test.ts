@@ -36,3 +36,27 @@ test('project boards group Todoist sections, Linear states and local tasks', () 
   assert.equal(invoice?.canToggle, true);
   assert.equal(boards[1]?.columns[0]?.cards[0]?.href, 'https://linear.app/fox/issue/FOX-1');
 });
+
+test('open cards stay above done cards even when the done title sorts first', () => {
+  const boards = projectBoards({
+    places: [],
+    tasks: [
+      { id: 'done', provider: 'todoist', externalId: null, title: 'Alpha', detail: '', done: true, overdue: false, area: 'Personal', canToggle: true },
+      { id: 'open', provider: 'todoist', externalId: null, title: 'Zulu', detail: '', done: false, overdue: false, area: 'Personal', canToggle: true },
+    ],
+    imports: [
+      { provider: 'microsoft', externalId: 'ms-1', title: '  ', detail: '', done: false, overdue: false, project: '   ', column: '   ', href: null },
+    ],
+    hermes: [
+      { id: 'done-card', title: 'Done', detail: '', done: true, column: 'done' },
+      { id: 'triage', title: 'Triage', detail: '', done: false, column: 'triage' },
+      { id: 'review', title: 'Review', detail: '', done: false, column: 'review' },
+    ],
+  });
+  assert.deepEqual(boards.map(board => [board.source, board.name, board.columns.map(column => column.name)]), [
+    ['Todoist', 'Personal', ['Tasks']],
+    ['Microsoft', 'Untitled', ['Tasks']],
+    ['Hermes', 'Hermes', ['triage', 'review', 'done']],
+  ]);
+  assert.deepEqual(boards[0]?.columns[0]?.cards.map(card => card.title), ['Zulu', 'Alpha']);
+});
