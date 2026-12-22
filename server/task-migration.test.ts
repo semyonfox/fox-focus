@@ -5,105 +5,27 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { HermesFeed, HermesMirrorSnapshot } from '../src/hermes-model.ts';
-import type { PrototypeData, Task } from '../src/model.ts';
+import type { HermesFeed } from '../src/hermes-model.ts';
 import { createApp } from './app.ts';
-import type {
-  GoogleTaskDestinationCatalogue,
-  IntegrationOverview,
-  IntegrationService,
-} from './integrations.ts';
-import type { HermesMirrorService } from './hermes.ts';
 import {
   buildTaskMigrationPreview,
   migrationIdForIdempotencyKey,
   summarizeTaskMigration,
 } from './task-migration.ts';
 import { openStore, type Store } from './store.ts';
-
-const NOW = '2026-09-14T10:00:00.000Z';
-const ACCOUNT_ID = 'google-subject-1';
-const GENERATION = 'google-generation-1';
-const LIST_ID = 'university-list';
-
-function nativeTask(overrides: Partial<Task> = {}): Task {
-  return {
-    id: 'native-task-1',
-    title: 'Prepare lab notes',
-    area: 'University',
-    state: 'up-next',
-    duration: '30 min',
-    due: 'No deadline',
-    priority: 'medium',
-    completed: false,
-    scheduledTime: null,
-    origin: 'manual',
-    createdAt: '2026-09-10T08:00:00.000Z',
-    ...overrides,
-  };
-}
-
-function workspace(tasks: Task[]): PrototypeData {
-  return {
-    tasks,
-    events: [],
-    inboxItems: [],
-    reminders: [],
-    listAreas: { [`google:id:${LIST_ID}`]: 'University' },
-  };
-}
-
-function catalogue(): GoogleTaskDestinationCatalogue {
-  return {
-    accountId: ACCOUNT_ID,
-    connectionGeneration: GENERATION,
-    destinations: [{
-      accountId: ACCOUNT_ID,
-      listId: LIST_ID,
-      name: 'University',
-      area: 'University',
-      fallback: false,
-      fresh: true,
-      explicitMapping: true,
-    }],
-    fallbackListId: null,
-  };
-}
-
-function emptyHermesFeed(): HermesFeed {
-  return {
-    state: 'connected',
-    checkedAt: NOW,
-    board: {
-      slug: 'personal-tasks',
-      name: 'Personal tasks',
-      total: 0,
-      tasks: [],
-      sources: [],
-    },
-  };
-}
-
-function hermesSnapshot(version: number): HermesMirrorSnapshot {
-  return {
-    state: 'connected',
-    checkedAt: NOW,
-    complete: true,
-    board: {
-      slug: 'personal-tasks',
-      name: 'Personal tasks',
-      total: 1,
-      sources: [],
-      tasks: [{
-        id: 'hermes-linked-task', title: 'Prepare lab notes', status: 'scheduled', priority: 2,
-        createdAt: NOW, updatedAt: NOW, version, owner: 'human', source: 'Unsorted',
-        parentTitle: null, sourceProvider: null, sourceExternalId: null, sourceDueOn: null,
-        sourceStatus: null, sourceContainerId: null, sourceContainerName: null,
-        sourceMatchUnique: false,
-      }],
-    },
-  };
-}
+import {
+  ACCOUNT_ID,
+  catalogue,
+  emptyHermesFeed,
+  fakeHermes,
+  fakeIntegrations,
+  GENERATION,
+  hermesSnapshot,
+  LIST_ID,
+  nativeTask,
+  NOW,
+  workspace,
+} from './fixtures/task-migration.ts';
 
 function publishList(store: Store, records: Parameters<Store['publishProviderScope']>[0]['records'] = []): void {
   store.publishProviderScope({
@@ -145,30 +67,6 @@ function createdReadback(title: string, notes: string) {
     version: 'etag-created-1',
     updatedAt: '2026-09-14T10:02:00.000Z',
     completionWritable: true,
-  };
-}
-
-function fakeIntegrations(destinationCatalogue: GoogleTaskDestinationCatalogue): IntegrationService {
-  const overview: IntegrationOverview = { providers: [], records: [] };
-  return {
-    overview: () => overview,
-    listGoogleTaskDestinations: () => destinationCatalogue,
-    startAuthorization: () => null,
-    completeAuthorization: async () => ({ outcome: 'failed', notice: 'unused' }),
-    sync: async () => ({ outcome: 'failed', notice: 'unused' }),
-    syncConnected: async () => undefined,
-    updateGoogleTaskCompletion: async () => ({ outcome: 'failed', notice: 'unused', retryable: false }),
-    createGoogleTask: async () => ({ outcome: 'failed', notice: 'unused', retryable: false }),
-    reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
-  };
-}
-
-function fakeHermes(feed: HermesFeed): HermesMirrorService {
-  return {
-    feed: () => feed,
-    poll: async () => feed,
-    updateAnnotation: () => null,
-    completeTask: async () => { throw new Error('unused'); },
   };
 }
 
