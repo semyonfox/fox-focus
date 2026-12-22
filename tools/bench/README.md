@@ -7,7 +7,7 @@ Dev-only benchmark suite under `tools/bench/` with zero production runtime, Dock
 Run the full suite and print a summary table:
 
 ```bash
-node tools/bench/run.ts
+pnpm bench
 ```
 
 Save a tagged JSON report into `tools/bench/results/`:
