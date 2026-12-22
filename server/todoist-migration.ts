@@ -69,7 +69,7 @@ function sourceTasks(store: Store, now: Date): SourceTask[] {
     if (rowIds.has(task.id) || task.completed || task.externalLinks?.some(link => link.provider === 'google_tasks')) continue;
     tasks.push({ sourceKey: `fox-focus:${task.id}`, source: 'fox-focus', title: task.title, notes: '', dueOn: task.deadlineDate ?? null, listName: task.area });
   }
-  const feed = store.readHermesFeed();
+  const feed = store.withoutMigratedHermesTasks(store.readHermesFeed());
   const today = dublinDateKey(now);
   for (const task of feed.board?.tasks ?? []) {
     if (task.status === 'done' || task.sourceProvider) continue;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInitialData, type Task } from '../src/model.ts';
 import { openStore } from './store.ts';
+import { buildTaskMigrationPreview } from './task-migration.ts';
 import { createTodoistMigration, planMigration } from './todoist-migration.ts';
 
 const NOW = new Date('2026-12-11T10:00:00Z');
@@ -182,3 +183,38 @@ for (const [target, status] of [['project', 400], ['project', 403], ['task', 400
     } finally { store.close(); }
   });
 }
+
+test('a Hermes task already moved to Google is not offered again or reminded twice', async () => {
+  const at = NOW.toISOString();
+  const store = openStore(':memory:', createInitialData());
+  try {
+    store.replaceHermesTasks({ state: 'connected', checkedAt: at, complete: true, board: {
+      slug: 'personal-tasks', name: 'Personal tasks', total: 1, sources: [], tasks: [{
+        id: 'h1', title: 'Renew passport', status: 'todo', priority: 2, createdAt: at, updatedAt: at, version: 1, owner: 'human',
+        source: 'Unsorted', parentTitle: null, sourceProvider: null, sourceExternalId: null, sourceDueOn: null, sourceStatus: null,
+        sourceContainerId: null, sourceContainerName: null, sourceMatchUnique: false,
+      }],
+    } });
+    store.updateHermesTaskAnnotation('h1', { area: 'Personal', localState: 'scheduled', duration: '30 min', due: 'No deadline',
+      scheduledAt: '2026-12-15T09:00:00.000Z', reminderMode: 'one-hour', reminderFireAt: '2026-12-15T08:00:00.000Z' });
+    const migration = createTodoistMigration(store, { token: () => 'key', fetch: fakeTodoist().fetch, now: () => NOW });
+    const offered = async () => {
+      const preview = await migration.preview();
+      assert.ok(typeof preview !== 'string');
+      return preview.items.map(item => item.title);
+    };
+    assert.deepEqual(await offered(), ['Renew passport']);
+    assert.equal(store.listHermesReminders().length, 1);
+
+    const destination = { accountId: 'acc', listId: 'list', name: 'Personal', area: 'Personal' as const, fallback: true, fresh: true, explicitMapping: true };
+    const google = { accountId: 'acc', connectionGeneration: 'gen', fallbackListId: 'list', destinations: [destination] };
+    store.publishProviderScope({ provider: 'google', resourceKind: 'task-list', accountId: 'acc', connectionGeneration: 'gen',
+      containerId: 'list', containerName: 'Personal', records: [], coverageFrom: null, coverageTo: null, fetchedAt: at });
+    const toGoogle = buildTaskMigrationPreview(store, google, store.readHermesFeed(), at);
+    assert.equal(store.approveTaskMigration(toGoogle, 'migration-approval-1', at).outcome, 'queued');
+
+    assert.deepEqual(await offered(), []);
+    assert.deepEqual(store.listHermesReminders(), []);
+    assert.equal(store.listReminders().length, 1);
+  } finally { store.close(); }
+});
