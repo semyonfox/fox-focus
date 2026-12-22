@@ -9,6 +9,21 @@
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
     "eslint/no-unused-vars": ["error", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_" }],
+    "eslint/no-restricted-properties": ["error",
+      { "property": "getHours", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "getMinutes", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "getDate", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "getDay", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "getMonth", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "getFullYear", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "setHours", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "setMinutes", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "setDate", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "setMonth", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "setFullYear", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "toLocaleTimeString", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." },
+      { "property": "toLocaleDateString", "message": "This uses the device time zone. Use the Europe/Dublin helpers in src/calendar-time.ts." }
+    ],
     // the validators reject control characters on purpose
     "eslint/no-control-regex": "off",
     // these only matter to the React Compiler, which this app does not use

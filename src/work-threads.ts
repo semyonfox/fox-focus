@@ -1,3 +1,4 @@
+import { addCalendarDays, dublinDateKey, dublinDateTimeToInstant, dublinTimeValue } from "./calendar-time.ts";
 import type { EmailSendUiState } from "./inbox-client.ts";
 import type { ActionRow, AssistantId, InboxItemRow, Job, JobUpdate, ThreadEntry } from "./row-model.ts";
 
@@ -221,20 +222,17 @@ export function hermesThreadEntries(job: Job, updates: JobUpdate[]): ThreadEntry
 type SnoozePreset = { id: string; label: string; until: string };
 
 export function snoozePresets(now: Date): SnoozePreset[] {
-  const at = (date: Date, hours: number) => {
-    const next = new Date(date);
-    next.setHours(hours, 0, 0, 0);
-    return next;
-  };
-  const laterToday = now.getHours() < 17 ? at(now, 18) : new Date(now.getTime() + 3 * 60 * 60_000);
-  const tomorrow = at(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), 9);
-  const daysToMonday = ((8 - now.getDay()) % 7) || 7;
-  const nextWeek = at(new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToMonday), 9);
-  const time = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const today = dublinDateKey(now);
+  const evening = dublinTimeValue(now) < "17:00" ? dublinDateTimeToInstant(today, "18:00") : null;
+  const laterToday = evening ?? new Date(now.getTime() + 3 * 60 * 60_000).toISOString();
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const morning = (days: number) => dublinDateTimeToInstant(addCalendarDays(today, days), "09:00");
+  const tomorrow = morning(1);
+  const monday = morning(((8 - weekday) % 7) || 7);
   return [
-    { id: "later", label: `Later today · ${time(laterToday)}`, until: laterToday.toISOString() },
-    { id: "tomorrow", label: `Tomorrow · ${time(tomorrow)}`, until: tomorrow.toISOString() },
-    { id: "next-week", label: `Next week · ${nextWeek.toLocaleDateString("en-GB", { weekday: "short" })} ${time(nextWeek)}`, until: nextWeek.toISOString() },
+    { id: "later", label: `Later today · ${dublinTimeValue(laterToday)}`, until: laterToday },
+    ...(tomorrow ? [{ id: "tomorrow", label: "Tomorrow · 09:00", until: tomorrow }] : []),
+    ...(monday ? [{ id: "next-week", label: "Next week · Mon 09:00", until: monday }] : []),
   ];
 }
 
