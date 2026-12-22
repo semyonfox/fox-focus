@@ -17,7 +17,7 @@ import {
   type PrototypeData,
   type Task,
 } from './model.ts';
-import type { TaskMigrationPreview, TaskMigrationPreviewItem } from './row-model.ts';
+import { isNullableUtcInstant, isUtcInstant, type TaskMigrationPreview, type TaskMigrationPreviewItem } from './row-model.ts';
 import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 
 type WorkspaceSnapshot = { revision: number; data: PrototypeData };
@@ -73,14 +73,6 @@ function isNullableText(value: unknown): value is string | null {
 
 function isNullableDateKey(value: unknown): value is string | null {
   return value === null || (typeof value === 'string' && isDateKey(value));
-}
-
-function isUtcInstant(value: unknown): value is string {
-  return typeof value === 'string' && value.endsWith('Z') && !Number.isNaN(Date.parse(value));
-}
-
-function isNullableUtcInstant(value: unknown): value is string | null {
-  return value === null || isUtcInstant(value);
 }
 
 function isMigrationSource(value: unknown): boolean {
@@ -571,7 +563,7 @@ export function IntegrationsDrawer({
           <div><p className="eyebrow">Connections</p><h2>Calendars &amp; tasks</h2></div>
           <button ref={drawerCloseRef} className="close-composer" type="button" disabled={approvingAdoption} onClick={onClose} aria-label="Close connections"><X size={17} /></button>
         </div>
-        <p className="drawer-intro">Providers own their tasks. Fox Focus keeps your plans. Calendars are read-only.</p>
+        <p className="draft-context">Providers own their tasks. Fox Focus keeps your plans. Calendars are read-only.</p>
         <div className="integration-security"><ShieldCheck size={15} /><span>Only the exact change you approve is written. Nothing is deleted or cleared.</span></div>
         <ApiConnections onChanged={refresh} />
         <section className="anonymous-stats" aria-labelledby="anonymous-stats-heading">

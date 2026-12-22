@@ -91,7 +91,7 @@ import {
   type TaskStatusActionRow,
 } from "./row-client.ts";
 import { taskCreateNotes } from "./row-model.ts";
-import { deadlineDateLabel, rowTaskProjection } from "./task-projection.ts";
+import { deadlineDateLabel, providerDue, rowTaskProjection } from "./task-projection.ts";
 import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
 import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, TaskRow, ThreadEntry } from "./row-model.ts";
 import type { AssistantFilter } from "./thread-sidebar.tsx";
@@ -105,7 +105,7 @@ import {
   type WorkThread,
 } from "./work-threads.ts";
 
-import { type Area, type Priority, type TaskState, type ActiveTaskState, type InboxStatus, type ThemeMode, type ResolvedTheme, type SectionAnchor, type ReminderMode, type ReminderState, type TaskFilter, type TaskSort, type Task, type TimelineEvent, type InboxItem, type Reminder, type PrototypeData, type TaskDraft, type EventDraft, type Modal, areas, priorities, activeTaskStates, reminderModes, taskFilters, taskSorts, storageKey, defaultTaskDraft, defaultEventDraft, isOneOf, isRecord, isTask, isPrototypeData, compareTasksByCreatedAt, compareTasksByDue, createInitialData } from "./model.ts";
+import { type Area, type Priority, type TaskState, type ActiveTaskState, type InboxStatus, type ThemeMode, type ResolvedTheme, type SectionAnchor, type ReminderMode, type ReminderState, type TaskFilter, type TaskSort, type Task, type TimelineEvent, type InboxItem, type Reminder, type PrototypeData, type TaskDraft, type EventDraft, type Modal, areas, priorities, activeTaskStates, reminderModes, taskFilters, taskSorts, storageKey, defaultTaskDraft, defaultEventDraft, isOneOf, isRecord, isTask, isPrototypeData, compareTasksByCreatedAt, compareTasksByDue, createInitialData, taskDueDate } from "./model.ts";
 
 // views that are not on the Today page load on demand, and are fetched on idle so switching stays instant
 const loadCalendar = () => import("./calendar.tsx");
@@ -569,14 +569,6 @@ function hermesTaskArea(task: HermesTask, listAreas: Record<string, Area> | unde
   return task.area;
 }
 
-function hermesTaskDue(task: HermesTask, today: string): string {
-  if (task.due !== "No deadline") return task.due;
-  if (!task.sourceDueOn) return "No deadline";
-  if (task.sourceDueOn === today) return "Today";
-  if (task.sourceDueOn === addCalendarDays(today, 1)) return "Tomorrow";
-  return formatDublinDateKey(task.sourceDueOn, { day: "numeric", month: "short" });
-}
-
 function hermesTaskProjection(task: HermesTask, today: string, effectiveArea = task.area): Task {
   const completed = task.status === "done";
   const scheduledTime = task.scheduledAt ? dublinTimeValue(task.scheduledAt) : null;
@@ -593,7 +585,7 @@ function hermesTaskProjection(task: HermesTask, today: string, effectiveArea = t
     area: effectiveArea,
     state,
     duration: task.duration,
-    due: hermesTaskDue(task, today),
+    ...(task.due === "No deadline" ? providerDue(task.sourceDueOn, today) : { due: task.due }),
     priority: task.priority >= 4 ? "high" : task.priority >= 2 ? "medium" : "low",
     completed,
     scheduledTime,
@@ -1562,7 +1554,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const taskFilterCounts: Record<TaskFilter, number> = useMemo(() => ({
     all: categoryLocalTasks.length + categoryHermesTasks.length + categoryDistinctImportedTasks.length,
     open: categoryLocalTasks.filter((task) => !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed").length,
-    "due-today": categoryLocalTasks.filter((task) => (task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today") && !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done" && hermesTaskDue(task, todayDate) === "Today").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed" && task.dueOn === todayDate).length,
+    "due-today": categoryLocalTasks.filter((task) => (task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today") && !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done" && hermesTaskProjection(task, todayDate).due === "Today").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed" && task.dueOn === todayDate).length,
     planned: categoryLocalTasks.filter((task) => Boolean(task.scheduledTime || task.scheduledDate) && !task.completed).length + categoryHermesTasks.filter((task) => Boolean(task.scheduledAt) && task.status !== "done").length,
     waiting: categoryLocalTasks.filter((task) => task.state === "waiting" && !task.completed).length + categoryHermesTasks.filter((task) => hermesTaskProjection(task, todayDate).state === "waiting").length,
     done: categoryLocalTasks.filter((task) => task.completed).length + categoryHermesTasks.filter((task) => task.status === "done").length + categoryDistinctImportedTasks.filter((task) => task.status === "completed").length,
@@ -1589,12 +1581,12 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         const firstWaiting = Number(first.state === "waiting");
         const secondWaiting = Number(second.state === "waiting");
         return firstWaiting - secondWaiting ||
-          (first.deadlineDate ?? "9999-12-31").localeCompare(second.deadlineDate ?? "9999-12-31") ||
+          (taskDueDate(first, todayDate) ?? "9999-12-31").localeCompare(taskDueDate(second, todayDate) ?? "9999-12-31") ||
           (attentionDueOrder[first.due] ?? 3) - (attentionDueOrder[second.due] ?? 3) ||
           priorityOrder[first.priority] - priorityOrder[second.priority] || compareTasksByCreatedAt(first, second);
       })
       .slice(0, 5);
-  }, [activeTasks]);
+  }, [activeTasks, todayDate]);
   const attentionCount = attentionTasks.length + todayLinear.length;
   const dueTodayCount = useMemo(() => activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today").length, [activeTasks, todayDate]);
   const tomorrowDate = addCalendarDays(todayDate, 1);
@@ -1808,7 +1800,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       area: mappedDestination && isOneOf(mappedDestination.area, areas) ? mappedDestination.area : startingArea,
       priority: plan?.priority ?? task?.priority ?? "medium",
       due: task?.due ?? "No deadline",
-      deadlineDate: plan?.deadlineOn ?? task?.deadlineDate ?? (task ? legacyDeadlineDate(task.due, todayDate) : ""),
+      deadlineDate: plan?.deadlineOn ?? task?.deadlineDate ?? (task && task.dueOn === undefined ? legacyDeadlineDate(task.due, todayDate) : ""),
       duration: plan?.estimateMinutes ? `${plan.estimateMinutes} min` : task?.duration ?? "30 min",
       state: plan?.waiting ? "waiting" : task && task.state !== "done" ? task.state : "up-next",
       scheduledDate: plan?.plannedAt
@@ -2931,7 +2923,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   function renderTodayView() {
     const openReviewItems = inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").slice(0, 2);
 
-    return <section className="workspace-page workspace-page--today" aria-labelledby="today-heading">
+    return <section className="workspace-page" aria-labelledby="today-heading">
       <header className="workspace-heading today-heading">
         <div>
           <p className="eyebrow">{formatDublinDateKey(todayDate, { weekday: "long", day: "numeric", month: "long" })}</p>
@@ -2970,7 +2962,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
       <div className="today-grid">
         <div className="today-column">
-        <article className="pane today-card today-card--schedule">
+        <article className="pane today-card">
           <PaneHeader eyebrow="Calendar" title={currentEvent ? "Now and next" : "Next today"} action={<button className="pane-link" type="button" onClick={() => openWorkspaceView("agenda")}>Full calendar <ChevronRight size={12} /></button>} />
           <div className="today-event-list">
             {todayFocusEvents.map((event) => <button className={`today-event-row${isCurrentCalendarEvent(event) ? " today-event-row--now" : ""}`} type="button" key={event.id} onClick={() => openTodayEvent(event)}>
@@ -2983,7 +2975,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           </div>
         </article>
 
-        <article className="pane today-card today-card--inbox">
+        <article className="pane today-card">
           <PaneHeader eyebrow="Needs review" title={reviewCount ? `Inbox · ${reviewCount}` : "Inbox is clear"} action={<button className="pane-link" type="button" onClick={() => { setInboxView("review"); setWorkControlsOpen(false); openWorkspaceView("review"); }}>Open Inbox <ChevronRight size={12} /></button>} />
           <div className="today-inbox-list">
             {openReviewItems.map((item) => <button type="button" key={item.id} onClick={() => openTodayInbox(item)}><i className={`area-dot area-dot--${areaClass(item.accent)}`} /><span><strong>{item.title}</strong><small>{item.source}</small></span><ChevronRight size={14} /></button>)}
@@ -2992,7 +2984,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         </article>
         </div>
         <div className="today-column">
-        <article className="pane today-card today-card--tasks">
+        <article className="pane today-card">
           <PaneHeader eyebrow="Attention" title={attentionCount ? `${attentionCount} task${attentionCount === 1 ? "" : "s"}` : "All clear"} action={<button className="pane-link" type="button" onClick={() => { resetTaskFilters(); openWorkspaceView("tasks"); }}>All tasks <ChevronRight size={12} /></button>} />
           <div className="task-browser-list today-task-list">
             {attentionTasks.map((task) => renderTaskRow(task, true))}
@@ -3031,7 +3023,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         const binding = row?.binding;
         return {
           id: task.id, title: task.title, detail: taskDeadlineLabel(task, todayDate), done: task.completed, area: task.area,
-          overdue: !task.completed && Boolean(task.deadlineDate && task.deadlineDate < todayDate),
+          overdue: !task.completed && (task.deadlineDate ?? task.dueOn ?? todayDate) < todayDate,
           provider: binding?.kind === "todoist" || binding?.kind === "google" ? binding.kind : "fox",
           externalId: binding && "ref" in binding ? binding.ref.externalId : null,
           canToggle: isProviderTaskRow(row) && row.observed?.completionWritable === true && row.unavailableAt === null,
@@ -3045,7 +3037,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       }] : []),
       hermes: shownHermesTasks.map(task => ({ id: task.id, title: task.title, detail: task.source, done: task.status === "done", column: task.status })),
     }) : [];
-    return <section className="workspace-page workspace-page--tasks" aria-labelledby="tasks-heading">
+    return <section className="workspace-page" aria-labelledby="tasks-heading">
       <header className="workspace-heading"><div><p className="eyebrow">Your work</p><h1 id="tasks-heading">Tasks</h1><p>Check off a task to complete it, or open it to edit the details.</p></div><button className="page-primary-action" type="button" onClick={() => openTaskComposer()}><Plus size={13} /> Add task</button></header>
       <article className="pane tasks-workspace">
         {initial && hermes.failed ? <p className="task-sync-note task-sync-note--warning"><Bot size={13} /> Hermes could not refresh. Fox Focus tasks are unaffected.</p> : initial && hermes.loading && !hermesBoard ? <p className="task-sync-note"><Bot size={13} /> Checking Hermes tasks…</p> : null}
@@ -3196,7 +3188,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
   function renderAssistantsView() {
     if (!initial || !workRows) {
-      return <section className="workspace-page assistants-page" aria-labelledby="assistants-heading">
+      return <section className="workspace-page" aria-labelledby="assistants-heading">
         <header className="workspace-heading"><div><p className="eyebrow">Your team</p><h1 id="assistants-heading">Assistants</h1></div></header>
         <p className="empty-line">{initial ? workRowsError ? "Assistants could not load." : "Loading assistants…" : "Assistants need the Fox Focus server."}</p>
       </section>;
@@ -3397,7 +3389,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       ) : null}
 
       {jobComposer ? (
-        <DialogFrame title={jobComposer.assistant === "fox" ? "Ask Fox" : "Ask Hermes"} onClose={() => setJobComposer(null)} className="editor-dialog--job">
+        <DialogFrame title={jobComposer.assistant === "fox" ? "Ask Fox" : "Ask Hermes"} onClose={() => setJobComposer(null)}>
           <form onSubmit={submitJob}>
             <div className="editor-heading">
               <div className="composer-icon"><MessageSquare size={17} /></div>
@@ -3469,7 +3461,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         <DialogFrame title={`Review ${conflictOwner} conflict`} onClose={() => setTaskConflictActionId(null)} className="editor-dialog--alert">
           <div className="editor-heading"><div className="composer-icon"><RefreshCw size={17} /></div><div><p className="eyebrow">Remote conflict</p><h2>{conflictOwner} changed this task</h2></div><button className="close-composer" type="button" onClick={() => setTaskConflictActionId(null)} aria-label="Close conflict review"><X size={17} /></button></div>
           {taskConflictAction && taskConflictCurrent && taskConflictTask && isProviderTaskRow(taskConflictRow) ? <>
-            <div className="task-action-preview task-conflict-preview">
+            <div className="task-action-preview">
               <div><span>Approved {formatDublinInstant(taskConflictAction.approval.at)}</span><strong>{taskConflictAction.payload.before} → {taskConflictAction.payload.after}</strong><small>{taskConflictAction.approval.previewText}</small><small>Expected ETag {taskConflictAction.payload.expectedEtag ?? "none"}</small></div>
               <ChevronRight size={16} aria-hidden="true" />
               <div><span>{conflictOwner} at conflict</span><strong>{taskConflictCurrent.title}</strong><small>{taskConflictCurrent.state}{taskConflictCurrent.dueOn ? ` · due ${formatDublinDateKey(taskConflictCurrent.dueOn, { day: "numeric", month: "short" })}` : " · no due day"}</small><small>ETag {taskConflictCurrent.version ?? "none"} · {formatDublinInstant(taskConflictCurrent.updatedAt)}</small></div>

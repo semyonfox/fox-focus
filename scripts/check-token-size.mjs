@@ -157,6 +157,28 @@ function splitAdvice(path) {
     return ["split the file by responsibility into smaller files"];
 }
 
+function sizeProblems(files, baseline) {
+    const problems = [];
+    for (const { path, size } of files) {
+        const allowed = baseline[path];
+        if (allowed !== undefined && size <= allowed) continue;
+        const reason =
+            allowed === undefined
+                ? `is ${size.toLocaleString("en-GB")} bytes (~${tokens(size)} tokens), over the ${tokenLimit.toLocaleString("en-GB")} token limit.`
+                : `grew to ${size.toLocaleString("en-GB")} bytes (~${tokens(size)} tokens). Its baseline is ${allowed.toLocaleString("en-GB")} bytes and may only shrink.`;
+        problems.push(`${path} ${reason}\n${splitAdvice(path).map((line) => `  - ${line}`).join("\n")}`);
+    }
+    return problems;
+}
+
+function report(problems) {
+    if (problems.length === 0) return 0;
+    console.error("token size check failed\n");
+    console.error(problems.join("\n\n"));
+    console.error("\nsplit the file instead of raising its baseline. After shrinking a baselined file, run `node scripts/check-token-size.mjs --update-baseline`.");
+    return 1;
+}
+
 function checkStaged() {
     const staged = stagedPaths();
     const baseline = readBaseline(true);
@@ -170,21 +192,12 @@ function checkStaged() {
         }
     }
 
-    for (const { path, size } of oversized(staged, true)) {
-        const allowed = baseline[path];
-        if (allowed !== undefined && size <= allowed) continue;
-        const reason =
-            allowed === undefined
-                ? `is ${size.toLocaleString("en-GB")} bytes (~${tokens(size)} tokens), over the ${tokenLimit.toLocaleString("en-GB")} token limit.`
-                : `grew to ${size.toLocaleString("en-GB")} bytes (~${tokens(size)} tokens). Its baseline is ${allowed.toLocaleString("en-GB")} bytes and may only shrink.`;
-        problems.push(`${path} ${reason}\n${splitAdvice(path).map((line) => `  - ${line}`).join("\n")}`);
-    }
+    problems.push(...sizeProblems(oversized(staged, true), baseline));
+    return report(problems);
+}
 
-    if (problems.length === 0) return 0;
-    console.error("token size check failed\n");
-    console.error(problems.join("\n\n"));
-    console.error("\nsplit the file before committing. After shrinking a baselined file, run `node scripts/check-token-size.mjs --update-baseline`.");
-    return 1;
+function checkTracked() {
+    return report(sizeProblems(oversized(trackedPaths(), false), readBaseline(false)));
 }
 
 function listTracked() {
@@ -213,4 +226,5 @@ function updateBaseline() {
 const mode = process.argv[2];
 if (mode === "--list") process.exitCode = listTracked();
 else if (mode === "--update-baseline") process.exitCode = updateBaseline();
+else if (mode === "--check") process.exitCode = checkTracked();
 else process.exitCode = checkStaged();

@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { captureException } from './sentry.ts';
+import { captureException, reportFailure } from './sentry.ts';
 import { addCalendarDays, dublinDateKey } from '../src/calendar-time.ts';
 import { isRecord } from '../src/model.ts';
 import type { AssistantId, Job, JobPrompt, ThreadEntry } from '../src/row-model.ts';
@@ -201,10 +201,7 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
   const now = options.now ?? (() => new Date());
   const leaseMilliseconds = options.leaseMilliseconds ?? AGENT_LEASE_MS;
   const pollMilliseconds = options.pollMilliseconds ?? AGENT_POLL_MS;
-  const onError = options.onError ?? ((error: unknown) => {
-    captureException(error);
-    log('error', 'agent worker failed', errorFields(error));
-  });
+  const onError = options.onError ?? ((error: unknown) => reportFailure('agent worker failed', error));
   const running = new Set<Promise<void>>();
   let timer: ReturnType<typeof setInterval> | null = null;
 

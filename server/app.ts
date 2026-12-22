@@ -9,7 +9,7 @@ import { routePath } from 'hono/route';
 import { captureException, setRequestIdTag } from './sentry.ts';
 import { areas, isOneOf, isPrototypeData, isReviewRecommendation, isInboxSourceContext, isRecord, type InboxItem } from '../src/model.ts';
 import { isDateKey } from '../src/calendar-time.ts';
-import { isHermesCompletionInput, isHermesTaskAnnotationInput, type HermesFeed } from '../src/hermes-model.ts';
+import { isHermesCompletionInput, isHermesTaskAnnotationInput } from '../src/hermes-model.ts';
 import {
   isBriefingUpsertInput,
   isEmailSendApprovalInput,
@@ -708,25 +708,18 @@ export function createApp(
     store.deletePushSubscription(body.endpoint);
     return c.json({ ok: true });
   });
-  // hide frozen Hermes sources once Google Tasks owns their migrated state
-  const withoutMigratedHermesTasks = (feed: HermesFeed): HermesFeed => {
-    if (!feed.board || feed.board.tasks.length === 0) return feed;
-    const covered = store.migratedHermesTaskIds(feed.board.slug);
-    if (covered.size === 0) return feed;
-    return { ...feed, board: { ...feed.board, tasks: feed.board.tasks.filter(task => !covered.has(task.id)) } };
-  };
   app.get('/api/v1/hermes', (c) => serveCachedJson(
     c,
     hermesCache,
     hermes ? `hermes:${store.dbStamp()}:${store.hermesCheckedAt()}` : null,
-    () => hermes ? withoutMigratedHermesTasks(hermes.feed()) : {
+    () => hermes ? store.withoutMigratedHermesTasks(hermes.feed()) : {
       state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
     },
   ));
   app.post('/api/v1/hermes/sync', async (c) => {
     options.resetProvider?.('hermes');
     return c.json(
-    hermes ? withoutMigratedHermesTasks(await hermes.poll()) : {
+    hermes ? store.withoutMigratedHermesTasks(await hermes.poll()) : {
       state: 'unavailable', checkedAt: new Date().toISOString(), board: null, completionAvailable: false,
     },
     );

@@ -1,4 +1,5 @@
 import { dublinDateKey, isDateKey } from '../src/calendar-time.ts';
+import { toUtcInstant } from '../src/instant.ts';
 
 export const TODOIST_API_BASE = 'https://api.todoist.com/api/v1';
 const PAGE_LIMIT = 200;
@@ -62,9 +63,7 @@ function nullableId(value: unknown): string | null | undefined {
 
 function nullableInstant(value: unknown): string | null | undefined {
   if (value === null || value === undefined) return null;
-  if (typeof value !== 'string') return undefined;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+  return toUtcInstant(value) ?? undefined;
 }
 
 type ParsedDue = Pick<TodoistTask, 'dueOn' | 'dueAt' | 'dueTime' | 'dueString' | 'recurring'>;
@@ -77,15 +76,14 @@ export function parseTodoistDue(value: unknown): ParsedDue | null {
   if (!isRecord(value) || typeof value.date !== 'string' || typeof value.is_recurring !== 'boolean') return null;
   const dueString = typeof value.string === 'string' ? value.string : null;
   const recurring = value.is_recurring;
+  const dueAt = value.date.endsWith('Z') ? toUtcInstant(value.date) : null;
+  if (dueAt) return { dueOn: dublinDateKey(new Date(dueAt)), dueAt, dueTime: null, dueString, recurring };
   if (isDateKey(value.date)) return { dueOn: value.date, dueAt: null, dueTime: null, dueString, recurring };
   const floating = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value.date);
   if (floating && isDateKey(floating[1])) {
     return { dueOn: floating[1], dueAt: null, dueTime: floating[2], dueString, recurring };
   }
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z$/.test(value.date)) return null;
-  const instant = new Date(value.date);
-  if (Number.isNaN(instant.getTime())) return null;
-  return { dueOn: dublinDateKey(instant), dueAt: instant.toISOString(), dueTime: null, dueString, recurring };
+  return null;
 }
 
 export function parseTodoistTask(value: unknown): TodoistTask | null {

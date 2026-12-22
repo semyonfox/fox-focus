@@ -1,10 +1,17 @@
-.api-connections {
+.api-connections,
+.anonymous-stats {
   display: grid;
   gap: 4px;
   margin-top: 16px;
 }
 
-.api-connections > h3 {
+.anonymous-stats > label {
+  font-size: var(--text-caption);
+}
+
+.api-connections > h3,
+.anonymous-stats > h3,
+.anonymous-stats > p {
   margin: 0;
   font-size: var(--text-caption);
   color: var(--muted);

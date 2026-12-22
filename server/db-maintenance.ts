@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
+import { toUtcInstant } from '../src/instant.ts';
 import { isRecord } from '../src/model.ts';
 
 export type TableCount = { name: string; rows: number };
@@ -43,10 +44,9 @@ WHERE ${prunableChangeWhere}
 ORDER BY seq`;
 
 export function normalizeCutoff(value: string): string {
-  if (!utcInstant.test(value)) throw new Error('Cutoff must be a UTC instant such as 2026-01-01T00:00:00.000Z');
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) throw new Error('Cutoff must be a UTC instant such as 2026-01-01T00:00:00.000Z');
-  return parsed.toISOString();
+  const cutoff = utcInstant.test(value) ? toUtcInstant(value) : null;
+  if (cutoff === null) throw new Error('Cutoff must be a UTC instant such as 2026-01-01T00:00:00.000Z');
+  return cutoff;
 }
 
 function textField(row: unknown, key: string): string | null {

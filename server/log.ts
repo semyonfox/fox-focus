@@ -1,6 +1,6 @@
 // one JSON object per line on stdout, which Alloy ships to Loki and parses `level` from
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-type LogFields = Record<string, string | number | boolean | null | undefined>;
+export type LogFields = Record<string, string | number | boolean | null | undefined>;
 
 export function log(level: LogLevel, message: string, fields: LogFields = {}): void {
   process.stdout.write(`${JSON.stringify({ ...fields, time: new Date().toISOString(), level, message })}\n`);

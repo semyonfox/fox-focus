@@ -1,6 +1,5 @@
-import { captureException } from './sentry.ts';
+import { reportFailure } from './sentry.ts';
 import type { ActionRow } from '../src/row-model.ts';
-import { errorFields, log } from './log.ts';
 import type {
   RowStore,
   TaskCreateSettlement,
@@ -95,10 +94,7 @@ export function createTaskStatusActionWorker(
   const now = options.now ?? (() => new Date());
   const leaseMilliseconds = options.leaseMilliseconds ?? TASK_STATUS_ACTION_LEASE_MS;
   const pollMilliseconds = options.pollMilliseconds ?? TASK_STATUS_ACTION_POLL_MS;
-  const onError = options.onError ?? ((error: unknown) => {
-    captureException(error);
-    log('error', 'task action worker failed', errorFields(error));
-  });
+  const onError = options.onError ?? ((error: unknown) => reportFailure('task action worker failed', error));
   let timer: ReturnType<typeof setInterval> | null = null;
   let active: Promise<void> | null = null;
   let requested = false;
@@ -125,7 +121,8 @@ export function createTaskStatusActionWorker(
       result = executed.outcome === 'conflict'
         ? { ...executed, current: executed.current ?? null }
         : executed;
-    } catch {
+    } catch (error) {
+      reportFailure('task status action failed', error, { action_id: action.id });
       result = {
         outcome: 'failed',
         notice: `The ${todoist ? 'Todoist' : 'Google'} task update failed before a result was recorded.`,
@@ -192,7 +189,8 @@ export function createTaskStatusActionWorker(
           };
         }
       }
-    } catch {
+    } catch (error) {
+      reportFailure('task create action failed', error, { action_id: action.id });
       result = {
         outcome: 'unknown',
         notice: mode === 'create'

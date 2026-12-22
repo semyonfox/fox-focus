@@ -1,3 +1,5 @@
+import { isDateKey } from "./calendar-time.ts";
+
 const monthDays = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 function pair(value: string, index: number): number {
@@ -86,4 +88,14 @@ export function isIsoInstant(value: unknown): value is string {
   if (length < 20 || length > 29) return false;
   if (length === 24 && value.charCodeAt(23) === 90 && value.charCodeAt(19) === 46) return isoMillisZ(value);
   return isoGeneral(value);
+}
+
+const zonedInstant = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export function toUtcInstant(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  // Date.parse moves 30 February to 2 March, so the day is checked first
+  if (!isDateKey(zonedInstant.exec(value)?.[1])) return null;
+  const milliseconds = Date.parse(value);
+  return Number.isFinite(milliseconds) ? new Date(milliseconds).toISOString() : null;
 }

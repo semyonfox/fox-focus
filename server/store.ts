@@ -1102,6 +1102,14 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     return { state: 'connected', checkedAt, board };
   }
 
+  // hide frozen Hermes sources once Google Tasks owns their migrated state
+  function withoutMigratedHermesTasks(feed: HermesFeed): HermesFeed {
+    if (!feed.board || feed.board.tasks.length === 0) return feed;
+    const covered = rows.migratedHermesTaskIds(feed.board.slug);
+    if (covered.size === 0) return feed;
+    return { ...feed, board: { ...feed.board, tasks: feed.board.tasks.filter(task => !covered.has(task.id)) } };
+  }
+
   function updateHermesTaskAnnotation(taskId: string, annotation: HermesTaskAnnotationInput): HermesTask | null {
     if (!getHermesTask(taskId)) return null;
     const now = new Date().toISOString();
@@ -1121,7 +1129,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
   }
 
   function listHermesReminders(includeStale = false) {
-    const feed = readHermesFeed();
+    const feed = withoutMigratedHermesTasks(readHermesFeed());
     if (feed.state === 'unavailable' || (feed.state === 'stale' && !includeStale)) return [];
     return feed.board.tasks.flatMap(task => task.status !== 'done' && task.reminderMode !== 'none'
       ? [{
@@ -1668,6 +1676,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     replaceHermesTasks,
     markHermesUnavailable,
     readHermesFeed,
+    withoutMigratedHermesTasks,
     getHermesTask,
     updateHermesTaskAnnotation,
     listHermesReminders,

@@ -206,7 +206,7 @@ export function Calendar({ events, overview, date, onDate, selectedId, onEdit, o
       {!entry.allDay ? <time>{entry.time}</time> : null}<span>{entry.title}</span>
     </button>;
   }
-  return <section className="workspace-page workspace-page--calendar" aria-labelledby="calendar-heading">
+  return <section className="workspace-page" aria-labelledby="calendar-heading">
     <header className="calendar-toolbar">
       <div className="calendar-date-control">
         <h1 id="calendar-heading" className="calendar-date-heading" aria-live="polite" aria-atomic="true">{formatDublinDateKey(date, { day: 'numeric', month: 'long', year: 'numeric' })}</h1>
