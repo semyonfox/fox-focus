@@ -39,6 +39,9 @@ export function createTodoistMigrationStore(db: DatabaseSync) {
       error TEXT,
       PRIMARY KEY(migration_id, source_key)
     ) STRICT;
+    CREATE TRIGGER IF NOT EXISTS todoist_migration_item_transition BEFORE UPDATE OF state ON todoist_migration_items
+    WHEN OLD.state<>NEW.state AND (OLD.state IN ('succeeded', 'failed') OR (NEW.state='succeeded' AND OLD.state<>'unknown'))
+    BEGIN SELECT RAISE(ABORT, 'mark a Todoist create unknown before sending it'); END;
   `);
   return db;
 }
@@ -183,10 +186,14 @@ export function createTodoistMigration(store: Store, input: {
         if (found) { setItem(current.id, item.sourceKey, 'succeeded', found.id, null); continue; }
       }
       const description = [item.notes, nonceLine(nonce)].filter(Boolean).join('\n\n');
+      setItem(current.id, item.sourceKey, 'unknown', null, 'Todoist has not confirmed the create yet');
       const created = await createTodoistTask(api, { content: item.title, description, projectId: project.id, dueOn: item.dueOn });
       if (!created.ok) {
         // a refused request never reached Todoist. Anything else might have, so it is reconciled before a retry
-        if (created.failure === 'unauthorized' || created.failure === 'rate-limited') return;
+        if (created.failure === 'unauthorized' || created.failure === 'rate-limited') {
+          setItem(current.id, item.sourceKey, 'queued', null, null);
+          return;
+        }
         const refused = created.status === 400 || created.failure === 'not-found';
         setItem(current.id, item.sourceKey, refused ? 'failed' : 'unknown', null, refused ? 'Todoist refused the task' : 'Todoist did not confirm the create');
         continue;
