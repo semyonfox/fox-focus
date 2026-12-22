@@ -1,5 +1,6 @@
 import { dublinTimeValue } from '../src/calendar-time.ts';
 import type { TaskStatusExecutionResult } from './action-worker.ts';
+import { reportFailure } from './sentry.ts';
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
 import {
   fetchTodoistTask, listCompletedTodoistTasks, readTodoistSnapshot, setTodoistTaskCompletion,
@@ -93,7 +94,8 @@ export function createTodoistService(store: TodoistStore, input: {
     let result: Awaited<ReturnType<typeof readTodoistSnapshot>>;
     try {
       result = await readTodoistSnapshot(client(), now());
-    } catch {
+    } catch (error) {
+      reportFailure('Todoist sync failed', error);
       result = { ok: false, failure: 'network-error' };
     }
     if (!result.ok) {
@@ -257,7 +259,8 @@ export function createTodoistService(store: TodoistStore, input: {
           if (readback.state === update.desiredState || advanced) return settled(readback, at);
         }
         return { outcome: 'failed', notice: 'Todoist accepted the change but the readback did not match. Refresh before retrying.', retryable: false };
-      } catch {
+      } catch (error) {
+        reportFailure('Todoist status change failed', error);
         return { outcome: 'failed', notice: 'Todoist could not be reached. Your Fox Focus task was kept.', retryable: true };
       }
     });

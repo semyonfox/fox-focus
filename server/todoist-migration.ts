@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { dublinDateKey } from '../src/calendar-time.ts';
 import { hermesDueOn, isTask } from '../src/model.ts';
 import { rollbackOpenTransaction } from './db-perf.ts';
+import { reportFailure } from './sentry.ts';
 import type { Store } from './store.ts';
 import {
   createTodoistProject, createTodoistTask, getActiveTodoistTask, listActiveTodoistTasks, listTodoistProjects, nonceLine,
@@ -209,7 +210,7 @@ export function createTodoistMigration(store: Store, input: {
   }
 
   function run(): Promise<void> {
-    running ??= runOnce().catch(() => {}).finally(() => { running = null; input.afterRun?.(); });
+    running ??= runOnce().catch(error => reportFailure('Todoist migration failed', error)).finally(() => { running = null; input.afterRun?.(); });
     return running;
   }
 

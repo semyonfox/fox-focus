@@ -1,3 +1,5 @@
+import { errorFields, log, type LogFields } from './log.ts';
+
 type SentryLike = {
   getClient: () => unknown;
   getIsolationScope: () => { setTag: (key: string, value: string) => void };
@@ -20,4 +22,9 @@ export function setRequestIdTag(requestId: string): void {
 
 export function captureException(error: unknown, hint?: { tags?: Record<string, string> }): void {
   activeSentry?.captureException(error, hint);
+}
+
+export function reportFailure(message: string, error: unknown, fields: LogFields = {}): void {
+  captureException(error);
+  log('error', message, { ...fields, ...errorFields(error) });
 }

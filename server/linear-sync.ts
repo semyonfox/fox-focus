@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { prepareArrayCached, prepareCached } from './db-perf.ts';
 import { parseLinearIssue, readLinearSnapshot, type LinearFailure, type LinearIssue, type LinearSnapshot } from './linear.ts';
+import { reportFailure } from './sentry.ts';
 import type { TodoistProviderStatus, TodoistRecord } from './todoist-sync.ts';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -114,7 +115,8 @@ export function createLinearService(store: LinearStore, input: {
     let result: Awaited<ReturnType<typeof readLinearSnapshot>>;
     try {
       result = await readLinearSnapshot({ token, fetch: fetchImpl, signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_TIMEOUT_MS) });
-    } catch {
+    } catch (error) {
+      reportFailure('Linear sync failed', error);
       result = { ok: false, failure: 'network-error' };
     }
     if (!result.ok) {
