@@ -98,10 +98,11 @@ This writes `dist/fox-focus.html`. It uses browser-only state and does not conne
 
 ### File size hook
 
-`pnpm install` points Git at `.githooks/`, whose pre-commit hook blocks staged files over 5,000 tokens (bytes / 4). Lockfiles, binaries, vendored and generated files are skipped. Files that were already too big live in `scripts/token-size-baseline.json` and may not grow. The baseline may only shrink.
+`pnpm install` points Git at `.githooks/`, whose pre-commit hook blocks staged files over 5,000 tokens (bytes / 4). Lockfiles, binaries, vendored and generated files are skipped. Files that were already too big live in `scripts/token-size-baseline.json` and may not grow. The baseline may only shrink. CI runs `--check` over every tracked file, because the hook misses `--no-verify` commits and PRs that merge past each other.
 
 ```bash
 node scripts/check-token-size.mjs --list             # tracked files over the limit
+node scripts/check-token-size.mjs --check            # what CI runs, also `pnpm lint:size`
 node scripts/check-token-size.mjs --update-baseline  # lower entries after shrinking a file
 ```
 
