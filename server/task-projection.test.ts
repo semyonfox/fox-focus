@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TaskCreateActionRow } from "../src/inbox-client.ts";
-import type { Task } from "../src/model.ts";
+import { compareTasksByDue, type Task } from "../src/model.ts";
 import type { TaskPlanRow, TaskRow } from "../src/row-model.ts";
 import { deadlineDateLabel, rowTaskProjection } from "../src/task-projection.ts";
 
@@ -163,4 +163,11 @@ test("legacy rows keep completion over waiting and fall back to the planned day 
   const done = rowTaskProjection(row({ binding: { kind: "legacy", source: legacy({ completed: true }) } }), plan({ waiting: true }), undefined, "Personal", today);
   assert.equal(done?.state, "done");
   assert.equal(rowTaskProjection(row({ binding: { kind: "legacy", source: {} } }), undefined, undefined, "Personal", today), null);
+});
+
+test("Due first puts provider tasks in date order, overdue first", () => {
+  const tasks = ["2026-10-01", "2026-09-11", today, "2026-08-20"].map((doOn, index) =>
+    rowTaskProjection(row({ id: doOn, observed: observed({ doOn }), createdAt: `2026-08-1${index}T12:00:00.000Z` }), undefined, undefined, "Work", today));
+  const order = tasks.flatMap(task => task ?? []).sort((first, second) => compareTasksByDue(first, second, today)).map(task => task.id);
+  assert.deepEqual(order, ["2026-08-20", today, "2026-09-11", "2026-10-01"]);
 });

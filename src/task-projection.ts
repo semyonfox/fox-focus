@@ -10,6 +10,10 @@ export function deadlineDateLabel(deadlineDate: string, today: string): string {
   return formatDublinDateKey(deadlineDate, { day: "numeric", month: "short" });
 }
 
+export function providerDue(dueOn: string | null, today: string): { due: string; dueOn: string | null } {
+  return { due: dueOn ? deadlineDateLabel(dueOn, today) : "No deadline", dueOn };
+}
+
 export function rowTaskProjection(
   row: TaskRow,
   plan: TaskPlanRow | undefined,
@@ -50,7 +54,7 @@ export function rowTaskProjection(
       area,
       state: plan?.waiting ? "waiting" : scheduledDate ? "scheduled" : "up-next",
       duration: plan?.estimateMinutes ? `${plan.estimateMinutes} min` : "30 min",
-      due: createAction.payload.doOn ? deadlineDateLabel(createAction.payload.doOn, today) : "No deadline",
+      ...providerDue(createAction.payload.doOn, today),
       priority: plan?.priority ?? "medium",
       completed: false,
       scheduledTime,
@@ -84,7 +88,7 @@ export function rowTaskProjection(
     area,
     state,
     duration: plan?.estimateMinutes ? `${plan.estimateMinutes} min` : legacyTask?.duration ?? "30 min",
-    due: row.observed.doOn ? deadlineDateLabel(row.observed.doOn, today) : "No deadline",
+    ...providerDue(row.observed.doOn, today),
     priority: plan?.priority ?? legacyTask?.priority ?? "medium",
     completed,
     scheduledTime,
