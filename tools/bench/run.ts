@@ -4,6 +4,7 @@ import { arch, availableParallelism, loadavg, release, tmpdir, type as osType } 
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { createApp } from '../../server/app.ts';
+import type { IntegrationService } from '../../server/integrations.ts';
 import { openStore } from '../../server/store.ts';
 import { parseWorkRows } from '../../src/inbox-client.ts';
 import { parseTaskRows } from '../../src/row-client.ts';
@@ -150,7 +151,8 @@ async function main(): Promise<void> {
       updateAnnotation: store.updateHermesTaskAnnotation,
       completeTask: async () => { throw new Error('unused'); },
     };
-    const integrationsMock = {
+    const unused = async (): Promise<never> => { throw new Error('unused in the benchmark'); };
+    const integrationsMock: IntegrationService = {
       overview: () => ({
         providers: [],
         records: [...store.listProviderRecords(2_000, 'calendar_event'), ...store.listProviderRecords(2_000, 'task')],
@@ -160,12 +162,19 @@ async function main(): Promise<void> {
         connectionGeneration: 'gen-1',
         fallbackListId: 'list-personal',
         destinations: [
-          { accountId: 'acct-1', listId: 'list-work', listName: 'Work', area: 'Work' as const, isFallback: false, explicitMapping: true },
-          { accountId: 'acct-1', listId: 'list-personal', listName: 'Personal', area: 'Personal' as const, isFallback: true, explicitMapping: true },
+          { accountId: 'acct-1', listId: 'list-work', name: 'Work', area: 'Work', fallback: false, fresh: true, explicitMapping: true },
+          { accountId: 'acct-1', listId: 'list-personal', name: 'Personal', area: 'Personal', fallback: true, fresh: true, explicitMapping: true },
         ],
       }),
+      startAuthorization: () => null,
+      completeAuthorization: unused,
+      sync: unused,
+      syncConnected: unused,
+      updateGoogleTaskCompletion: unused,
+      createGoogleTask: unused,
+      reconcileGoogleTaskCreate: unused,
     };
-    const app = createApp(store, PASSWORD, hermesService, integrationsMock as never, {
+    const app = createApp(store, PASSWORD, hermesService, integrationsMock, {
       now: () => new Date(NOW),
       mcpToken: MCP_TOKEN,
     });

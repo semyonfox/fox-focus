@@ -17,5 +17,5 @@
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx"
   },
-  "include": ["src", "server", "vite.config.ts"]
+  "include": ["src", "server", "tools", "vite.config.ts"]
 }
