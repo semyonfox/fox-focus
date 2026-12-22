@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { HermesFeed, HermesTask } from '../src/hermes-model.ts';
 import { dublinDateKey } from '../src/calendar-time.ts';
+import { toUtcInstant } from '../src/instant.ts';
 import { hermesDueOn, isTask, type Area, type Task, type TaskExternalLink } from '../src/model.ts';
 import {
   taskCreateNotes,
@@ -63,13 +64,6 @@ function durationMinutes(value: string): number | null {
   return parsed >= 1 && parsed <= 1_440 ? parsed : null;
 }
 
-function utcInstant(value: string | null): string | null | undefined {
-  if (value === null) return null;
-  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return undefined;
-  const milliseconds = Date.parse(value);
-  return Number.isNaN(milliseconds) ? undefined : new Date(milliseconds).toISOString();
-}
-
 function planForHermes(task: HermesTask, referenceDate: string): TaskMigrationPlan {
   const dueOn = hermesDueOn(task.due, referenceDate);
   return {
@@ -77,7 +71,7 @@ function planForHermes(task: HermesTask, referenceDate: string): TaskMigrationPl
     waiting: task.localState === 'waiting',
     deadlineOn: dueOn,
     plannedOn: null,
-    plannedAt: utcInstant(task.scheduledAt) ?? null,
+    plannedAt: toUtcInstant(task.scheduledAt),
     estimateMinutes: durationMinutes(task.duration),
   };
 }
@@ -97,10 +91,10 @@ function hermesPlanningConflict(task: HermesTask, referenceDate: string): string
   if (duration && duration.toLowerCase() !== 'no estimate' && durationMinutes(duration) === null) {
     return `Hermes task ${task.id} has a duration without an exact minute value.`;
   }
-  if (task.scheduledAt !== null && utcInstant(task.scheduledAt) === undefined) {
+  if (task.scheduledAt !== null && toUtcInstant(task.scheduledAt) === null) {
     return `Hermes task ${task.id} has a scheduled time that is not an offset-bearing instant.`;
   }
-  if (task.reminderFireAt !== null && utcInstant(task.reminderFireAt) === undefined) {
+  if (task.reminderFireAt !== null && toUtcInstant(task.reminderFireAt) === null) {
     return `Hermes task ${task.id} has a reminder time that is not an offset-bearing instant.`;
   }
   return null;
@@ -244,7 +238,7 @@ function sourceBlocker(sourceKey: string, code: TaskMigrationBlocker['code'], me
 
 function reminderForHermes(task: HermesTask): TaskMigrationPreviewItem['reminder'] {
   if (task.reminderMode === 'none' || !task.reminderFireAt) return null;
-  const fireAt = utcInstant(task.reminderFireAt);
+  const fireAt = toUtcInstant(task.reminderFireAt);
   if (!fireAt) return null;
   return {
     id: `reminder-migration-hermes-${stableSuffix(task.id)}`,

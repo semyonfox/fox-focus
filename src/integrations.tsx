@@ -17,7 +17,7 @@ import {
   type PrototypeData,
   type Task,
 } from './model.ts';
-import type { TaskMigrationPreview, TaskMigrationPreviewItem } from './row-model.ts';
+import { isNullableUtcInstant, isUtcInstant, type TaskMigrationPreview, type TaskMigrationPreviewItem } from './row-model.ts';
 import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 
 type WorkspaceSnapshot = { revision: number; data: PrototypeData };
@@ -73,14 +73,6 @@ function isNullableText(value: unknown): value is string | null {
 
 function isNullableDateKey(value: unknown): value is string | null {
   return value === null || (typeof value === 'string' && isDateKey(value));
-}
-
-function isUtcInstant(value: unknown): value is string {
-  return typeof value === 'string' && value.endsWith('Z') && !Number.isNaN(Date.parse(value));
-}
-
-function isNullableUtcInstant(value: unknown): value is string | null {
-  return value === null || isUtcInstant(value);
 }
 
 function isMigrationSource(value: unknown): boolean {

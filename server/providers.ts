@@ -1,6 +1,8 @@
 // callers own OAuth, persistence and approval. Adapters keep reads field-limited
 // and expose only task creation and status changes, both verified by readback
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
+import { isDateKey } from '../src/calendar-time.ts';
+import { toUtcInstant } from '../src/instant.ts';
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 const GOOGLE_TASKS_API = "https://tasks.googleapis.com/tasks/v1";
@@ -336,44 +338,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isValidDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const candidate = new Date(0);
-  candidate.setUTCFullYear(year, month - 1, day);
-  candidate.setUTCHours(0, 0, 0, 0);
-  return candidate.getUTCFullYear() === year
-    && candidate.getUTCMonth() === month - 1
-    && candidate.getUTCDate() === day;
-}
-
-function asCanonicalInstant(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const match = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (!match || !isValidDate(match[1])) return null;
-  const milliseconds = Date.parse(value);
-  if (!Number.isFinite(milliseconds)) return null;
-  return new Date(milliseconds).toISOString();
-}
-
 function asCanonicalDate(value: unknown): string | null {
-  return typeof value === "string" && isValidDate(value) ? value : null;
+  return isDateKey(value) ? value : null;
 }
 
 function dateFromProviderDue(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const date = value.slice(0, 10);
-  if (!isValidDate(date)) return null;
-  return value === date || asCanonicalInstant(value) !== null ? date : null;
+  if (!isDateKey(date)) return null;
+  return value === date || toUtcInstant(value) !== null ? date : null;
 }
 
 function optionalInstant(value: unknown): string | null | Invalid {
   if (value === undefined || value === null) return null;
-  return asCanonicalInstant(value) ?? INVALID;
+  return toUtcInstant(value) ?? INVALID;
 }
 
 function optionalText(value: unknown): string | null | Invalid {
@@ -613,7 +591,7 @@ function parseGoogleTime(value: unknown): ImportedTime | null {
     const parsed = asCanonicalDate(date);
     return parsed === null ? null : { kind: "date", value: parsed };
   }
-  const parsed = asCanonicalInstant(dateTime);
+  const parsed = toUtcInstant(dateTime);
   return parsed === null ? null : { kind: "instant", value: parsed };
 }
 
@@ -776,8 +754,8 @@ export async function listGoogleCalendars(
 }
 
 function validRange(start: unknown, end: unknown): { readonly start: string; readonly end: string } | null {
-  const normalizedStart = asCanonicalInstant(start);
-  const normalizedEnd = asCanonicalInstant(end);
+  const normalizedStart = toUtcInstant(start);
+  const normalizedEnd = toUtcInstant(end);
   if (normalizedStart === null || normalizedEnd === null) return null;
   return Date.parse(normalizedStart) < Date.parse(normalizedEnd)
     ? { start: normalizedStart, end: normalizedEnd }
@@ -1342,7 +1320,7 @@ function parseMicrosoftCalendar(value: unknown): ImportedCalendar | null {
 function parseMicrosoftDateTime(value: unknown): { readonly dateTime: string; readonly timeZone: string } | null {
   if (!isRecord(value) || typeof value.dateTime !== "string" || !isNonEmptyText(value.timeZone)) return null;
   const date = value.dateTime.slice(0, 10);
-  if (!isValidDate(date) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value.dateTime)) {
+  if (!isDateKey(date) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value.dateTime)) {
     return null;
   }
   return { dateTime: value.dateTime, timeZone: value.timeZone };
@@ -1394,7 +1372,7 @@ function parseDublinLocalDateTime(value: string): DublinDateTimeParts | null {
   const millisecond = match[7] === undefined ? 0 : Number(match[7].slice(0, 3).padEnd(3, "0"));
   if (![year, month, day, hour, minute, second, millisecond].every(Number.isSafeInteger)) return null;
   const date = `${match[1]}-${match[2]}-${match[3]}`;
-  if (!isValidDate(date) || hour > 23 || minute > 59 || second > 59 || millisecond > 999) return null;
+  if (!isDateKey(date) || hour > 23 || minute > 59 || second > 59 || millisecond > 999) return null;
   return { year, month, day, hour, minute, second, millisecond };
 }
 
@@ -1422,8 +1400,8 @@ function dublinLocalInstant(value: string): string | null {
 function parseMicrosoftInstant(value: unknown): string | null {
   const dateTime = parseMicrosoftDateTime(value);
   if (dateTime === null) return null;
-  if (/(?:Z|[+-]\d{2}:\d{2})$/.test(dateTime.dateTime)) return asCanonicalInstant(dateTime.dateTime);
-  if (dateTime.timeZone === "UTC") return asCanonicalInstant(`${dateTime.dateTime}Z`);
+  if (/(?:Z|[+-]\d{2}:\d{2})$/.test(dateTime.dateTime)) return toUtcInstant(dateTime.dateTime);
+  if (dateTime.timeZone === "UTC") return toUtcInstant(`${dateTime.dateTime}Z`);
   return dateTime.timeZone === MICROSOFT_DUBLIN_TIME_ZONE ? dublinLocalInstant(dateTime.dateTime) : null;
 }
 
