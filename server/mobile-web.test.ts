@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -48,4 +48,16 @@ test('phone layout keeps taps, type, and safe areas usable', () => {
   assert.match(threads, /:focus-visible/);
   assert.match(connections, /min-height: 44px/);
   assert.match(connections, /font-size: 16px/);
+});
+
+test('every literal class name in the web app has a CSS rule', () => {
+  const files = readdirSync('src').map(name => `src/${name}`);
+  const css = files.filter(path => path.endsWith('.css')).map(read).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const defined = new Set([...css.matchAll(/\.([a-zA-Z][\w-]*)/g)].map(match => match[1]));
+  const missing = files.filter(path => path.endsWith('.tsx')).flatMap(path =>
+    [...read(path).matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)].flatMap(([, plain, template]) =>
+      (plain ?? template ?? '').replace(/\$\{[^}]*\}/g, '$').split(/\s+/)
+        .filter(name => name && !name.includes('$') && !defined.has(name))
+        .map(name => `${path}: ${name}`)));
+  assert.deepEqual(missing, [], 'add a rule in src/*.css, use the class that replaced it, or delete the name');
 });

@@ -50,7 +50,7 @@ export function AssistantsPage(props: AssistantsPageProps) {
     return parts.join(" · ") || "All quiet";
   }
 
-  return <section className="workspace-page assistants-page" aria-labelledby="assistants-heading">
+  return <section className="workspace-page" aria-labelledby="assistants-heading">
     <header className="workspace-heading"><div><p className="eyebrow">Your team</p><h1 id="assistants-heading">Assistants</h1>
       <p>{props.assistants.filter(candidate => candidate.available).map(candidate => candidate.name).join(" and ") || "None configured"} ready</p></div></header>
     <div className="assistants-layout pane">

@@ -48,7 +48,7 @@ function ThreadRow(props: RowProps) {
         <StatusLabel thread={thread} />
       </span>
       <span className={`thread-title${thread.attention ? " thread-title--attention" : ""}`}>{thread.title}</span>
-      <span className="thread-line thread-line--meta">
+      <span className="thread-line">
         <span className="thread-context">{props.context}</span>
         <span className="thread-engine">{props.engine}</span>
       </span>
@@ -173,7 +173,7 @@ export function ThreadBoard(props: {
             <span className={`thread-avatar thread-avatar--${thread.assistant}`} aria-hidden>{assistantInitial(thread.assistant)}</span>
             <strong>{thread.title}</strong>
           </span>
-          <span className="thread-line thread-line--meta">
+          <span className="thread-line">
             <span className={`thread-status thread-status--${thread.tone}`}>{thread.status}</span>
             <span className="thread-context">{props.contextLabel(thread)}</span>
           </span>

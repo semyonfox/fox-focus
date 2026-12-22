@@ -2931,7 +2931,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   function renderTodayView() {
     const openReviewItems = inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").slice(0, 2);
 
-    return <section className="workspace-page workspace-page--today" aria-labelledby="today-heading">
+    return <section className="workspace-page" aria-labelledby="today-heading">
       <header className="workspace-heading today-heading">
         <div>
           <p className="eyebrow">{formatDublinDateKey(todayDate, { weekday: "long", day: "numeric", month: "long" })}</p>
@@ -2970,7 +2970,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
       <div className="today-grid">
         <div className="today-column">
-        <article className="pane today-card today-card--schedule">
+        <article className="pane today-card">
           <PaneHeader eyebrow="Calendar" title={currentEvent ? "Now and next" : "Next today"} action={<button className="pane-link" type="button" onClick={() => openWorkspaceView("agenda")}>Full calendar <ChevronRight size={12} /></button>} />
           <div className="today-event-list">
             {todayFocusEvents.map((event) => <button className={`today-event-row${isCurrentCalendarEvent(event) ? " today-event-row--now" : ""}`} type="button" key={event.id} onClick={() => openTodayEvent(event)}>
@@ -2983,7 +2983,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           </div>
         </article>
 
-        <article className="pane today-card today-card--inbox">
+        <article className="pane today-card">
           <PaneHeader eyebrow="Needs review" title={reviewCount ? `Inbox · ${reviewCount}` : "Inbox is clear"} action={<button className="pane-link" type="button" onClick={() => { setInboxView("review"); setWorkControlsOpen(false); openWorkspaceView("review"); }}>Open Inbox <ChevronRight size={12} /></button>} />
           <div className="today-inbox-list">
             {openReviewItems.map((item) => <button type="button" key={item.id} onClick={() => openTodayInbox(item)}><i className={`area-dot area-dot--${areaClass(item.accent)}`} /><span><strong>{item.title}</strong><small>{item.source}</small></span><ChevronRight size={14} /></button>)}
@@ -2992,7 +2992,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         </article>
         </div>
         <div className="today-column">
-        <article className="pane today-card today-card--tasks">
+        <article className="pane today-card">
           <PaneHeader eyebrow="Attention" title={attentionCount ? `${attentionCount} task${attentionCount === 1 ? "" : "s"}` : "All clear"} action={<button className="pane-link" type="button" onClick={() => { resetTaskFilters(); openWorkspaceView("tasks"); }}>All tasks <ChevronRight size={12} /></button>} />
           <div className="task-browser-list today-task-list">
             {attentionTasks.map((task) => renderTaskRow(task, true))}
@@ -3045,7 +3045,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       }] : []),
       hermes: shownHermesTasks.map(task => ({ id: task.id, title: task.title, detail: task.source, done: task.status === "done", column: task.status })),
     }) : [];
-    return <section className="workspace-page workspace-page--tasks" aria-labelledby="tasks-heading">
+    return <section className="workspace-page" aria-labelledby="tasks-heading">
       <header className="workspace-heading"><div><p className="eyebrow">Your work</p><h1 id="tasks-heading">Tasks</h1><p>Check off a task to complete it, or open it to edit the details.</p></div><button className="page-primary-action" type="button" onClick={() => openTaskComposer()}><Plus size={13} /> Add task</button></header>
       <article className="pane tasks-workspace">
         {initial && hermes.failed ? <p className="task-sync-note task-sync-note--warning"><Bot size={13} /> Hermes could not refresh. Fox Focus tasks are unaffected.</p> : initial && hermes.loading && !hermesBoard ? <p className="task-sync-note"><Bot size={13} /> Checking Hermes tasks…</p> : null}
@@ -3196,7 +3196,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
   function renderAssistantsView() {
     if (!initial || !workRows) {
-      return <section className="workspace-page assistants-page" aria-labelledby="assistants-heading">
+      return <section className="workspace-page" aria-labelledby="assistants-heading">
         <header className="workspace-heading"><div><p className="eyebrow">Your team</p><h1 id="assistants-heading">Assistants</h1></div></header>
         <p className="empty-line">{initial ? workRowsError ? "Assistants could not load." : "Loading assistants…" : "Assistants need the Fox Focus server."}</p>
       </section>;
@@ -3397,7 +3397,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       ) : null}
 
       {jobComposer ? (
-        <DialogFrame title={jobComposer.assistant === "fox" ? "Ask Fox" : "Ask Hermes"} onClose={() => setJobComposer(null)} className="editor-dialog--job">
+        <DialogFrame title={jobComposer.assistant === "fox" ? "Ask Fox" : "Ask Hermes"} onClose={() => setJobComposer(null)}>
           <form onSubmit={submitJob}>
             <div className="editor-heading">
               <div className="composer-icon"><MessageSquare size={17} /></div>
@@ -3469,7 +3469,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         <DialogFrame title={`Review ${conflictOwner} conflict`} onClose={() => setTaskConflictActionId(null)} className="editor-dialog--alert">
           <div className="editor-heading"><div className="composer-icon"><RefreshCw size={17} /></div><div><p className="eyebrow">Remote conflict</p><h2>{conflictOwner} changed this task</h2></div><button className="close-composer" type="button" onClick={() => setTaskConflictActionId(null)} aria-label="Close conflict review"><X size={17} /></button></div>
           {taskConflictAction && taskConflictCurrent && taskConflictTask && isProviderTaskRow(taskConflictRow) ? <>
-            <div className="task-action-preview task-conflict-preview">
+            <div className="task-action-preview">
               <div><span>Approved {formatDublinInstant(taskConflictAction.approval.at)}</span><strong>{taskConflictAction.payload.before} → {taskConflictAction.payload.after}</strong><small>{taskConflictAction.approval.previewText}</small><small>Expected ETag {taskConflictAction.payload.expectedEtag ?? "none"}</small></div>
               <ChevronRight size={16} aria-hidden="true" />
               <div><span>{conflictOwner} at conflict</span><strong>{taskConflictCurrent.title}</strong><small>{taskConflictCurrent.state}{taskConflictCurrent.dueOn ? ` · due ${formatDublinDateKey(taskConflictCurrent.dueOn, { day: "numeric", month: "short" })}` : " · no due day"}</small><small>ETag {taskConflictCurrent.version ?? "none"} · {formatDublinInstant(taskConflictCurrent.updatedAt)}</small></div>
