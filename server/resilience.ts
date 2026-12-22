@@ -13,6 +13,7 @@ import {
 import { join } from 'node:path';
 import { type SQLOutputValue } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
+import { reportFailure } from './sentry.ts';
 import { openDatabase, openReadonlyDatabase } from './store.ts';
 
 export const backgroundProviders = ['todoist', 'linear', 'hermes', 'google', 'microsoft'] as const;
@@ -31,7 +32,7 @@ export type ProviderGuardHealth = {
 export type GuardRunResult<T> =
   | { status: 'completed'; value: T }
   | { status: 'failed'; value: T }
-  | { status: 'threw' }
+  | { status: 'threw'; error: unknown }
   | { status: 'skipped'; reason: 'in-flight' | 'cooling-down' };
 
 type Slot = {
@@ -147,9 +148,9 @@ export function createProviderGuard(options: ProviderGuardOptions = {}) {
         else recordSuccess(slot);
       }
       return bad ? { status: 'failed', value } : { status: 'completed', value };
-    } catch {
+    } catch (error) {
       if (slot.epoch === seen) recordFailure(slot);
-      return { status: 'threw' };
+      return { status: 'threw', error };
     } finally {
       if (slot.inFlight === flight) slot.inFlight = null;
       finish();
@@ -372,7 +373,8 @@ export function createBackupManager(options: BackupManagerOptions) {
       tempPath = undefined;
       chmodSync(join(options.directory, fileName), 0o600);
       return { ok: true, day, retained: prune(fileName) };
-    } catch {
+    } catch (error) {
+      reportFailure('sqlite backup failed', error);
       if (tempPath) removeFile(tempPath);
       return { ok: false, reason: 'io' };
     } finally {

@@ -24,10 +24,11 @@ import { adoptedTaskIdForHermes } from './task-management.ts';
 import { createTaskStatusActionWorker } from './action-worker.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { createAgentWorker, type AgentWorker } from './agent-worker.ts';
-import { captureException, isSentryActive } from './sentry.ts';
+import { isSentryActive, reportFailure } from './sentry.ts';
 import { errorFields, log } from './log.ts';
 import {
   checkpointDatabase,
+  type GuardRunResult,
   createBackupManager,
   createProviderGuard,
   createShutdownCoordinator,
@@ -83,8 +84,9 @@ const integrations = integrationConfig ? createIntegrationService(store, integra
 const tokenKeyPath = process.env.OAUTH_TOKEN_KEY_FILE;
 const apiKeys = store.apiKeys(tokenKeyPath ? readFileSync(tokenKeyPath, 'utf8').trim() : null);
 const guard = createProviderGuard();
-function noteBackoff(provider: BackgroundProvider, status: string): void {
-  if (status !== 'failed' && status !== 'threw') return;
+function noteBackoff(provider: BackgroundProvider, result: GuardRunResult<unknown>): void {
+  if (result.status !== 'failed' && result.status !== 'threw') return;
+  if (result.status === 'threw') reportFailure('provider sync failed', result.error, { provider });
   const item = guard.health().find(entry => entry.provider === provider);
   if (!item || item.phase === 'closed') return;
   log('warn', 'provider sync backing off', { provider, phase: item.phase, failures: item.consecutiveFailures });
@@ -97,7 +99,7 @@ const connections = createConnections(apiKeys, {
 });
 const migration = createTodoistMigration(store, {
   token: () => apiKeys.token('todoist'),
-  afterRun: () => { guard.reset('todoist'); void todoist.sync(); },
+  afterRun: () => { guard.reset('todoist'); void todoist.sync().catch(error => reportFailure('Todoist sync failed', error)); },
 });
 connections.routes.route('/todoist/migration', migration.routes);
 const actionWorker = createTaskStatusActionWorker(store, {
@@ -162,7 +164,7 @@ if (hermes) {
     task: () => hermes.poll(),
     failed: (feed) => feed.state !== 'connected',
   });
-  noteBackoff('hermes', result.status);
+  noteBackoff('hermes', result);
 }
 // vite content-hashes every file under /assets, so a name never changes meaning
 const serveAsset = createStaticAssetCache('./dist');
@@ -225,7 +227,7 @@ const shutdown = createShutdownCoordinator({
 });
 function backgroundSync<T>(provider: BackgroundProvider, task: () => Promise<T>, failed: (value: T) => boolean): void {
   if (shutdown.started()) return;
-  void shutdown.track(guard.run({ provider, task, failed }).then(result => { noteBackoff(provider, result.status); }));
+  void shutdown.track(guard.run({ provider, task, failed }).then(result => { noteBackoff(provider, result); }));
 }
 listening = serve({
   fetch: (request, env) => shutdown.track(Promise.resolve().then(() => app.fetch(request, env))),
@@ -291,8 +293,7 @@ async function sendDuePushNotifications(): Promise<void> {
       log(summary.failed > 0 ? 'warn' : 'info', 'push tick', { ...summary });
     }
   } catch (error) {
-    captureException(error);
-    log('error', 'push tick failed', errorFields(error));
+    reportFailure('push tick failed', error);
   } finally {
     pushTickRunning = false;
   }
@@ -324,7 +325,7 @@ const syncConnected = () => {
   }
   // an approved migration left with unconfirmed creates resumes here, reconciling before any new create
   const pending = migration.status();
-  if (pending && !pending.finishedAt) void shutdown.track(migration.run().catch(() => undefined));
+  if (pending && !pending.finishedAt) void shutdown.track(migration.run());
   if (connections.connected('linear')) {
     backgroundSync('linear', () => linear.sync(), (result) => result.outcome === 'failed');
   }
