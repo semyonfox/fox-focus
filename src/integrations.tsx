@@ -571,7 +571,7 @@ export function IntegrationsDrawer({
           <div><p className="eyebrow">Connections</p><h2>Calendars &amp; tasks</h2></div>
           <button ref={drawerCloseRef} className="close-composer" type="button" disabled={approvingAdoption} onClick={onClose} aria-label="Close connections"><X size={17} /></button>
         </div>
-        <p className="drawer-intro">Providers own their tasks. Fox Focus keeps your plans. Calendars are read-only.</p>
+        <p className="draft-context">Providers own their tasks. Fox Focus keeps your plans. Calendars are read-only.</p>
         <div className="integration-security"><ShieldCheck size={15} /><span>Only the exact change you approve is written. Nothing is deleted or cleared.</span></div>
         <ApiConnections onChanged={refresh} />
         <section className="anonymous-stats" aria-labelledby="anonymous-stats-heading">
