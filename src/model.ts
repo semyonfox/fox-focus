@@ -1,4 +1,4 @@
-import { isDateKey, isTimeValue } from "./calendar-time.ts";
+import { addCalendarDays, isDateKey, isTimeValue } from "./calendar-time.ts";
 import { isIsoInstant } from "./instant.ts";
 
 export type Area = "University" | "Work" | "Personal" | "Health" | "Admin";
@@ -38,6 +38,8 @@ export type Task = {
   createdAt?: string;
   // keep legacy due labels readable while exact local deadlines are adopted
   deadlineDate?: string;
+  // the provider's date behind the due label. Undefined means the label is all there is
+  dueOn?: string | null;
   completedAt?: string;
   /** Optional provenance. Native task behaviour never depends on this being present. */
   externalLinks?: TaskExternalLink[];
@@ -266,6 +268,7 @@ export function isTask(value: unknown): value is Task {
     (value.source === undefined || typeof value.source === "string") &&
     (value.createdAt === undefined || isIsoInstant(value.createdAt)) &&
     (value.deadlineDate === undefined || isDateKey(value.deadlineDate)) &&
+    (value.dueOn === undefined || value.dueOn === null || isDateKey(value.dueOn)) &&
     (value.completedAt === undefined || isIsoInstant(value.completedAt)) &&
     (value.areaOverride === undefined || typeof value.areaOverride === "boolean") &&
     (value.externalLinks === undefined || (
@@ -338,33 +341,25 @@ export function hermesDueOn(value: string, referenceDate: string): string | null
   return weekdayLabelDate(due, referenceDate);
 }
 
-function taskDueTimestamp(due: string, referenceDate: string | undefined): number | null {
-  if (!referenceDate || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate)) return null;
-  const reference = new Date(`${referenceDate}T00:00:00Z`);
-  if (!Number.isFinite(reference.getTime())) return null;
-  if (due === "Today") return reference.getTime();
-  if (due === "Tomorrow") return reference.getTime() + 86_400_000;
-  if (due === "Friday") {
-    const daysUntilFriday = (5 - reference.getUTCDay() + 7) % 7;
-    return reference.getTime() + daysUntilFriday * 86_400_000;
-  }
-  const labelled = weekdayLabelDate(due, referenceDate);
-  return labelled === null ? null : Date.parse(`${labelled}T00:00:00Z`);
+function dueLabelDate(due: string, referenceDate: string | undefined): string | null {
+  if (!isDateKey(referenceDate)) return null;
+  if (due === "Today") return referenceDate;
+  if (due === "Tomorrow") return addCalendarDays(referenceDate, 1);
+  if (due === "Friday") return addCalendarDays(referenceDate, (12 - new Date(`${referenceDate}T00:00:00Z`).getUTCDay()) % 7);
+  return weekdayLabelDate(due, referenceDate);
+}
+
+export function taskDueDate(task: Task, referenceDate?: string): string | null {
+  return task.deadlineDate ?? task.dueOn ?? dueLabelDate(task.due, referenceDate);
 }
 
 export function compareTasksByDue(first: Task, second: Task, referenceDate?: string): number {
-  if (first.deadlineDate !== undefined || second.deadlineDate !== undefined) {
-    if (first.deadlineDate === undefined) return 1;
-    if (second.deadlineDate === undefined) return -1;
-    const exactOrder = first.deadlineDate.localeCompare(second.deadlineDate);
-    if (exactOrder !== 0) return exactOrder;
-  }
-  const firstTimestamp = taskDueTimestamp(first.due, referenceDate);
-  const secondTimestamp = taskDueTimestamp(second.due, referenceDate);
-  if (firstTimestamp !== null || secondTimestamp !== null) {
-    if (firstTimestamp === null) return 1;
-    if (secondTimestamp === null) return -1;
-    if (firstTimestamp !== secondTimestamp) return firstTimestamp - secondTimestamp;
+  const firstDate = taskDueDate(first, referenceDate);
+  const secondDate = taskDueDate(second, referenceDate);
+  if (firstDate !== secondDate) {
+    if (firstDate === null) return 1;
+    if (secondDate === null) return -1;
+    return firstDate.localeCompare(secondDate);
   }
   return taskDueWeight(first.due) - taskDueWeight(second.due) ||
     compareTasksByCreatedAt(first, second) || first.id.localeCompare(second.id);

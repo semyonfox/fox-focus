@@ -91,7 +91,7 @@ import {
   type TaskStatusActionRow,
 } from "./row-client.ts";
 import { taskCreateNotes } from "./row-model.ts";
-import { deadlineDateLabel, rowTaskProjection } from "./task-projection.ts";
+import { deadlineDateLabel, providerDue, rowTaskProjection } from "./task-projection.ts";
 import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
 import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, TaskRow, ThreadEntry } from "./row-model.ts";
 import type { AssistantFilter } from "./thread-sidebar.tsx";
@@ -105,7 +105,7 @@ import {
   type WorkThread,
 } from "./work-threads.ts";
 
-import { type Area, type Priority, type TaskState, type ActiveTaskState, type InboxStatus, type ThemeMode, type ResolvedTheme, type SectionAnchor, type ReminderMode, type ReminderState, type TaskFilter, type TaskSort, type Task, type TimelineEvent, type InboxItem, type Reminder, type PrototypeData, type TaskDraft, type EventDraft, type Modal, areas, priorities, activeTaskStates, reminderModes, taskFilters, taskSorts, storageKey, defaultTaskDraft, defaultEventDraft, isOneOf, isRecord, isTask, isPrototypeData, compareTasksByCreatedAt, compareTasksByDue, createInitialData } from "./model.ts";
+import { type Area, type Priority, type TaskState, type ActiveTaskState, type InboxStatus, type ThemeMode, type ResolvedTheme, type SectionAnchor, type ReminderMode, type ReminderState, type TaskFilter, type TaskSort, type Task, type TimelineEvent, type InboxItem, type Reminder, type PrototypeData, type TaskDraft, type EventDraft, type Modal, areas, priorities, activeTaskStates, reminderModes, taskFilters, taskSorts, storageKey, defaultTaskDraft, defaultEventDraft, isOneOf, isRecord, isTask, isPrototypeData, compareTasksByCreatedAt, compareTasksByDue, createInitialData, taskDueDate } from "./model.ts";
 
 // views that are not on the Today page load on demand, and are fetched on idle so switching stays instant
 const loadCalendar = () => import("./calendar.tsx");
@@ -569,14 +569,6 @@ function hermesTaskArea(task: HermesTask, listAreas: Record<string, Area> | unde
   return task.area;
 }
 
-function hermesTaskDue(task: HermesTask, today: string): string {
-  if (task.due !== "No deadline") return task.due;
-  if (!task.sourceDueOn) return "No deadline";
-  if (task.sourceDueOn === today) return "Today";
-  if (task.sourceDueOn === addCalendarDays(today, 1)) return "Tomorrow";
-  return formatDublinDateKey(task.sourceDueOn, { day: "numeric", month: "short" });
-}
-
 function hermesTaskProjection(task: HermesTask, today: string, effectiveArea = task.area): Task {
   const completed = task.status === "done";
   const scheduledTime = task.scheduledAt ? dublinTimeValue(task.scheduledAt) : null;
@@ -593,7 +585,7 @@ function hermesTaskProjection(task: HermesTask, today: string, effectiveArea = t
     area: effectiveArea,
     state,
     duration: task.duration,
-    due: hermesTaskDue(task, today),
+    ...(task.due === "No deadline" ? providerDue(task.sourceDueOn, today) : { due: task.due }),
     priority: task.priority >= 4 ? "high" : task.priority >= 2 ? "medium" : "low",
     completed,
     scheduledTime,
@@ -1562,7 +1554,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const taskFilterCounts: Record<TaskFilter, number> = useMemo(() => ({
     all: categoryLocalTasks.length + categoryHermesTasks.length + categoryDistinctImportedTasks.length,
     open: categoryLocalTasks.filter((task) => !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed").length,
-    "due-today": categoryLocalTasks.filter((task) => (task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today") && !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done" && hermesTaskDue(task, todayDate) === "Today").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed" && task.dueOn === todayDate).length,
+    "due-today": categoryLocalTasks.filter((task) => (task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today") && !task.completed).length + categoryHermesTasks.filter((task) => task.status !== "done" && hermesTaskProjection(task, todayDate).due === "Today").length + categoryDistinctImportedTasks.filter((task) => task.status !== "completed" && task.dueOn === todayDate).length,
     planned: categoryLocalTasks.filter((task) => Boolean(task.scheduledTime || task.scheduledDate) && !task.completed).length + categoryHermesTasks.filter((task) => Boolean(task.scheduledAt) && task.status !== "done").length,
     waiting: categoryLocalTasks.filter((task) => task.state === "waiting" && !task.completed).length + categoryHermesTasks.filter((task) => hermesTaskProjection(task, todayDate).state === "waiting").length,
     done: categoryLocalTasks.filter((task) => task.completed).length + categoryHermesTasks.filter((task) => task.status === "done").length + categoryDistinctImportedTasks.filter((task) => task.status === "completed").length,
@@ -1589,12 +1581,12 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         const firstWaiting = Number(first.state === "waiting");
         const secondWaiting = Number(second.state === "waiting");
         return firstWaiting - secondWaiting ||
-          (first.deadlineDate ?? "9999-12-31").localeCompare(second.deadlineDate ?? "9999-12-31") ||
+          (taskDueDate(first, todayDate) ?? "9999-12-31").localeCompare(taskDueDate(second, todayDate) ?? "9999-12-31") ||
           (attentionDueOrder[first.due] ?? 3) - (attentionDueOrder[second.due] ?? 3) ||
           priorityOrder[first.priority] - priorityOrder[second.priority] || compareTasksByCreatedAt(first, second);
       })
       .slice(0, 5);
-  }, [activeTasks]);
+  }, [activeTasks, todayDate]);
   const attentionCount = attentionTasks.length + todayLinear.length;
   const dueTodayCount = useMemo(() => activeTasks.filter((task) => task.deadlineDate ? task.deadlineDate === todayDate : task.due === "Today").length, [activeTasks, todayDate]);
   const tomorrowDate = addCalendarDays(todayDate, 1);
@@ -1808,7 +1800,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       area: mappedDestination && isOneOf(mappedDestination.area, areas) ? mappedDestination.area : startingArea,
       priority: plan?.priority ?? task?.priority ?? "medium",
       due: task?.due ?? "No deadline",
-      deadlineDate: plan?.deadlineOn ?? task?.deadlineDate ?? (task ? legacyDeadlineDate(task.due, todayDate) : ""),
+      deadlineDate: plan?.deadlineOn ?? task?.deadlineDate ?? (task && task.dueOn === undefined ? legacyDeadlineDate(task.due, todayDate) : ""),
       duration: plan?.estimateMinutes ? `${plan.estimateMinutes} min` : task?.duration ?? "30 min",
       state: plan?.waiting ? "waiting" : task && task.state !== "done" ? task.state : "up-next",
       scheduledDate: plan?.plannedAt
@@ -3031,7 +3023,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         const binding = row?.binding;
         return {
           id: task.id, title: task.title, detail: taskDeadlineLabel(task, todayDate), done: task.completed, area: task.area,
-          overdue: !task.completed && Boolean(task.deadlineDate && task.deadlineDate < todayDate),
+          overdue: !task.completed && (task.deadlineDate ?? task.dueOn ?? todayDate) < todayDate,
           provider: binding?.kind === "todoist" || binding?.kind === "google" ? binding.kind : "fox",
           externalId: binding && "ref" in binding ? binding.ref.externalId : null,
           canToggle: isProviderTaskRow(row) && row.observed?.completionWritable === true && row.unavailableAt === null,
