@@ -62,6 +62,7 @@
   "src/hermes-model.ts": 2,
   "src/inbox-review.ts": 1,
   "src/inbox-time.ts": 2,
+  "src/instant.ts": 1,
   "src/integration-model.ts": 2,
   "src/integrations.tsx": 3,
   "src/main.tsx": 18,
