@@ -11,7 +11,6 @@
   "server/providers.ts": 57826,
   "server/row-store.test.ts": 63133,
   "server/row-store.ts": 32389,
-  "server/store.ts": 75580,
   "server/task-migration.test.ts": 33035,
   "server/task-migration.ts": 38846,
   "src/inbox-client.ts": 21593,
