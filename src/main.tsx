@@ -26,7 +26,14 @@ import {
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
+// the cascade depends on this order
 import "./styles.css";
+import "./migration.css";
+import "./today.css";
+import "./tasks.css";
+import "./review.css";
+import "./work-inbox.css";
+import "./interaction.css";
 import "./mobile-web.css";
 import {
   compareCalendarEvents,
@@ -81,13 +88,10 @@ import {
   areas,
   compareTasksByCreatedAt,
   compareTasksByDue,
-  createInitialData,
   defaultEventDraft,
   defaultTaskDraft,
   isOneOf,
-  isPrototypeData,
   isRecord,
-  isTask,
   priorities,
   reminderModes,
   storageKey,
@@ -176,6 +180,15 @@ import {
   type WorkThread,
 } from "./work-threads.ts";
 import {
+  isHermesAdoptionPreview,
+  isServerSnapshot,
+  loadData,
+  loadTheme,
+  themeStorageKey,
+  type HermesAdoptionPreview,
+  type ServerSnapshot,
+} from "./workspace-client.ts";
+import {
   areaClass,
   formatDublinInstant,
   formatDuration,
@@ -208,30 +221,6 @@ const TaskBoards = lazy(() => loadTaskBoards().then((module) => ({ default: modu
 const InboxTiming = lazy(() => loadInboxTiming().then((module) => ({ default: module.InboxTiming })));
 const ReviewDecision = lazy(() => loadReviewDecision().then((module) => ({ default: module.ReviewDecision })));
 
-function loadData(): PrototypeData {
-  if (typeof window === "undefined") return createInitialData();
-
-  try {
-    const stored = window.localStorage.getItem(storageKey);
-    if (!stored) return createInitialData();
-    const parsed: unknown = JSON.parse(stored);
-    return isPrototypeData(parsed) ? parsed : createInitialData();
-  } catch {
-    return createInitialData();
-  }
-}
-
-const themeStorageKey = "fox-focus-theme";
-
-function loadTheme(): ResolvedTheme {
-  if (typeof window === "undefined") return "light";
-  try {
-    const stored = window.localStorage.getItem(themeStorageKey);
-    if (stored === "light" || stored === "black") return stored;
-  } catch {}
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "black" : "light";
-}
-
 function makeId(prefix: string): string {
   const randomPart = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${randomPart}`;
@@ -245,25 +234,6 @@ function workspaceViewFromLocation(): WorkspaceView {
   return value === "agenda" || value === "tasks" || value === "review" || value === "assistants" ? value : "today";
 }
 
-type HermesAdoptionPreview = {
-  id: string;
-  status: "awaiting_approval";
-  before: Record<string, unknown>;
-  after: Task;
-  expiresAt: string;
-};
-
-function isHermesAdoptionPreview(value: unknown): value is HermesAdoptionPreview {
-  return isRecord(value) && typeof value.id === "string" && value.status === "awaiting_approval" &&
-    isRecord(value.before) && isTask(value.after) && typeof value.expiresAt === "string";
-}
-
-function isServerSnapshot(value: unknown): value is ServerSnapshot {
-  return isRecord(value) && typeof value.revision === "number" && Number.isSafeInteger(value.revision) &&
-    value.revision >= 0 && isPrototypeData(value.data);
-}
-
-type ServerSnapshot = { revision: number; data: PrototypeData };
 type CompletionUndo = { taskId: string; state: ActiveTaskState; reminder?: Reminder };
 
 type ReviewUndo = { item: InboxItem };
