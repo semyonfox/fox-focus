@@ -2,6 +2,7 @@ import {
   activeTaskStates,
   areas,
   isIsoInstant,
+  isRecord,
   reminderModes,
   type ActiveTaskState,
   type Area,
@@ -106,10 +107,6 @@ export function deduplicatedProviderIdentity(task: HermesRemoteTask): string | n
   // ADR-0001
   if (!task.sourceStatus || (task.status === "done") !== (task.sourceStatus === "completed")) return null;
   return `${task.sourceProvider}\u0000${task.sourceExternalId}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isHermesStatus(value: unknown): value is HermesStatus {

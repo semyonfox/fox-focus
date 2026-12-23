@@ -14,6 +14,14 @@ export function providerDue(dueOn: string | null, today: string): { due: string;
   return { due: dueOn ? deadlineDateLabel(dueOn, today) : "No deadline", dueOn };
 }
 
+function plannedSchedule(plan: TaskPlanRow | undefined): { scheduledDate: string | undefined; scheduledTime: string | null } {
+  const instant = plan?.plannedAt ? new Date(plan.plannedAt) : null;
+  if (!plan?.plannedAt || !instant || Number.isNaN(instant.getTime())) {
+    return { scheduledDate: plan?.plannedOn ?? undefined, scheduledTime: null };
+  }
+  return { scheduledDate: dublinDateKey(instant), scheduledTime: dublinTimeValue(plan.plannedAt) };
+}
+
 export function rowTaskProjection(
   row: TaskRow,
   plan: TaskPlanRow | undefined,
@@ -25,12 +33,7 @@ export function rowTaskProjection(
   if (row.binding.kind === "legacy") {
     const sourceTask = isTask(row.binding.source) ? row.binding.source : legacyTask;
     if (!sourceTask) return null;
-    const plannedInstant = plan?.plannedAt ? new Date(plan.plannedAt) : null;
-    const plannedAtIsValid = plannedInstant !== null && !Number.isNaN(plannedInstant.getTime());
-    const scheduledDate = plannedAtIsValid
-      ? dublinDateKey(plannedInstant)
-      : plan?.plannedOn ?? undefined;
-    const scheduledTime = plannedAtIsValid && plan?.plannedAt ? dublinTimeValue(plan.plannedAt) : null;
+    const { scheduledDate, scheduledTime } = plannedSchedule(plan);
     return {
       ...sourceTask,
       area: localTaskArea(sourceTask),
@@ -44,10 +47,7 @@ export function rowTaskProjection(
     };
   }
   if (!row.observed && row.binding.kind === "pending" && createAction) {
-    const plannedInstant = plan?.plannedAt ? new Date(plan.plannedAt) : null;
-    const plannedAtIsValid = plannedInstant !== null && !Number.isNaN(plannedInstant.getTime());
-    const scheduledDate = plannedAtIsValid ? dublinDateKey(plannedInstant) : plan?.plannedOn ?? undefined;
-    const scheduledTime = plannedAtIsValid && plan?.plannedAt ? dublinTimeValue(plan.plannedAt) : null;
+    const { scheduledDate, scheduledTime } = plannedSchedule(plan);
     return {
       id: row.id,
       title: createAction.payload.title,
@@ -68,12 +68,7 @@ export function rowTaskProjection(
   if (!row.observed) return legacyTask ? { ...legacyTask, area: localTaskArea(legacyTask) } : null;
 
   const completed = row.observed.status === "completed";
-  const plannedInstant = plan?.plannedAt ? new Date(plan.plannedAt) : null;
-  const plannedAtIsValid = plannedInstant !== null && !Number.isNaN(plannedInstant.getTime());
-  const scheduledDate = plannedAtIsValid
-    ? dublinDateKey(plannedInstant)
-    : plan?.plannedOn ?? undefined;
-  const scheduledTime = plannedAtIsValid && plan?.plannedAt ? dublinTimeValue(plan.plannedAt) : null;
+  const { scheduledDate, scheduledTime } = plannedSchedule(plan);
   const state: TaskState = completed
     ? "done"
     : plan?.waiting

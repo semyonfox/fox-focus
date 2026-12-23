@@ -4,6 +4,7 @@ import { ApiConnections } from './api-connections.tsx';
 import { browserTelemetryAllowed } from './telemetry.ts';
 import { setTelemetryAllowed, telemetry } from './web-telemetry.ts';
 import { isDateKey } from './calendar-time.ts';
+import { isRecord } from './model.ts';
 import {
   areaForList, listAreaKey,
   type ImportedRecord, type Provider, type ProviderStatus,
@@ -51,10 +52,6 @@ type MigrationProgress = {
     state: 'queued' | 'running' | 'succeeded' | 'failed' | 'conflict' | 'unknown' | 'superseded' | 'cancelled';
   }>;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 
 function isAdoptionPreview(value: unknown): value is AdoptionPreview {

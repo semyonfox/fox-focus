@@ -56,6 +56,7 @@ import { filterCalendarContextByDateRange } from '../src/integration-model.ts';
 import type { ImportedRecord, Provider } from './store.ts';
 import { ensureSchema } from './row-schema.ts';
 import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
+import { jsonRecord, numberOrNull, stringOrNull } from './sql-values.ts';
 import {
   listBriefingsFast,
   listCalendarContextProviderRowsFast,
@@ -121,28 +122,8 @@ export function emailSendPayloadHash(input: {
   return canonicalHash({ schema: 'fox-focus-email-send-v1', ...input });
 }
 
-function jsonRecord(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 function jsonRecordValue(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
-}
-
-function stringOrNull(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function numberOrNull(value: unknown): number | null {
-  return typeof value === 'number' ? value : null;
 }
 
 function parseDurationMinutes(value: string): number | null {
@@ -1183,6 +1164,19 @@ type EmailSendSettlementResult =
   | { outcome: 'settled' | 'replayed'; action: EmailSendAction; item: InboxItemRow }
   | { outcome: 'not_found'; action: null }
   | { outcome: 'invalid_claim' | 'hash_mismatch' | 'receipt_conflict' | 'invalid_receipt'; action: EmailSendAction };
+
+// the preview and its approval must build this the same way, since approval compares their hashes
+export function migrationReminders(reminders: readonly ReminderRow[], taskId: string): TaskMigrationPreviewItem['preservedReminders'] {
+  return reminders
+    .filter(reminder => reminder.target.kind === 'task' && reminder.target.id === taskId)
+    .map(reminder => ({
+      id: reminder.id,
+      version: reminder.version,
+      fireAt: reminder.fireAt,
+      state: reminder.state,
+    }))
+    .sort((first, second) => first.id.localeCompare(second.id));
+}
 
 function asTaskCreateAction(action: ActionRow | null): TaskCreateAction | null {
   if (!action) return null;
@@ -2982,18 +2976,6 @@ export function createRowStore(db: DatabaseSync) {
     });
   }
 
-  function migrationReminderSnapshot(taskId: string): TaskMigrationPreviewItem['preservedReminders'] {
-    return listReminders()
-      .filter(reminder => reminder.target.kind === 'task' && reminder.target.id === taskId)
-      .map(reminder => ({
-        id: reminder.id,
-        version: reminder.version,
-        fireAt: reminder.fireAt,
-        state: reminder.state,
-      }))
-      .sort((first, second) => first.id.localeCompare(second.id));
-  }
-
   function approveTaskMigration(
     preview: TaskMigrationPreview,
     idempotencyKey: string,
@@ -3047,7 +3029,7 @@ export function createRowStore(db: DatabaseSync) {
         if (item.expectedTaskVersion === null && currentTask) {
           throw new Error('Migration task target already exists');
         }
-        if (canonicalHash(migrationReminderSnapshot(item.localTaskId)) !== canonicalHash(item.preservedReminders)) {
+        if (canonicalHash(migrationReminders(listReminders(), item.localTaskId)) !== canonicalHash(item.preservedReminders)) {
           throw new Error('Migration task reminders changed');
         }
         const resumedAction = item.replacesActionId ? getAction(item.replacesActionId) : null;

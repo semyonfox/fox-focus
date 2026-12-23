@@ -35,7 +35,7 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
-function isTaskBinding(value: unknown): value is TaskRow["binding"] {
+export function isTaskBinding(value: unknown): value is TaskRow["binding"] {
   if (!isRecord(value)) return false;
   if (value.kind === "legacy") return isRecord(value.source);
   if (value.kind === "pending") {

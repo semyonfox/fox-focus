@@ -1,5 +1,6 @@
 import { dublinDateKey, isDateKey } from '../src/calendar-time.ts';
 import { toUtcInstant } from '../src/instant.ts';
+import { isRecord } from '../src/model.ts';
 
 const TODOIST_API_BASE = 'https://api.todoist.com/api/v1';
 const PAGE_LIMIT = 200;
@@ -47,10 +48,6 @@ export type TodoistSnapshot = {
 };
 
 const COMPLETED_WINDOW_DAYS = 30;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 255 && !/[\u0000- \u007f]/.test(value);

@@ -36,7 +36,7 @@ import {
   type ProviderReadResult,
 } from './providers.ts';
 import { areaForList, listAreaKey } from '../src/integration-model.ts';
-import type { Area } from '../src/model.ts';
+import { isRecord, type Area } from '../src/model.ts';
 import {
   TASK_ACTION_LEASE_MS,
   type ConnectionSummary,
@@ -192,10 +192,6 @@ class SyncFailure extends Error {
 }
 
 class ConnectionChanged extends Error {}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function cleanNonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;

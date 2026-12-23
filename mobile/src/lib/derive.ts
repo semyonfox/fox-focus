@@ -212,8 +212,3 @@ export function defaultAssistant(rows: Rows, linked: boolean): AssistantId {
 export function activeJobFor(rows: Rows, link: { taskId?: string; inboxId?: string }): Job | null {
   return jobsFor(rows, link).find(job => job.state !== "settled") ?? null;
 }
-
-export function threadTitleFrom(text: string): string {
-  const line = text.trim().split(/\r?\n/)[0]?.replace(/\s+/g, " ") ?? "";
-  return line.length <= 80 ? line || "New thread" : `${line.slice(0, 79)}…`;
-}

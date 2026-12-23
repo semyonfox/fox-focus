@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { dublinDateKey } from '../src/calendar-time.ts';
 import { hermesDueOn, isTask } from '../src/model.ts';
 import { rollbackOpenTransaction } from './db-perf.ts';
+import { readJsonBody } from './json-body.ts';
 import { reportFailure } from './sentry.ts';
 import type { Store } from './store.ts';
 import {
@@ -246,9 +247,8 @@ export function createTodoistMigration(store: Store, input: {
     return typeof result === 'string' ? c.json({ error: result }, 409) : c.json({ preview: result, approvalText: approvalText(result) });
   });
   routes.post('/approve', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     const hash = typeof body === 'object' && body !== null && 'hash' in body && typeof body.hash === 'string' ? body.hash : '';
     const result = await approve(hash);
     return result.ok ? c.json({ migration: status() }, 202) : c.json({ error: result.error }, 409);

@@ -102,6 +102,7 @@ import {
   isRoutineMirror,
   latestSendActions,
   relativeTime,
+  threadTitleFrom,
   type WorkThread,
 } from "./work-threads.ts";
 
@@ -145,11 +146,6 @@ function loadTheme(): ResolvedTheme {
     if (stored === "light" || stored === "black") return stored;
   } catch {}
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "black" : "light";
-}
-
-function threadTitleFrom(text: string): string {
-  const line = text.trim().split(/\r?\n/)[0]?.replace(/\s+/g, " ") ?? "";
-  return line.length <= 80 ? line || "New thread" : `${line.slice(0, 79)}…`;
 }
 
 function makeId(prefix: string): string {
@@ -2500,6 +2496,14 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     }, initialInstruction);
   }
 
+  // the created thread shows at once instead of waiting for the next rows refresh
+  function showCreatedJob(job: Job) {
+    setWorkRows((current) => mergeWorkRows(current, {
+      inbox: [], drafts: [], jobs: [job], jobUpdates: [], actions: [], reminders: [], briefings: [],
+      capabilities: current?.capabilities ?? { emailSendEnabled: false, assistants: [] },
+    }));
+  }
+
   async function submitJob(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!jobComposer || !jobInstruction.trim()) {
@@ -2523,16 +2527,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         inboxId: jobComposer.inboxId,
         assistant: jobComposer.assistant,
       });
-      setWorkRows((current) => mergeWorkRows(current, {
-        inbox: [],
-        drafts: [],
-        jobs: [job],
-        jobUpdates: [],
-        actions: [],
-        reminders: [],
-        briefings: [],
-        capabilities: current?.capabilities ?? { emailSendEnabled: false, assistants: [] },
-      }));
+      showCreatedJob(job);
       setJobComposer(null);
       setSelectedWorkKey(job.inboxId && !job.taskId ? `inbox:${job.inboxId}` : `job:${job.id}`);
       setStatusMessage(job.assistant === "fox" ? "Sent to Fox." : "Queued for Hermes. It will show as Working when claimed.");
@@ -2628,10 +2623,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     setStatusMessage("");
     try {
       const job = await createJob({ idempotencyKey: makeId("job-request"), title: threadTitleFrom(text), instruction: text, assistant });
-      setWorkRows((current) => mergeWorkRows(current, {
-        inbox: [], drafts: [], jobs: [job], jobUpdates: [], actions: [], reminders: [], briefings: [],
-        capabilities: current?.capabilities ?? { emailSendEnabled: false, assistants: [] },
-      }));
+      showCreatedJob(job);
       setStatusMessage(assistant === "fox" ? "Sent to Fox." : "Queued for Hermes.");
       try { await refreshRowSnapshots(); } catch { setWorkRowsError(true); }
       return true;

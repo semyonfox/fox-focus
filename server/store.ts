@@ -33,6 +33,7 @@ import {
   readTableVersions,
   rollbackOpenTransaction,
 } from './db-perf.ts';
+import { jsonRecord, stringOrNull } from './sql-values.ts';
 import { createHermesMirrorCache, effectiveHermesCheckedAt, replaceHermesTasksFast } from './row-readers.ts';
 
 export function openReadonlyDatabase(path: string): DatabaseSync {
@@ -206,10 +207,6 @@ function isRecordKind(value: unknown): value is ProviderRecordKind {
   return typeof value === 'string' && recordKinds.has(value as ProviderRecordKind);
 }
 
-function stringOrNull(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
 function booleanFromInteger(value: unknown): boolean {
   return value === 1;
 }
@@ -286,18 +283,6 @@ function rowToRecord(row: Record<string, unknown>): StoredRecord | null {
     sourceTimeZone: stringOrNull(row.source_time_zone),
     importedAt: row.imported_at,
   };
-}
-
-function jsonRecord(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 function rowToTaskAction(row: Record<string, unknown> | undefined): TaskActionRequest | null {

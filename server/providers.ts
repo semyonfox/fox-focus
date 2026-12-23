@@ -3,6 +3,7 @@
 import { taskCompletionFingerprint } from './task-completion-fingerprint.ts';
 import { isDateKey } from '../src/calendar-time.ts';
 import { toUtcInstant } from '../src/instant.ts';
+import { isRecord } from '../src/model.ts';
 
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 const GOOGLE_TASKS_API = "https://tasks.googleapis.com/tasks/v1";
@@ -332,10 +333,6 @@ function writeSuccess<T>(
 
 function isNonEmptyText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function asCanonicalDate(value: unknown): string | null {

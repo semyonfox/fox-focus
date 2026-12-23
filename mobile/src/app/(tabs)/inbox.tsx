@@ -1,6 +1,6 @@
 import { createJob } from "@shared/inbox-client";
 import type { AssistantId } from "@shared/row-model";
-import { assistantName, type WorkThreadShelf } from "@shared/work-threads";
+import { assistantName, threadTitleFrom, type WorkThreadShelf } from "@shared/work-threads";
 import { useState } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, View } from "react-native";
 import { ThreadItem } from "@/components/rows";
@@ -8,7 +8,7 @@ import { DockScene } from "@/components/dock";
 import { ConnectPrompt, StatusLine } from "@/components/status-line";
 import { Button, Chip, Composer, Section, T } from "@/components/ui";
 import { randomKey } from "@/lib/api";
-import { assistantAvailable, defaultAssistant, threads, threadTitleFrom } from "@/lib/derive";
+import { assistantAvailable, defaultAssistant, threads } from "@/lib/derive";
 import { useDock } from "@/lib/dock";
 import { useStore } from "@/lib/store";
 import { colors, space } from "@/lib/theme";

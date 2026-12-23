@@ -14,7 +14,7 @@ import {
   type TaskRow,
 } from '../src/row-model.ts';
 import type { GoogleTaskDestinationCatalogue } from './integrations.ts';
-import { canonicalHash, canonicalJson } from './row-store.ts';
+import { canonicalHash, canonicalJson, migrationReminders } from './row-store.ts';
 import type { Store, StoredRecord } from './store.ts';
 
 function stableSuffix(value: string): string {
@@ -129,18 +129,6 @@ function freshDestination(
   if (!catalogue.connectionGeneration || catalogue.accountId !== accountId) return null;
   return catalogue.destinations.find(destination =>
     destination.fresh && destination.accountId === accountId && destination.listId === listId) ?? null;
-}
-
-function preservedRemindersForTask(store: Store, taskId: string): TaskMigrationPreviewItem['preservedReminders'] {
-  return store.listReminders()
-    .filter(reminder => reminder.target.kind === 'task' && reminder.target.id === taskId)
-    .map(reminder => ({
-      id: reminder.id,
-      version: reminder.version,
-      fireAt: reminder.fireAt,
-      state: reminder.state,
-    }))
-    .sort((first, second) => first.id.localeCompare(second.id));
 }
 
 function taskReferences(store: Store): Set<string> {
@@ -276,6 +264,20 @@ export function buildTaskMigrationPreview(
   const existingMigrationSources = new Set<string>();
   const tasksWithActionHistory = new Set<string>();
   const tasksWithReferences = taskReferences(store);
+  // approval merges the replacement row away, so nothing local may still depend on it
+  const replacementBlocker = (sourceKey: string, taskId: string, replacement: TaskRow | null, plan: TaskMigrationPlan): TaskMigrationBlocker | null => {
+    if (!replacement || replacement.id === taskId) return null;
+    if (tasksWithActionHistory.has(replacement.id)) {
+      return sourceBlocker(sourceKey, 'duplicate_target', `The replacement Google row for Fox Focus task ${taskId} has action history and cannot be merged automatically.`);
+    }
+    if (tasksWithReferences.has(replacement.id)) {
+      return sourceBlocker(sourceKey, 'duplicate_target', `The replacement Google row for Fox Focus task ${taskId} is referenced by local records and cannot be merged automatically.`);
+    }
+    const replacementPlan = migrationPlan(replacement.id, store);
+    return replacementPlan && !samePlan(replacementPlan, plan) && !defaultPlan(replacementPlan)
+      ? sourceBlocker(sourceKey, 'planning_conflict', `The replacement Google row for Fox Focus task ${taskId} has different local planning.`)
+      : null;
+  };
   const recoverableTerminalCreates = new Map<string, ActionRow>();
   for (const action of store.listActions()) {
     if ('taskId' in action.payload) tasksWithActionHistory.add(action.payload.taskId);
@@ -391,7 +393,7 @@ export function buildTaskMigrationPreview(
         claimedHermesIds.add(alias.taskId);
       }
       if (aliasChanged) continue;
-      const preservedReminders = preservedRemindersForTask(store, row.id);
+      const preservedReminders = migrationReminders(store.listReminders(), row.id);
       items.push(withApproval({
         source: oldAction.payload.source,
         sourceAliases,
@@ -455,20 +457,12 @@ export function buildTaskMigrationPreview(
       }
       const currentIdentity = providerIdentity(accountId, record.containerId, record.externalId);
       const replacement = googleRows.get(currentIdentity) ?? null;
-      const replacementPlan = replacement && replacement.id !== row.id ? migrationPlan(replacement.id, store) : null;
-      if (replacement && replacement.id !== row.id && tasksWithActionHistory.has(replacement.id)) {
-        blockers.push(sourceBlocker(sourceKey, 'duplicate_target', `The replacement Google row for Fox Focus task ${row.id} has action history and cannot be merged automatically.`));
+      const mergeBlocker = replacementBlocker(sourceKey, row.id, replacement, plan);
+      if (mergeBlocker) {
+        blockers.push(mergeBlocker);
         continue;
       }
-      if (replacement && replacement.id !== row.id && tasksWithReferences.has(replacement.id)) {
-        blockers.push(sourceBlocker(sourceKey, 'duplicate_target', `The replacement Google row for Fox Focus task ${row.id} is referenced by local records and cannot be merged automatically.`));
-        continue;
-      }
-      if (replacementPlan && !samePlan(replacementPlan, plan) && !defaultPlan(replacementPlan)) {
-        blockers.push(sourceBlocker(sourceKey, 'planning_conflict', `The replacement Google row for Fox Focus task ${row.id} has different local planning.`));
-        continue;
-      }
-      const preservedReminders = preservedRemindersForTask(store, row.id);
+      const preservedReminders = migrationReminders(store.listReminders(), row.id);
       const item = withApproval({
         source: { kind: 'fox', taskId: row.id, version: row.version },
         sourceAliases: [],
@@ -514,7 +508,7 @@ export function buildTaskMigrationPreview(
       taskId: relatedHermes.id,
       version: relatedHermes.version,
     }] : [];
-    const preservedReminders = preservedRemindersForTask(store, row.id);
+    const preservedReminders = migrationReminders(store.listReminders(), row.id);
     let desiredPlan = plan;
     let reminder: TaskMigrationPreviewItem['reminder'] = null;
     if (relatedHermes?.annotationUpdatedAt) {
@@ -568,17 +562,9 @@ export function buildTaskMigrationPreview(
         continue;
       }
       const replacement = googleRows.get(providerIdentity(accountId, record.containerId, record.externalId)) ?? null;
-      const replacementPlan = replacement && replacement.id !== row.id ? migrationPlan(replacement.id, store) : null;
-      if (replacement && replacement.id !== row.id && tasksWithActionHistory.has(replacement.id)) {
-        blockers.push(sourceBlocker(sourceKey, 'duplicate_target', `The replacement Google row for Fox Focus task ${row.id} has action history and cannot be merged automatically.`));
-        continue;
-      }
-      if (replacement && replacement.id !== row.id && tasksWithReferences.has(replacement.id)) {
-        blockers.push(sourceBlocker(sourceKey, 'duplicate_target', `The replacement Google row for Fox Focus task ${row.id} is referenced by local records and cannot be merged automatically.`));
-        continue;
-      }
-      if (replacementPlan && !samePlan(replacementPlan, desiredPlan) && !defaultPlan(replacementPlan)) {
-        blockers.push(sourceBlocker(sourceKey, 'planning_conflict', `The replacement Google row for Fox Focus task ${row.id} has different local planning.`));
+      const mergeBlocker = replacementBlocker(sourceKey, row.id, replacement, desiredPlan);
+      if (mergeBlocker) {
+        blockers.push(mergeBlocker);
         continue;
       }
       const item = withApproval({
@@ -692,7 +678,7 @@ export function buildTaskMigrationPreview(
           blockers.push(sourceBlocker(sourceKey, 'planning_conflict', `Hermes and Fox Focus have different local planning for Google task ${record.externalId}.`));
           continue;
         }
-        const preservedReminders = preservedRemindersForTask(store, targetRow.id);
+        const preservedReminders = migrationReminders(store.listReminders(), targetRow.id);
         const item = withApproval({
           source: { kind: 'hermes', boardSlug: board.slug, taskId: task.id, version: task.version },
           sourceAliases: [],

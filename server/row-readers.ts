@@ -21,8 +21,7 @@ import {
   type SyncStateRow,
 } from '../src/row-model.ts';
 import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
-
-const strOrNull = (value: unknown): string | null => typeof value === 'string' ? value : null;
+import { jsonRecord, stringOrNull } from './sql-values.ts';
 
 const FAST_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
@@ -36,18 +35,6 @@ function isFastUtcInstant(value: unknown): value is string {
   if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return false;
   if (day > 28) return isUtcInstant(value);
   return true;
-}
-
-function jsonObj(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 export function listInboxItemsFast(db: DatabaseSync): InboxItemRow[] {
@@ -89,10 +76,10 @@ export function listInboxItemsFast(db: DatabaseSync): InboxItemRow[] {
       summary,
       state: state as InboxState,
       outcome,
-      taskId: strOrNull(r[11]),
-      currentDraftId: strOrNull(r[12]),
+      taskId: stringOrNull(r[11]),
+      currentDraftId: stringOrNull(r[12]),
       likelyNoise: r[13] === 1,
-      snoozedUntil: strOrNull(r[14]),
+      snoozedUntil: stringOrNull(r[14]),
       createdAt,
       updatedAt,
     });
@@ -119,7 +106,7 @@ export function listDraftsFast(db: DatabaseSync, inboxId?: string): DraftRevisio
       typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1 ||
       (author !== 'owner' && author !== 'hermes') || !isFastUtcInstant(createdAt)
     ) continue;
-    const reply = jsonObj(r[4]);
+    const reply = jsonRecord(r[4]);
     if (!isReplyEnvelope(reply)) continue;
     out.push({ id, inboxId: rowInboxId, revision: rev, author, reply, createdAt });
   }
@@ -159,7 +146,7 @@ export function listJobsFast(db: DatabaseSync, includeSettled = true): Job[] {
     if (outcome === undefined) continue;
     const assistant: AssistantId = r[6] === undefined || r[6] === null ? 'hermes'
       : isAssistantId(r[6]) ? r[6] : 'hermes';
-    const promptValue = r[10] === null ? null : jsonObj(r[10]);
+    const promptValue = r[10] === null ? null : jsonRecord(r[10]);
     const prompt: JobPrompt | null = promptValue && isJobPrompt(promptValue) ? promptValue : null;
     const resultKind: JobResultKind | null = r[11] === 'complete' || r[11] === 'failed' ? r[11] : null;
     out.push({
@@ -167,20 +154,20 @@ export function listJobsFast(db: DatabaseSync, includeSettled = true): Job[] {
       version,
       title,
       instruction,
-      taskId: strOrNull(r[4]),
-      inboxId: strOrNull(r[5]),
+      taskId: stringOrNull(r[4]),
+      inboxId: stringOrNull(r[5]),
       assistant,
       state,
       outcome,
-      question: strOrNull(r[9]),
+      question: stringOrNull(r[9]),
       prompt,
       resultKind,
-      resultNote: strOrNull(r[12]),
-      claimId: strOrNull(r[13]),
-      leaseUntil: strOrNull(r[14]),
-      snoozedUntil: strOrNull(r[15]),
-      snoozedAt: strOrNull(r[16]),
-      attentionAt: strOrNull(r[17]),
+      resultNote: stringOrNull(r[12]),
+      claimId: stringOrNull(r[13]),
+      leaseUntil: stringOrNull(r[14]),
+      snoozedUntil: stringOrNull(r[15]),
+      snoozedAt: stringOrNull(r[16]),
+      attentionAt: stringOrNull(r[17]),
       createdAt,
       updatedAt,
     });
@@ -202,7 +189,7 @@ export function listJobUpdatesFast(db: DatabaseSync, jobId?: string): JobUpdate[
       (kind !== 'progress' && kind !== 'question' && kind !== 'answer' && kind !== 'result' && kind !== 'sent_back' && kind !== 'settled') ||
       typeof text !== 'string' || typeof at !== 'string'
     ) continue;
-    out.push({ seq, jobId: rowJobId, author, kind, text, url: strOrNull(r[5]), at });
+    out.push({ seq, jobId: rowJobId, author, kind, text, url: stringOrNull(r[5]), at });
   }
   return out;
 }
@@ -278,10 +265,10 @@ export function listSyncStatesFast(db: DatabaseSync): SyncStateRow[] {
       containerName,
       connectionGeneration: connGen,
       state,
-      successfulFetchAt: strOrNull(r[8]),
-      coverageFrom: strOrNull(r[9]),
-      coverageTo: strOrNull(r[10]),
-      error: strOrNull(r[11]),
+      successfulFetchAt: stringOrNull(r[8]),
+      coverageFrom: stringOrNull(r[9]),
+      coverageTo: stringOrNull(r[10]),
+      error: stringOrNull(r[11]),
       updatedAt,
     });
   }
@@ -333,19 +320,19 @@ export function listCalendarContextProviderRowsFast(db: DatabaseSync, from: stri
     if (typeof r[0] !== 'string') continue;
     out.push({
       title: r[0],
-      startsAt: strOrNull(r[1]),
-      endsAt: strOrNull(r[2]),
-      startsOn: strOrNull(r[3]),
-      endsOn: strOrNull(r[4]),
+      startsAt: stringOrNull(r[1]),
+      endsAt: stringOrNull(r[2]),
+      startsOn: stringOrNull(r[3]),
+      endsOn: stringOrNull(r[4]),
       allDay: r[5] === 1,
       source: {
-        provider: strOrNull(r[6]),
-        accountId: strOrNull(r[7]),
-        calendarId: strOrNull(r[8]),
-        calendarName: strOrNull(r[9]),
-        externalId: strOrNull(r[10]),
+        provider: stringOrNull(r[6]),
+        accountId: stringOrNull(r[7]),
+        calendarId: stringOrNull(r[8]),
+        calendarName: stringOrNull(r[9]),
+        externalId: stringOrNull(r[10]),
       },
-      updatedAt: strOrNull(r[11]),
+      updatedAt: stringOrNull(r[11]),
     });
   }
   return out;
@@ -400,8 +387,8 @@ function dbHermesFingerprint(db: DatabaseSync, slug: string): string | null {
   for (let i = 0; i < rows.length; i += 1) {
     const r = rows[i]!;
     hash.update(
-      `${String(r[0])}\0${String(r[1])}\0${String(r[2])}\0${String(r[3])}\0${String(r[4])}\0${String(r[5])}\0${strOrNull(r[6]) ?? ''}\0` +
-      `${String(r[7])}\0${String(r[8])}\0${String(r[9])}\0${strOrNull(r[10]) ?? ''}\0${strOrNull(r[11]) ?? ''}\n`,
+      `${String(r[0])}\0${String(r[1])}\0${String(r[2])}\0${String(r[3])}\0${String(r[4])}\0${String(r[5])}\0${stringOrNull(r[6]) ?? ''}\0` +
+      `${String(r[7])}\0${String(r[8])}\0${String(r[9])}\0${stringOrNull(r[10]) ?? ''}\0${stringOrNull(r[11]) ?? ''}\n`,
     );
   }
   return hash.digest('base64url');

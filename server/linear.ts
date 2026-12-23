@@ -1,4 +1,5 @@
 import { isDateKey } from '../src/calendar-time.ts';
+import { isRecord } from '../src/model.ts';
 
 const LINEAR_API_URL = 'https://api.linear.app/graphql';
 const MAX_PAGES = 50;
@@ -46,10 +47,6 @@ const ASSIGNED_ISSUES = `query AssignedIssues($after: String) {
     }
   }
 }`;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
