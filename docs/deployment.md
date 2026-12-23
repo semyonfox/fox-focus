@@ -158,7 +158,9 @@ that client registration.
 
 The workspace opens SQLite with WAL mode, normal synchronous writes (crash-safe in WAL), a 16 MB page cache, 64 MB mmap, and a five-second busy timeout. Keep one app replica and place the database, WAL, and shared-memory files on local disk. Do not use NFS or SMB for the live database.
 
-Back up a running database through SQLite's online backup API or `VACUUM INTO`. Validate the result with `PRAGMA quick_check`. Copying only `focus.sqlite` while WAL is active can omit recent transactions.
+The server writes `backups/focus-<UTC date>.sqlite` in the data directory a minute after startup and then every 24 hours. It uses `VACUUM INTO`, checks the copy and keeps the newest seven. `BACKUP_KEEP` changes how many it keeps, and `BACKUP_MAX_MB` skips the backup when the database is larger than that, 512 MB by default. These copies sit in the same volume as the live database, so keep another copy elsewhere.
+
+To take your own backup of a running database, use SQLite's online backup API or `VACUUM INTO`. Validate the result with `PRAGMA quick_check`. Copying only `focus.sqlite` while WAL is active can omit recent transactions.
 
 The database contains Google task rows, local plans and reminders, Inbox and job history, immutable approved command payloads, action receipts, compatibility records, provider records, and opaque connection generations. It does not establish a verified provider account name or email. The separate token-encryption key is required to use encrypted OAuth tokens after restore, so back it up through the existing secret-management process. Do not put it in the same archive as a database shared for debugging.
 
