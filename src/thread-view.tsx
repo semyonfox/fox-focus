@@ -7,6 +7,7 @@ import { assistantInitial } from "./thread-sidebar.tsx";
 type ThreadViewProps = {
   job: Job;
   entries: ThreadEntry[] | null;
+  onRetry: (() => void) | null;
   busy: boolean;
   onAnswer: (text: string) => void;
   onReply: (text: string) => void;
@@ -15,7 +16,7 @@ type ThreadViewProps = {
   compact?: boolean;
 };
 
-export function ThreadView({ job, entries, busy, onAnswer, onReply, onSettle, onSnooze, compact }: ThreadViewProps) {
+export function ThreadView({ job, entries, onRetry, busy, onAnswer, onReply, onSettle, onSnooze, compact }: ThreadViewProps) {
   const [draft, setDraft] = useState("");
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const hermes = job.assistant === "hermes";
@@ -51,7 +52,7 @@ export function ThreadView({ job, entries, busy, onAnswer, onReply, onSettle, on
       </span>
     </header>}
     <div className="thread-messages">
-      {entries === null ? <p className="thread-note">Loading the thread…</p> : null}
+      {entries === null && !onRetry ? <p className="thread-note">Loading the thread…</p> : null}
       {entries?.map((entry, index) => {
         if (entry.kind === "activity") return <p className="thread-activity" key={`${entry.seq}:${index}`}>{entry.text}</p>;
         if (entry.kind === "question") {
@@ -69,6 +70,7 @@ export function ThreadView({ job, entries, busy, onAnswer, onReply, onSettle, on
           {entry.url ? <a href={entry.url} target="_blank" rel="noreferrer">Open result</a> : null}
         </div>;
       })}
+      {onRetry ? <p className="thread-note" role="alert">Could not load the latest messages. <button className="mini-action" type="button" onClick={onRetry}>Retry</button></p> : null}
       {working ? <p className="thread-activity thread-activity--live"><CircleDashed size={12} aria-hidden /> {job.state === "queued" ? "Queued" : `${assistantName(job.assistant)} is working`}</p> : null}
       {job.state === "review" && job.resultKind === "failed" ? <p className="thread-failure">{job.resultNote ?? "This run failed."}</p> : null}
     </div>

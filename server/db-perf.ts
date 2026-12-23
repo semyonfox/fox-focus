@@ -1,17 +1,15 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
+import { reportFailure } from './sentry.ts';
 
 export function rollbackOpenTransaction(db: DatabaseSync, error: unknown): void {
-  let open = false;
   try {
-    open = db.isTransaction;
+    if (db.isTransaction) db.exec('ROLLBACK');
   } catch (cleanup) {
-    throw new AggregateError([error, cleanup], 'SQLite rollback failed');
-  }
-  if (!open) return;
-  try {
-    db.exec('ROLLBACK');
-  } catch (cleanup) {
-    throw new AggregateError([error, cleanup], 'SQLite rollback failed');
+    const failure = new AggregateError([error, cleanup], 'SQLite rollback failed');
+    reportFailure('sqlite rollback failed, closing the connection', failure);
+    // left open, later writes would join the stuck transaction and vanish with it
+    if (db.isOpen) db.close();
+    throw failure;
   }
 }
 

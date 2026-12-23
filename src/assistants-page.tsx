@@ -12,6 +12,7 @@ type AssistantsPageProps = {
   selected: AssistantId;
   onSelect: (assistant: AssistantId) => void;
   entriesFor: (job: Job) => ThreadEntry[] | null;
+  retryFor: (job: Job) => (() => void) | null;
   busyKey: string | null;
   onStart: (assistant: AssistantId, text: string) => Promise<boolean>;
   onAnswer: (job: Job, text: string) => void;
@@ -75,7 +76,7 @@ export function AssistantsPage(props: AssistantsPageProps) {
           <small>{assistant.role}</small>
           {current ? <button className="secondary-action" type="button" onClick={() => setComposing(true)}><SquarePen size={13} /> New thread</button> : null}
         </header>
-        {current?.job ? <ThreadView compact job={current.job} entries={props.entriesFor(current.job)} busy={props.busyKey !== null}
+        {current?.job ? <ThreadView compact job={current.job} entries={props.entriesFor(current.job)} onRetry={props.retryFor(current.job)} busy={props.busyKey !== null}
           onAnswer={text => current.job && props.onAnswer(current.job, text)} onReply={text => current.job && props.onReply(current.job, text)}
           onSettle={() => current.job && props.onSettle(current.job)} onSnooze={until => current.job && props.onSnooze(current.job, until)} />
           : <form className="assistants-start" onSubmit={event => void start(event)}>

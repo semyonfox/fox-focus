@@ -29,7 +29,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { telemetry } from "./web-telemetry.ts";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -62,7 +62,6 @@ import {
   dublinInstantLocalValue,
   dublinLocalReminderInstant,
   isTaskCreateActionRow,
-  loadJobThread,
   loadTaskDestinations,
   mergeWorkRows,
   parseWorkRows,
@@ -91,6 +90,7 @@ import {
   type TaskStatusActionRow,
 } from "./row-client.ts";
 import { taskCreateNotes } from "./row-model.ts";
+import { createThreadLoader } from "./thread-loader.ts";
 import { deadlineDateLabel, providerDue, rowTaskProjection } from "./task-projection.ts";
 import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
 import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, TaskRow, ThreadEntry } from "./row-model.ts";
@@ -666,7 +666,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [inboxBoard, setInboxBoard] = useState(false);
   const [snoozedOpen, setSnoozedOpen] = useState(false);
   const [threadSearch, setThreadSearch] = useState("");
-  const [threadEntries, setThreadEntries] = useState<Record<string, { stamp: string; entries: ThreadEntry[] }>>({});
+  const [threadLoader] = useState(() => createThreadLoader());
+  const foxThreads = useSyncExternalStore(threadLoader.subscribe, threadLoader.threads);
   const [selectedAssistant, setSelectedAssistant] = useState<AssistantId>("fox");
   const [jobInstruction, setJobInstruction] = useState("");
   const [jobReply, setJobReply] = useState("");
@@ -1382,17 +1383,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const foxThreadStamps = useMemo(() => (workRows?.jobs ?? [])
     .filter(job => job.assistant === "fox" && (job.state !== "settled" || job.id === selectedWorkThread?.job?.id))
     .map(job => ({ id: job.id, stamp: `${job.version}:${job.updatedAt}` })), [selectedWorkThread?.job?.id, workRows?.jobs]);
-  const threadLoads = useRef(new Set<string>());
-  useEffect(() => {
-    for (const { id, stamp } of foxThreadStamps) {
-      const key = `${id}:${stamp}`;
-      if (threadEntries[id]?.stamp === stamp || threadLoads.current.has(key)) continue;
-      threadLoads.current.add(key);
-      loadJobThread(id).then(entries => {
-        setThreadEntries(current => ({ ...current, [id]: { stamp, entries } }));
-      }).catch(() => {}).finally(() => threadLoads.current.delete(key));
-    }
-  }, [foxThreadStamps, threadEntries]);
+  useEffect(() => threadLoader.sync(foxThreadStamps), [foxThreadStamps, threadLoader]);
+  useEffect(() => () => threadLoader.sync([]), [threadLoader]);
   const selectedWorkItem = selectedWorkThread?.item ?? null;
   const selectedWorkJob = selectedWorkThread?.job ?? null;
   const selectedWorkDraft = selectedWorkItem ? draftByInboxId.get(selectedWorkItem.id) ?? null : null;
@@ -2660,7 +2652,11 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   function entriesForJob(job: Job): ThreadEntry[] | null {
     if (job.assistant === "hermes") return hermesThreadEntries(job, (workRows?.jobUpdates ?? []).filter(update => update.jobId === job.id));
-    return threadEntries[job.id]?.entries ?? null;
+    return foxThreads[job.id]?.entries ?? null;
+  }
+
+  function threadRetry(job: Job): (() => void) | null {
+    return job.assistant === "fox" && foxThreads[job.id]?.failed ? () => threadLoader.retry(job.id) : null;
   }
 
   function selectInbox(item: InboxItem) {
@@ -3176,6 +3172,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       openJobComposer={openJobComposer}
       openTaskComposer={openTaskComposer}
       entriesForJob={entriesForJob}
+      threadRetry={threadRetry}
       answerThreadJob={answerThreadJob}
       replyThreadJob={replyThreadJob}
       settleSelectedJob={settleSelectedJob}
@@ -3200,6 +3197,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       selected={selectedAssistant}
       onSelect={setSelectedAssistant}
       entriesFor={entriesForJob}
+      retryFor={threadRetry}
       busyKey={workBusyKey}
       onStart={startAssistantThread}
       onAnswer={answerThreadJob}

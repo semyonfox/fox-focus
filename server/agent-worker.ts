@@ -4,12 +4,11 @@ import { addCalendarDays, dublinDateKey } from '../src/calendar-time.ts';
 import { isRecord } from '../src/model.ts';
 import type { AssistantId, Job, JobPrompt, ThreadEntry } from '../src/row-model.ts';
 import { isRoutineMirror } from '../src/work-threads.ts';
+import { blocks, toMessageParams } from './agent-transcript.ts';
 import type { JobMessageRow } from './row-store.ts';
 import type { Store } from './store.ts';
 import { errorFields, log } from './log.ts';
 
-type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
-type BetaContentBlockParam = Anthropic.Beta.Messages.BetaContentBlockParam;
 type BetaToolResultBlockParam = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 type BetaTool = Anthropic.Beta.Messages.BetaTool;
 type MessageCreateParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -97,25 +96,6 @@ export function usageCostUsd(model: string | null, usage: Record<string, unknown
     tokenCount(usage, 'output_tokens') * price.output +
     tokenCount(usage, 'cache_creation_input_tokens') * price.cacheWrite +
     tokenCount(usage, 'cache_read_input_tokens') * price.cacheRead) / 1_000_000;
-}
-
-type Block = Record<string, unknown> & { type: string };
-
-function isBlock(value: unknown): value is Block {
-  return isRecord(value) && typeof value.type === 'string';
-}
-
-function blocks(message: JobMessageRow): Block[] {
-  return message.content.filter(isBlock);
-}
-
-// this worker writes its own transcript in API shape. Check that each entry is a block before replay
-function toMessageParams(messages: JobMessageRow[]): BetaMessageParam[] {
-  return messages.map(message => {
-    const content = blocks(message);
-    if (content.length !== message.content.length) throw new Error(`Job message ${message.seq} has an invalid block`);
-    return { role: message.role, content: content as unknown as BetaContentBlockParam[] };
-  });
 }
 
 function toolUses(message: JobMessageRow): Array<{ id: string; name: string; input: unknown }> {
@@ -242,12 +222,21 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
         finish({ kind: 'failed', note: 'This thread has no message to work on.' }, 'no_message');
         return;
       }
+      // an answer already given stays complete, even if a later reply could not continue from it
+      if (last.role === 'assistant' && !blocks(last).some(block => block.type === 'tool_use')) {
+        finish({ kind: 'complete' });
+        return;
+      }
+      let replay: MessageCreateParams['messages'];
+      try {
+        replay = toMessageParams(messages);
+      } catch (error) {
+        captureException(error, { tags: { job_id: job.id, assistant } });
+        finish({ kind: 'failed', note: 'A saved message in this thread is damaged, so Fox cannot continue it. Start a new thread.' }, 'invalid_transcript');
+        return;
+      }
       if (last.role === 'assistant') {
         const uses = toolUses(last);
-        if (!uses.length) {
-          finish({ kind: 'complete' });
-          return;
-        }
         const results: BetaToolResultBlockParam[] = [];
         for (const use of uses) {
           if (use.name === ASK_USER) {
@@ -290,7 +279,7 @@ export function createAgentWorker(store: AgentStore, client: AgentModelClient, o
           system: SYSTEM_PROMPT,
           tools: AGENT_TOOLS,
           tool_choice: { type: 'auto', disable_parallel_tool_use: true },
-          messages: toMessageParams(messages),
+          messages: replay,
           cache_control: { type: 'ephemeral' },
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
