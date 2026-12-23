@@ -14,8 +14,8 @@
   "server/task-migration.test.ts": 33035,
   "server/task-migration.ts": 30032,
   "src/inbox-client.ts": 21593,
-  "src/integrations.tsx": 47659,
-  "src/main.tsx": 209529,
+  "src/integrations.tsx": 40414,
+  "src/main.tsx": 194433,
   "src/model.ts": 20400,
   "src/row-model.ts": 24050,
   "src/styles.css": 89046

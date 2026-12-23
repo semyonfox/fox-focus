@@ -1,8 +1,3 @@
-import { reviewItemFromRow } from './inbox-review.ts';
-import { enrichInboxSource, expireInboxItems } from './inbox-time.ts';
-import type { CalendarEntry } from './calendar-layout.ts';
-import { inboxLane, importedTaskArea, isUniversityWork, localTaskArea, type InboxLane } from './workspace-rules.ts';
-import "@fontsource-variable/instrument-sans";
 import {
   Bell,
   Bot,
@@ -12,7 +7,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Circle,
   Clock3,
   CornerUpLeft,
   Inbox,
@@ -29,27 +23,32 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { telemetry } from "./web-telemetry.ts";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/instrument-sans";
 import "./styles.css";
 import "./mobile-web.css";
 import {
+  compareCalendarEvents,
+  eventDateKey,
+  eventIsCurrentAt,
+  eventOccursOnDate,
+  eventStartInstant,
+  eventTimeValue,
+} from "./calendar-events.ts";
+import type { CalendarEntry } from "./calendar-layout.ts";
+import {
   addCalendarDays,
-  currentEventProgress,
   dublinDateKey,
   dublinDateTimeToInstant,
-  dublinDayBounds,
   dublinTimeValue,
   formatDublinDateKey,
   isDateKey,
 } from "./calendar-time.ts";
+import { saveDevicePushSubscription, urlBase64ToArrayBuffer } from "./device-push.ts";
 import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
-import { providerLabel, useOverview, type OverviewState } from './overview.ts';
-import { areaForList, todayLinearIssues, type ImportedRecord } from './integration-model.ts';
-import { ImportedTaskRow } from './imported-task-row.tsx';
-import { projectBoards } from "./task-boards.ts";
+import { ImportedTaskRow } from "./imported-task-row.tsx";
 import {
   answerJob,
   approveEmailSend,
@@ -57,10 +56,10 @@ import {
   createGoogleTask,
   createJob,
   decideInboxItem,
-  emailSendBlocksInboxMutation,
-  emailSendUiState,
   dublinInstantLocalValue,
   dublinLocalReminderInstant,
+  emailSendBlocksInboxMutation,
+  emailSendUiState,
   isTaskCreateActionRow,
   loadTaskDestinations,
   mergeWorkRows,
@@ -74,9 +73,48 @@ import {
   type TaskDestination,
   type WorkRowsSnapshot,
 } from "./inbox-client.ts";
+import { reviewItemFromRow } from "./inbox-review.ts";
+import { enrichInboxSource, expireInboxItems } from "./inbox-time.ts";
+import { areaForList, todayLinearIssues, type ImportedRecord } from "./integration-model.ts";
 import {
-  isTaskPlanRow,
+  activeTaskStates,
+  areas,
+  compareTasksByCreatedAt,
+  compareTasksByDue,
+  createInitialData,
+  defaultEventDraft,
+  defaultTaskDraft,
+  isOneOf,
+  isPrototypeData,
+  isRecord,
+  isTask,
+  priorities,
+  reminderModes,
+  storageKey,
+  taskDueDate,
+  taskFilters,
+  taskSorts,
+  type ActiveTaskState,
+  type Area,
+  type EventDraft,
+  type InboxItem,
+  type Modal,
+  type Priority,
+  type PrototypeData,
+  type Reminder,
+  type ResolvedTheme,
+  type SectionAnchor,
+  type Task,
+  type TaskDraft,
+  type TaskFilter,
+  type TaskSort,
+  type ThemeMode,
+  type TimelineEvent,
+} from "./model.ts";
+import { providerLabel, useOverview, type OverviewState } from "./overview.ts";
+import {
   isTaskRow as isRowTask,
+  isTaskPlanRow,
   isTaskStatusActionRow,
   loadRows,
   loadRowsIfModified,
@@ -89,24 +127,70 @@ import {
   type TaskRowsSnapshot,
   type TaskStatusActionRow,
 } from "./row-client.ts";
-import { taskCreateNotes } from "./row-model.ts";
-import { createThreadLoader } from "./thread-loader.ts";
-import { deadlineDateLabel, providerDue, rowTaskProjection } from "./task-projection.ts";
+import {
+  taskCreateNotes,
+  type ActionRow,
+  type AssistantId,
+  type BriefingEntry,
+  type DraftRevision,
+  type InboxItemRow,
+  type Job,
+  type TaskRow as TaskRecord,
+  type ThreadEntry,
+} from "./row-model.ts";
+import { projectBoards } from "./task-boards.ts";
 import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
-import type { ActionRow, AssistantId, BriefingEntry, DraftRevision, InboxItemRow, Job, TaskRow, ThreadEntry } from "./row-model.ts";
+import { deadlineDateLabel, rowTaskProjection } from "./task-projection.ts";
+import { actionStateLabel, HermesTaskRow, TaskRow } from "./task-rows.tsx";
+import {
+  allTaskCategories,
+  allTaskSources,
+  googleTaskSource,
+  hermesTaskArea,
+  hermesTaskProjection,
+  hermesTaskSource,
+  linearTaskSource,
+  localTaskSource,
+  microsoftTaskSource,
+  providerTaskSource,
+  providerTaskSources,
+  taskFilterLabel,
+  taskSortLabel,
+  taskSources,
+  todoistTaskSource,
+  unclassifiedTaskCategory,
+  type TaskCategory,
+  type TaskSource,
+} from "./task-sources.ts";
+import { createThreadLoader } from "./thread-loader.ts";
 import type { AssistantFilter } from "./thread-sidebar.tsx";
+import { telemetry } from "./web-telemetry.ts";
 import {
   buildWorkThreads,
-  inboxSourceLabel,
   hermesThreadEntries,
+  inboxSourceLabel,
   isRoutineMirror,
   latestSendActions,
   relativeTime,
   threadTitleFrom,
   type WorkThread,
 } from "./work-threads.ts";
-
-import { type Area, type Priority, type TaskState, type ActiveTaskState, type InboxStatus, type ThemeMode, type ResolvedTheme, type SectionAnchor, type ReminderMode, type ReminderState, type TaskFilter, type TaskSort, type Task, type TimelineEvent, type InboxItem, type Reminder, type PrototypeData, type TaskDraft, type EventDraft, type Modal, areas, priorities, activeTaskStates, reminderModes, taskFilters, taskSorts, storageKey, defaultTaskDraft, defaultEventDraft, isOneOf, isRecord, isTask, isPrototypeData, compareTasksByCreatedAt, compareTasksByDue, createInitialData, taskDueDate } from "./model.ts";
+import {
+  areaClass,
+  formatDublinInstant,
+  formatDuration,
+  formatStatus,
+  isValidTime,
+  legacyDeadlineDate,
+  parseDuration,
+  reminderModeFor,
+  reminderTimingLabel,
+  taskDeadlineLabel,
+  updateReminder,
+  type DisplayReminder,
+} from "./workspace-format.ts";
+import { importedTaskArea, inboxLane, isUniversityWork, localTaskArea, type InboxLane } from "./workspace-rules.ts";
+import { DialogFrame, PaneHeader, WorkspaceUnavailable } from "./workspace-shell.tsx";
 
 // views that are not on the Today page load on demand, and are fetched on idle so switching stays instant
 const loadCalendar = () => import("./calendar.tsx");
@@ -153,206 +237,12 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${randomPart}`;
 }
 
-function areaClass(area: Area): string {
-  return area.toLowerCase();
-}
-
-function formatDuration(duration: number): string {
-  return `${duration} min`;
-}
-
-function parseDuration(value: string, fallback = 30): number {
-  const match = value.match(/\d+/);
-  const parsed = match ? Number.parseInt(match[0], 10) : Number.NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function isValidTime(value: string): boolean {
-  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
-}
-
-function formatStatus(status: InboxStatus): string {
-  if (status === "draft-ready") return "Draft ready";
-  if (status === "waiting-on-agent") return "Saved locally";
-  if (status === "handled") return "Handled";
-  return "New";
-}
-
-function formatReminderMode(mode: ReminderMode): string {
-  if (mode === "one-hour") return "1 hour before";
-  if (mode === "morning") return "09:00 on the day";
-  return "No reminder";
-}
-
-function formatCreatedAt(createdAt: string | undefined): string | null {
-  if (!createdAt) return null;
-  return new Intl.DateTimeFormat("en-IE", {
-    day: "numeric",
-    month: "short",
-    timeZone: "Europe/Dublin",
-  }).format(new Date(createdAt));
-}
-
-function formatDublinInstant(value: string | null): string {
-  if (!value) return "Unknown time";
-  const instant = new Date(value);
-  if (Number.isNaN(instant.getTime())) return "Unknown time";
-  return new Intl.DateTimeFormat("en-IE", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Dublin",
-  }).format(instant);
-}
-
-function reminderTimingLabel(reminder: DisplayReminder, now = Date.now()): string {
-  if (reminder.firedAt) return "fired";
-  if (!reminder.fireAt) return "needs a planned time";
-  return Date.parse(reminder.fireAt) <= now ? "past" : "scheduled";
-}
-
-function legacyDeadlineDate(due: string, today: string): string {
-  if (due === "Today") return today;
-  if (due === "Tomorrow") return addCalendarDays(today, 1);
-  if (due !== "Friday") return "";
-  const day = new Date(`${today}T12:00:00Z`).getUTCDay();
-  return addCalendarDays(today, (5 - day + 7) % 7);
-}
-
-function taskDeadlineLabel(task: Task, today: string): string {
-  return task.deadlineDate ? deadlineDateLabel(task.deadlineDate, today) : task.due;
-}
-
-function taskFilterLabel(filter: TaskFilter): string {
-  if (filter === "open") return "Open";
-  if (filter === "due-today") return "Due today";
-  if (filter === "planned") return "Planned";
-  if (filter === "waiting") return "Waiting";
-  if (filter === "done") return "Done";
-  return "All";
-}
-
-function eventDateKey(event: TimelineEvent, legacyDate: string): string {
-  if (typeof event.startsAt === "string") return dublinDateKey(new Date(event.startsAt));
-  return event.date && isDateKey(event.date) ? event.date : legacyDate;
-}
-
-function eventTimeValue(event: TimelineEvent): string {
-  return typeof event.startsAt === "string" ? dublinTimeValue(event.startsAt) : event.start;
-}
-
-function compareCalendarEvents(first: TimelineEvent, second: TimelineEvent, legacyDate: string): number {
-  return eventDateKey(first, legacyDate).localeCompare(eventDateKey(second, legacyDate)) ||
-    eventTimeValue(first).localeCompare(eventTimeValue(second)) ||
-    first.title.localeCompare(second.title);
-}
-
-function eventStartInstant(event: TimelineEvent, legacyDate: string): string | null {
-  if (typeof event.startsAt === "string") {
-    return Number.isFinite(Date.parse(event.startsAt)) ? event.startsAt : null;
-  }
-  return dublinDateTimeToInstant(eventDateKey(event, legacyDate), eventTimeValue(event));
-}
-
-function eventIsCurrentAt(event: TimelineEvent, now: Date, legacyDate: string): boolean {
-  const start = eventStartInstant(event, legacyDate);
-  return start !== null && currentEventProgress(start, event.duration, now) !== null;
-}
-
-function eventOccursOnDate(event: TimelineEvent, date: string, legacyDate: string): boolean {
-  const start = eventStartInstant(event, legacyDate);
-  const bounds = dublinDayBounds(date);
-  // Legacy wall times can be ambiguous during the repeated Dublin hour.
-  // Keep those rows on their stored day even though they cannot be labelled
-  // as current until the owner saves an exact instant.
-  // ADR-0003
-  if (!start) return eventDateKey(event, legacyDate) === date;
-  if (!bounds) return false;
-  const startTime = Date.parse(start);
-  const endTime = startTime + event.duration * 60_000;
-  return startTime < Date.parse(bounds.end) && endTime > Date.parse(bounds.start);
-}
-
 type WorkspaceView = Exclude<SectionAnchor, "signals">;
 
 function workspaceViewFromLocation(): WorkspaceView {
   if (typeof window === "undefined") return "today";
   const value = window.location.hash.slice(1);
   return value === "agenda" || value === "tasks" || value === "review" || value === "assistants" ? value : "today";
-}
-
-function taskSortLabel(sort: TaskSort): string {
-  return sort === "created" ? "Created newest" : "Due first";
-}
-
-function updateReminder(
-  reminders: Reminder[],
-  targetId: string,
-  targetType: Reminder["targetType"],
-  title: string,
-  mode: ReminderMode,
-  startsAt?: string | null,
-): Reminder[] {
-  const withoutTarget = reminders.filter(
-    (reminder) => !(reminder.targetId === targetId && reminder.targetType === targetType),
-  );
-
-  if (mode === "none") return withoutTarget;
-
-  let fireAt: string | undefined;
-  if (startsAt) {
-    if (mode === "one-hour") fireAt = new Date(Date.parse(startsAt) - 60 * 60 * 1000).toISOString();
-    else fireAt = dublinDateTimeToInstant(dublinDateKey(new Date(startsAt)), "09:00") ?? undefined;
-  }
-
-  return [
-    ...withoutTarget,
-    {
-      id: `reminder-${targetId}`,
-      targetId,
-      targetType,
-      title,
-      mode,
-      when: formatReminderMode(mode),
-      state: "scheduled",
-      ...(fireAt ? { fireAt } : {}),
-    },
-  ];
-}
-
-function reminderModeFor(reminders: Reminder[], targetId: string): ReminderMode {
-  return reminders.find((reminder) => reminder.targetId === targetId)?.mode ?? "none";
-}
-
-function PaneHeader({ eyebrow, title, action }: { eyebrow: string; title: string; action?: ReactNode }) {
-  return (
-    <header className="pane-header">
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2>{title}</h2>
-      </div>
-      {action}
-    </header>
-  );
-}
-
-function WorkspaceUnavailable() {
-  return (
-    <main className="workspace-failure">
-      <section className="workspace-failure-card" role="alert" aria-labelledby="workspace-failure-title">
-        <span className="workspace-failure-mark" aria-hidden="true">
-          <RefreshCw size={18} />
-        </span>
-        <p className="eyebrow">Connection problem</p>
-        <h1 id="workspace-failure-title">Workspace unavailable</h1>
-        <p>Fox Focus could not load the server workspace. Nothing was changed.</p>
-        <button className="submit-button" type="button" onClick={() => window.location.reload()}>
-          <RefreshCw size={14} /> Try again
-        </button>
-      </section>
-    </main>
-  );
 }
 
 type HermesAdoptionPreview = {
@@ -373,223 +263,13 @@ function isServerSnapshot(value: unknown): value is ServerSnapshot {
     value.revision >= 0 && isPrototypeData(value.data);
 }
 
-function actionStateLabel(action: Pick<ActionRow, "state" | "payload"> | undefined): string | null {
-  if (!action) return null;
-  const source = actionSource(action);
-  if (action.state === "queued" || action.state === "running") return `${source} pending`;
-  if (action.state === "succeeded") return `${source} confirmed`;
-  if (action.state === "failed") return `${source} failed`;
-  if (action.state === "conflict") return `${source} changed`;
-  if (action.state === "unknown") return `${source} unknown`;
-  return null;
-}
-
-function TaskRow({
-  task,
-  onToggle,
-  onEdit,
-  plannedDate,
-  compact = false,
-  sourceBadge,
-  toggleDisabled = false,
-  toggleBusy = false,
-  dueLabel,
-  latestAction,
-  onReviewConflict,
-  commandDescription,
-}: {
-  task: Task;
-  onToggle: (task: Task) => void;
-  onEdit: (task: Task) => void;
-  plannedDate?: string;
-  compact?: boolean;
-  sourceBadge?: ReactNode;
-  toggleDisabled?: boolean;
-  toggleBusy?: boolean;
-  dueLabel?: string;
-  latestAction?: TaskStatusActionRow;
-  onReviewConflict?: () => void;
-  commandDescription?: string;
-}) {
-  const descriptionId = useId();
-  const createdAt = formatCreatedAt(task.createdAt);
-  const planned = (plannedDate || task.scheduledTime) && !task.completed
-    ? `${plannedDate ? formatDublinDateKey(plannedDate, { weekday: "short", day: "numeric" }) : ""}${task.scheduledTime ? ` ${task.scheduledTime}` : ""}`.trim()
-    : null;
-
-  return (
-    <article className={`task-row${compact ? " task-row--compact" : ""}${task.completed ? " task-row--done" : ""}`}>
-      <button
-        className={`task-check task-check--${areaClass(task.area)}${task.completed ? " task-check--done" : ""}`}
-        type="button"
-        onClick={() => onToggle(task)}
-        disabled={toggleDisabled || toggleBusy}
-        aria-busy={toggleBusy || undefined}
-        aria-label={`${task.completed ? "Reopen" : "Complete"} ${task.title}`}
-        aria-describedby={descriptionId}
-      >
-        {task.completed ? <Check size={14} strokeWidth={3} /> : <Circle size={16} strokeWidth={2} />}
-      </button>
-      <button className="task-row-main" type="button" onClick={() => onEdit(task)} aria-label={`Open ${task.title}`} aria-describedby={descriptionId}>
-        <span className="task-copy">
-          <strong className={task.completed ? "task-title--done" : undefined}>{task.title}</strong>
-          <span>
-            <i className={`area-dot area-dot--${areaClass(task.area)}`} />
-            {task.area} · {task.duration}
-            {planned ? <em className="task-sync-chip">Planned {planned}{task.scheduledTime ? " on calendar" : " locally"}</em> : null}
-            {task.origin === "inbox" ? <em className="source-chip" title={task.source} aria-label={`From ${task.source ?? "Inbox"}`}>{task.source?.replace(/^Inbox · /, "") ?? "Inbox"}</em> : null}
-            {sourceBadge ?? (task.externalLinks?.some((link) => link.provider === "google_tasks") ? <em className="source-chip">Google linked</em> : task.origin === "migration" ? <em className="source-chip">Imported</em> : null)}
-            {actionStateLabel(latestAction) ? <em className={`task-action-state task-action-state--${latestAction?.state}`}>{actionStateLabel(latestAction)}</em> : null}
-            {!compact && createdAt ? <em className="task-created">Added {createdAt}</em> : null}
-          </span>
-        </span>
-        <time dateTime={task.deadlineDate}>{dueLabel ?? task.due}</time>
-        <ChevronRight className="task-row-arrow" size={15} aria-hidden="true" />
-      </button>
-      <span className="sr-only" id={descriptionId}>{task.area}. {task.duration}. {dueLabel ?? task.due}. {planned ? `Planned ${planned}. ` : ""}{toggleBusy && latestAction ? `Waiting for ${actionSource(latestAction)} confirmation. ` : ""}{commandDescription ?? actionStateLabel(latestAction)}</span>
-      {onReviewConflict ? <button className="secondary-action" type="button" onClick={onReviewConflict} aria-label={`Review source change for ${task.title}`}>Review change</button> : null}
-    </article>
-  );
-}
-
-function HermesTaskRow({ task, area, onAdopt, busy }: { task: HermesTask; area: Area; onAdopt: (task: HermesTask) => void; busy: boolean }) {
-  const updatedAt = formatCreatedAt(task.updatedAt);
-
-  return (
-    <article className={`task-row hermes-task-row${task.status === "done" ? " hermes-task-row--done" : ""}`}>
-      <span className="hermes-task-mark" title="Managed in Hermes" aria-label="Managed in Hermes"><Bot size={16} /></span>
-      <div className="task-copy">
-        <strong className={task.status === "done" ? "task-title--done" : undefined}>{task.title}</strong>
-        <span>
-          <span>{area}</span><em className="source-chip source-chip--hermes">Hermes</em>
-          <em className={`hermes-task-status hermes-task-status--${task.status}`}>{hermesLabels[task.status]}</em>
-          {task.priority > 0 ? <em className="task-created">Priority {task.priority}</em> : null}
-          {task.parentTitle ? <em className="task-created" title={`Part of ${task.parentTitle}`}>Part of {task.parentTitle}</em> : null}
-        </span>
-      </div>
-      <time dateTime={task.updatedAt}>{updatedAt ? `Updated ${updatedAt}` : "Updated"}</time>
-      <button className="mini-action hermes-adopt-action" type="button" disabled={busy} onClick={() => onAdopt(task)}>{busy ? "Preparing…" : "Adopt"}</button>
-    </article>
-  );
-}
-
-function DialogFrame({
-  title,
-  onClose,
-  children,
-  className = "",
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className="overlay"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section className={`editor-dialog ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-        {children}
-      </section>
-    </div>
-  );
-}
-
 type ServerSnapshot = { revision: number; data: PrototypeData };
 type CompletionUndo = { taskId: string; state: ActiveTaskState; reminder?: Reminder };
 
-type DisplayReminder = {
-  id: string;
-  targetId: string;
-  targetType: "task" | "event";
-  title: string;
-  when: string;
-  state: ReminderState;
-  fireAt?: string;
-  firedAt?: string;
-  source: "workspace" | "row" | "hermes";
-};
 type ReviewUndo = { item: InboxItem };
 
 function destinationKey(destination: Pick<TaskDestination, "accountId" | "listId">): string {
   return `${destination.accountId}\u0000${destination.listId}`;
-}
-
-function urlBase64ToArrayBuffer(value: string): ArrayBuffer {
-  const padding = "=".repeat((4 - value.length % 4) % 4);
-  const decoded = window.atob((value + padding).replace(/-/g, "+").replace(/_/g, "/"));
-  const bytes = new Uint8Array(decoded.length);
-  for (let index = 0; index < decoded.length; index += 1) bytes[index] = decoded.charCodeAt(index);
-  return bytes.buffer;
-}
-
-async function saveDevicePushSubscription(subscription: PushSubscription): Promise<void> {
-  const response = await fetch("/api/v1/push/subscriptions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(subscription.toJSON()),
-  });
-  if (!response.ok) throw new Error("Could not save browser subscription");
-}
-
-const allTaskSources = "__all_task_sources__";
-const localTaskSource = "__local_task_source__";
-const hermesTaskSource = "__hermes_task_source__";
-const googleTaskSource = "__google_task_source__";
-const microsoftTaskSource = "__microsoft_task_source__";
-const todoistTaskSource = "__todoist_task_source__";
-const linearTaskSource = "__linear_task_source__";
-const providerTaskSources: string[] = [googleTaskSource, microsoftTaskSource, todoistTaskSource, linearTaskSource];
-const taskSources = [allTaskSources, localTaskSource, hermesTaskSource, googleTaskSource, microsoftTaskSource, todoistTaskSource, linearTaskSource] as const;
-const allTaskCategories = "__all_task_categories__";
-const unclassifiedTaskCategory = "__unclassified_task_category__";
-
-type TaskSource = (typeof taskSources)[number];
-type TaskCategory = typeof allTaskCategories | typeof unclassifiedTaskCategory | Area;
-
-function providerTaskSource(provider: ImportedRecord["provider"]): TaskSource {
-  const sources = { google: googleTaskSource, microsoft: microsoftTaskSource, todoist: todoistTaskSource, linear: linearTaskSource } as const;
-  return sources[provider];
-}
-
-function hermesTaskArea(task: HermesTask, listAreas: Record<string, Area> | undefined): Area {
-  if (task.annotationUpdatedAt) return task.area;
-  if (isUniversityWork(task.source, task.title, task.sourceContainerName)) return "University";
-  if (task.sourceMatchUnique && task.sourceProvider && task.sourceContainerId && task.sourceContainerName) {
-    return areaForList(listAreas, task.sourceProvider, task.sourceContainerId, task.sourceContainerName);
-  }
-  return task.area;
-}
-
-function hermesTaskProjection(task: HermesTask, today: string, effectiveArea = task.area): Task {
-  const completed = task.status === "done";
-  const scheduledTime = task.scheduledAt ? dublinTimeValue(task.scheduledAt) : null;
-  const state: TaskState = completed
-    ? "done"
-    : task.scheduledAt
-      ? "scheduled"
-      : task.status === "blocked" || task.localState === "waiting"
-        ? "waiting"
-        : "up-next";
-  return {
-    id: `hermes:${task.id}`,
-    title: task.title,
-    area: effectiveArea,
-    state,
-    duration: task.duration,
-    ...(task.due === "No deadline" ? providerDue(task.sourceDueOn, today) : { due: task.due }),
-    priority: task.priority >= 4 ? "high" : task.priority >= 2 ? "medium" : "low",
-    completed,
-    scheduledTime,
-    ...(task.scheduledAt ? { scheduledDate: dublinDateKey(new Date(task.scheduledAt)) } : {}),
-    origin: "manual",
-    source: `Hermes · ${task.source}`,
-    createdAt: task.createdAt,
-  };
 }
 
 function App({ initial }: { initial?: ServerSnapshot }) {
@@ -1860,7 +1540,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     setModal({ kind: "event", eventId: event?.id });
   }
 
-  async function queueTaskStatus(task: Task, row: TaskRow) {
+  async function queueTaskStatus(task: Task, row: TaskRecord) {
     const desiredState = task.completed ? "open" : "completed";
     if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".task-row")) statusFocus.current = { taskId: task.id, control: document.activeElement };
     setBusyTaskIds((current) => new Set(current).add(task.id));
