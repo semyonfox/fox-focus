@@ -281,6 +281,34 @@ test('a reply after a cut-off tool call answers the dangling call before the new
   } finally { store.close(); }
 });
 
+test('stored blocks replay unchanged and a damaged one fails only its own thread', async () => {
+  const store = openStore(':memory:');
+  try {
+    const time = clock('2026-11-04T10:00:00.000Z');
+    const resume = async (content: unknown[]) => {
+      const job = createFoxJob(store, 'Plan the gala', time.now().toISOString());
+      await createAgentWorker(store, scriptedClient([{ ...text(''), content }]).client, { now: time.now }).runUntilIdle();
+      store.sendBackJob(job.id, store.getJob(job.id)?.version ?? 0, 'and then?', time.now().toISOString());
+      const resumed = scriptedClient([text('Then this.')]);
+      await createAgentWorker(store, resumed.client, { now: time.now }).runUntilIdle();
+      return { sent: resumed.calls[0]?.messages[1]?.content, job: store.getJob(job.id) };
+    };
+    const supported = [
+      { type: 'thinking', thinking: '', signature: 'sig' },
+      { type: 'redacted_thinking', data: 'opaque' },
+      { type: 'fallback', from: { model: 'a' }, to: { model: 'b' }, trigger: { type: 'refusal', category: null } },
+      { type: 'text', text: 'First this.', citations: null },
+    ];
+    assert.deepEqual((await resume(supported)).sent, supported);
+    for (const damaged of [{ type: 'thinking', thinking: 'no signature' }, { type: 'unheard_of' }, { type: 'tool_use', name: GET_CONTEXT, input: {} }]) {
+      const { sent, job } = await resume([damaged]);
+      assert.equal(sent, undefined);
+      assert.equal(job?.resultKind, 'failed');
+      assert.match(job?.resultNote ?? '', /damaged/);
+    }
+  } finally { store.close(); }
+});
+
 // a typed reply is conversation. Approve completion using the task's status control
 // ADR-0004
 test('an owner reply saying a linked task is finished queues no Google write', async () => {
