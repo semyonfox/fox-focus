@@ -10,6 +10,7 @@ import type {
   HermesTask,
   HermesTaskAnnotationInput,
 } from "../src/hermes-model.ts";
+import { isRecord } from "../src/model.ts";
 import type { Store } from "./store.ts";
 import { openHermesDatabase } from "./hermes-db.ts";
 import { errorFields, log } from "./log.ts";
@@ -252,10 +253,6 @@ export class HermesServiceError extends Error {
     this.status = status;
     this.outcomeUnknown = outcomeUnknown;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function completionResponse(value: unknown, request: HermesCompletionRequest): HermesRemoteCompletionResponse | null {

@@ -198,6 +198,11 @@ export function buildWorkThreads(
       : (second.createdAt < first.createdAt ? -1 : 1));
 }
 
+export function threadTitleFrom(text: string): string {
+  const line = text.trim().split(/\r?\n/)[0]?.replace(/\s+/g, " ") ?? "";
+  return line.length <= 80 ? line || "New thread" : `${line.slice(0, 79)}…`;
+}
+
 export function assistantName(assistant: AssistantId): string {
   return assistant === "fox" ? "Fox" : "Hermes";
 }

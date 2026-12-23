@@ -117,7 +117,7 @@ const TRACKED_TABLES = [
   'api_keys',
 ] as const;
 
-export type TrackedTable = typeof TRACKED_TABLES[number];
+type TrackedTable = typeof TRACKED_TABLES[number];
 export type TableVersions = { dataVersion: number; tables: Record<TrackedTable, number> };
 
 const trackedDbs = new WeakSet<DatabaseSync>();

@@ -39,6 +39,7 @@ import { deviceAuth } from './session.ts';
 import { canonicalHash } from './row-store.ts';
 import { threadEntries } from './agent-worker.ts';
 import { createMcpHandler } from './mcp.ts';
+import { readJsonBody } from './json-body.ts';
 import { errorFields, log } from './log.ts';
 import { healthPayload, type HealthProbe } from './resilience.ts';
 import {
@@ -262,9 +263,8 @@ export function createApp(
   app.put('/api/v1/briefings/:day', async (c) => {
     const day = c.req.param('day');
     if (!isDateKey(day)) return c.json({ error: 'Invalid briefing day' }, 400);
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isBriefingUpsertInput(body)) return c.json({ error: 'Invalid briefing' }, 400);
     const result = store.upsertBriefing(day, body, now().toISOString());
     if (result.outcome === 'conflict') {
@@ -280,9 +280,8 @@ export function createApp(
     if (!proposalKey || proposalKey.length > 200 || /[\r\n]/.test(proposalKey)) {
       return c.json({ error: 'Invalid proposal key' }, 400);
     }
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isHermesInboxUpsertInput(body)) return c.json({ error: 'Invalid Inbox upsert' }, 400);
     const input = {
       ...normalizeInboxProposalContext(body),
@@ -367,9 +366,8 @@ export function createApp(
     if (!id || id.length > 200 || !claimId || claimId.length > 200) {
       return c.json({ error: 'A valid request and claim ID are required' }, 400);
     }
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (isJobResultInput(body)) {
       const result = store.postJobResult(id, claimId, body, now().toISOString(), JOB_LEASE_MILLISECONDS);
       if (result.outcome === 'not_found') return c.json({ error: 'Request not found' }, 404);
@@ -404,9 +402,8 @@ export function createApp(
     ? serveCachedJson(c, destCache, `dest:${store.dbStamp()}`, () => mapTaskDestinations(integrations.listGoogleTaskDestinations()))
     : c.json({ error: 'Google Tasks is not configured' }, 503));
   app.post('/api/v1/tasks', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isTaskCreateInput(body)) return c.json({ error: 'Invalid task create request' }, 400);
     if (!integrations) return c.json({ error: 'Google Tasks is not configured' }, 503);
     const catalogue = integrations.listGoogleTaskDestinations();
@@ -439,6 +436,16 @@ export function createApp(
     return c.json({ task: result.task, plan: result.plan, action: result.action, inbox: result.inbox, reminder: result.reminder },
       result.outcome === 'queued' ? 202 : 200);
   });
+  function previewTaskMigration(at: string) {
+    const catalogue = integrations?.listGoogleTaskDestinations() ?? {
+      accountId: null,
+      connectionGeneration: null,
+      destinations: [],
+      fallbackListId: null,
+    };
+    const feed = hermes?.feed() ?? { state: 'unavailable' as const, checkedAt: at, board: null };
+    return buildTaskMigrationPreview(store, catalogue, feed, at);
+  }
   app.get('/api/v1/task-migrations', (c) => {
     const migrations = store.listTaskMigrationRuns(20)
       .map(({ migrationId }) => summarizeTaskMigration(store.migrationActions(migrationId), migrationId));
@@ -446,19 +453,11 @@ export function createApp(
   });
   app.get('/api/v1/task-migrations/preview', (c) => {
     const generatedAt = now().toISOString();
-    const catalogue = integrations?.listGoogleTaskDestinations() ?? {
-      accountId: null,
-      connectionGeneration: null,
-      destinations: [],
-      fallbackListId: null,
-    };
-    const feed = hermes?.feed() ?? { state: 'unavailable' as const, checkedAt: generatedAt, board: null };
-    return c.json({ preview: buildTaskMigrationPreview(store, catalogue, feed, generatedAt) });
+    return c.json({ preview: previewTaskMigration(generatedAt) });
   });
   app.post('/api/v1/task-migrations/approve', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isTaskMigrationApprovalInput(body)) return c.json({ error: 'Invalid task migration approval' }, 400);
     const migrationId = migrationIdForIdempotencyKey(body.idempotencyKey);
     const existingActions = store.migrationActions(migrationId);
@@ -473,14 +472,7 @@ export function createApp(
           }, 409);
     }
     const approvedAt = now().toISOString();
-    const catalogue = integrations?.listGoogleTaskDestinations() ?? {
-      accountId: null,
-      connectionGeneration: null,
-      destinations: [],
-      fallbackListId: null,
-    };
-    const feed = hermes?.feed() ?? { state: 'unavailable' as const, checkedAt: approvedAt, board: null };
-    const preview = buildTaskMigrationPreview(store, catalogue, feed, approvedAt);
+    const preview = previewTaskMigration(approvedAt);
     if (preview.hash !== body.previewHash || preview.blockers.length > 0 || preview.items.length === 0) {
       return c.json({ error: 'Task migration sources changed or no eligible tasks remain. Review a new preview.', preview }, 409);
     }
@@ -506,9 +498,8 @@ export function createApp(
     return c.json({ migration: summarizeTaskMigration(actions, migrationId) });
   });
   app.put('/api/v1/tasks/:taskId/plan', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isTaskPlanInput(body)) return c.json({ error: 'Invalid task plan' }, 400);
     const current = store.getTaskPlan(c.req.param('taskId'));
     const updated = store.updateTaskPlan(c.req.param('taskId'), body.version, {
@@ -524,9 +515,8 @@ export function createApp(
       : c.json({ error: 'Task not found' }, 404);
   });
   app.post('/api/v1/tasks/:taskId/status', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isTaskStatusInput(body)) return c.json({ error: 'Invalid task status' }, 400);
     const result = store.queueTaskStatusAction(c.req.param('taskId'), body.version, body.state, now().toISOString());
     if (result.outcome === 'not_found') return c.json({ error: 'Task not found' }, 404);
@@ -536,9 +526,8 @@ export function createApp(
     return c.json({ action: result.action, task: result.task }, 202);
   });
   app.post('/api/v1/jobs', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isJobInstruction(body)) return c.json({ error: 'Invalid job' }, 400);
     const assistant = body.assistant ?? 'hermes';
     if (assistant === 'fox' && !options.agentWorker) return c.json({ error: 'Fox is not configured on this server' }, 503);
@@ -566,9 +555,8 @@ export function createApp(
     return c.json({ job, entries: threadEntries(store.listJobMessages(job.id)) });
   });
   app.post('/api/v1/jobs/:id/answer', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isJobAnswerInput(body)) return c.json({ error: 'Invalid answer' }, 400);
     const result = store.answerJob(c.req.param('id'), body.version, body.text, now().toISOString());
     if (result.outcome === 'not_found') return c.json({ error: 'Job not found' }, 404);
@@ -582,9 +570,8 @@ export function createApp(
     return c.json({ job: result.job, update: result.update });
   });
   app.post('/api/v1/jobs/:id/send-back', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isJobSendBackInput(body)) return c.json({ error: 'Invalid send-back note' }, 400);
     const result = store.sendBackJob(c.req.param('id'), body.version, body.text, now().toISOString());
     if (result.outcome === 'not_found') return c.json({ error: 'Job not found' }, 404);
@@ -598,9 +585,8 @@ export function createApp(
     return c.json({ job: result.job, update: result.update });
   });
   app.post('/api/v1/jobs/:id/settle', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isJobSettleInput(body)) return c.json({ error: 'Invalid settlement' }, 400);
     const result = store.settleJob(c.req.param('id'), body.version, body.outcome, now().toISOString());
     if (result.outcome === 'not_found') return c.json({ error: 'Job not found' }, 404);
@@ -609,9 +595,8 @@ export function createApp(
     return c.json({ job: result.job, update: result.update });
   });
   app.post('/api/v1/jobs/:id/snooze', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isJobSnoozeInput(body)) return c.json({ error: 'Invalid snooze' }, 400);
     const result = store.snoozeJob(c.req.param('id'), body.version, body.snoozedUntil, now().toISOString());
     if (result.outcome === 'not_found') return c.json({ error: 'Job not found' }, 404);
@@ -620,9 +605,8 @@ export function createApp(
     return c.json({ job: result.job });
   });
   app.put('/api/v1/inbox-items/:inboxId', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isInboxDecisionInput(body)) return c.json({ error: 'Invalid Inbox decision' }, 400);
     const decisionAt = now().toISOString();
     if (body.state === 'waiting' && (body.snoozedUntil === null || Date.parse(body.snoozedUntil) <= Date.parse(decisionAt))) {
@@ -642,9 +626,8 @@ export function createApp(
       : c.json({ error: 'Inbox item not found' }, 404);
   });
   app.post('/api/v1/inbox-items/:inboxId/drafts', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isRecord(body) || !Number.isSafeInteger(body.version) || typeof body.version !== 'number' || body.version < 1 ||
       !isReplyEnvelope(body.reply)) return c.json({ error: 'Invalid draft revision' }, 400);
     const result = store.appendOwnerDraft(c.req.param('inboxId'), body.version, body.reply, now().toISOString());
@@ -656,11 +639,8 @@ export function createApp(
   });
   app.post('/api/v1/inbox-items/:inboxId/send', async (c) => {
     if (!emailSendEnabled) return c.json({ error: 'Email sending is disabled' }, 503);
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) {
-      return c.json({ error: 'Expected application/json' }, 415);
-    }
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isEmailSendApprovalInput(body)) return c.json({ error: 'Invalid email send approval' }, 400);
     const result = store.queueEmailSendAction(
       c.req.param('inboxId'),
@@ -699,9 +679,8 @@ export function createApp(
     return c.json({ ok: true }, 201);
   });
   app.delete('/api/v1/push/subscriptions', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isRecord(body) || typeof body.endpoint !== 'string' || body.endpoint.length > 4096) {
       return c.json({ error: 'Invalid endpoint' }, 400);
     }
@@ -726,9 +705,8 @@ export function createApp(
   });
   app.put('/api/v1/hermes/tasks/:taskId/annotation', async (c) => {
     if (!hermes) return c.json({ error: 'Hermes is unavailable' }, 503);
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isHermesTaskAnnotationInput(body)) return c.json({ error: 'Invalid task organisation' }, 400);
     if (body.reminderMode !== 'none' && (!body.scheduledAt || !body.reminderFireAt)) {
       return c.json({ error: 'A reminder needs a planned time' }, 400);
@@ -749,9 +727,8 @@ export function createApp(
   });
   app.post('/api/v1/hermes/tasks/:taskId/complete', async (c) => {
     if (!hermes) return c.json({ error: 'Hermes is unavailable' }, 503);
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isHermesCompletionInput(body)) return c.json({ error: 'Invalid completion approval' }, 400);
     const taskId = c.req.param('taskId');
     if (!taskId || taskId.length > 200) return c.json({ error: 'Invalid task ID' }, 400);
@@ -781,9 +758,8 @@ export function createApp(
     return compressJsonResponse(c, taskStatusProjection(snapshot, now().toISOString()));
   });
   app.post('/api/v1/task-proposals', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (
       !isRecord(body) || typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 200 ||
       typeof body.title !== 'string' || body.title.trim().length === 0 || body.title.length > 500 ||
@@ -861,9 +837,8 @@ export function createApp(
   });
   if (options.connections) app.route('/api/v1/connections', options.connections.routes);
   app.post('/api/v1/task-adoptions/preview', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isRecord(body) || (body.source !== 'google' && body.source !== 'microsoft' && body.source !== 'hermes')) {
       return c.json({ error: 'Invalid adoption source' }, 400);
     }
@@ -921,9 +896,8 @@ export function createApp(
     return c.json({ actions: store.listTaskActions(taskId || undefined) });
   });
   app.post('/api/v1/task-actions/preview', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (
       !isRecord(body) || typeof body.taskId !== 'string' || body.taskId.length === 0 || body.taskId.length > 200 ||
       (body.desiredState !== 'open' && body.desiredState !== 'completed') ||
@@ -995,9 +969,8 @@ export function createApp(
     return c.json(result.body, result.status);
   });
   app.put('/api/v1/workspace', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     if (!isRecord(body) || !Number.isSafeInteger(body.revision) || typeof body.revision !== 'number' || body.revision < 0 || !isPrototypeData(body.data)) {
       return c.json({ error: 'Invalid workspace' }, 400);
     }

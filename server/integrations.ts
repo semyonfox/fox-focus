@@ -1,12 +1,20 @@
-import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { areaForList, listAreaKey } from '../src/integration-model.ts';
+import { isRecord, type Area } from '../src/model.ts';
 import { countRecordsFast } from './db-perf.ts';
 import {
-  OAuthSecurityError,
+  callbackUrl,
+  normalizeConfig,
+  providerConfig,
+  type IntegrationConfig,
+  type RuntimeConfig,
+} from './integration-config.ts';
+import { ConnectionChanged, SyncFailure, syncGoogle, syncMicrosoft } from './integration-sync.ts';
+import {
   createOAuthAuthorizationRequest,
   hashOAuthState,
-  isOAuthTokenMasterKey,
   mergeOAuthTokenSets,
+  OAuthSecurityError,
   openOAuthTokenSet,
   openOAuthVerifier,
   parseOAuthCallback,
@@ -16,79 +24,21 @@ import {
   tokenSetFromOAuthResponse,
   type OAuthTokenSet,
 } from './oauth.ts';
+import type { ImportedTask } from './provider-model.ts';
 import {
-  createGoogleTask as insertGoogleTask,
-  listGoogleCalendarEvents,
-  listGoogleCalendars,
-  listGoogleTaskLists,
-  listGoogleTasks,
-  listMicrosoftCalendarView,
-  listMicrosoftCalendars,
-  listMicrosoftTodoLists,
-  listMicrosoftTodoTasks,
   reconcileGoogleTaskCreate as findGoogleTaskCreate,
+  createGoogleTask as insertGoogleTask,
+  listGoogleTaskLists,
   updateGoogleTaskStatus,
-  type GoogleTaskCreateCandidate as ProviderGoogleTaskCreateCandidate,
-  type ImportedCalendar,
-  type ImportedCalendarEvent,
-  type ImportedTask,
-  type ProviderReadFailure,
-  type ProviderReadResult,
+  type GoogleTaskCreateCandidate,
 } from './providers.ts';
-import { areaForList, listAreaKey } from '../src/integration-model.ts';
-import type { Area } from '../src/model.ts';
-import {
-  TASK_ACTION_LEASE_MS,
-  type ConnectionSummary,
-  type ImportedRecord,
-  type Provider,
-  type StoredConnection,
-  type Store,
-  type SyncSummary,
-} from './store.ts';
-// Leave time for response handling and the final SQLite write before recovery.
-const DEFAULT_TASK_ACTION_TIMEOUT_MS = TASK_ACTION_LEASE_MS - 30_000;
-const DEFAULT_PROVIDER_READ_TIMEOUT_MS = 30_000;
-const MAX_PROVIDER_READ_TIMEOUT_MS = 5 * 60_000;
+import type { ConnectionSummary, Provider, Store, StoredConnection, SyncSummary } from './store.ts';
 
-const googleScopes = [
-  'openid',
-  'email',
-  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-  'https://www.googleapis.com/auth/calendar',
-  'https://www.googleapis.com/auth/tasks',
-] as const;
-
-const microsoftScopes = [
-  'offline_access',
-  'Calendars.ReadBasic',
-  'Tasks.Read',
-] as const;
+export { integrationConfigFromEnvironment } from './integration-config.ts';
 
 const providerNames: Record<Provider, string> = {
   google: 'Google',
   microsoft: 'Microsoft',
-};
-
-type ProviderOAuthConfig = {
-  clientId: string;
-  clientSecret: string;
-  authorizationEndpoint: string;
-  tokenEndpoint: string;
-  scopes: readonly string[];
-  additionalAuthorizationParameters: Readonly<Record<string, string>>;
-};
-
-type IntegrationConfig = {
-  appBaseUrl: string;
-  tokenMasterKey: string;
-  providers: Partial<Record<Provider, ProviderOAuthConfig>>;
-  fetch?: typeof fetch;
-  now?: () => Date;
-  syncWindowPastDays?: number;
-  syncWindowFutureDays?: number;
-  providerReadTimeoutMs?: number;
-  taskActionTimeoutMs?: number;
 };
 
 type IntegrationProviderStatus = {
@@ -162,8 +112,6 @@ export type GoogleTaskDestinationCatalogue = {
   fallbackListId: string | null;
 };
 
-export type GoogleTaskCreateCandidate = ProviderGoogleTaskCreateCandidate;
-
 type GoogleTaskCreateWriteResult =
   | { outcome: 'succeeded'; externalId: string; current: GoogleTaskSnapshot }
   | { outcome: 'failed'; notice: string; retryable: boolean }
@@ -173,180 +121,6 @@ type GoogleTaskCreateWriteResult =
 type TokenExchangeResult =
   | { kind: 'ok'; tokens: OAuthTokenSet }
   | { kind: 'failed'; needsReconnect: boolean };
-
-type RuntimeConfig = IntegrationConfig & {
-  fetch: typeof fetch;
-  now: () => Date;
-  syncWindowPastDays: number;
-  syncWindowFutureDays: number;
-  providerReadTimeoutMs: number;
-  taskActionTimeoutMs: number;
-};
-
-class SyncFailure extends Error {
-  readonly needsReconnect: boolean;
-
-  constructor(needsReconnect = false) {
-    super('Provider sync failed');
-    this.name = 'SyncFailure';
-    this.needsReconnect = needsReconnect;
-  }
-}
-
-class ConnectionChanged extends Error {}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function cleanNonEmptyString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
-}
-
-function httpsUrl(value: string): string | null {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && !url.hash && !url.search
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function appBaseUrl(value: string | undefined): string | null {
-  const parsed = value === undefined ? null : httpsUrl(value);
-  if (!parsed) return null;
-  return parsed.endsWith('/') ? parsed.slice(0, -1) : parsed;
-}
-
-function readSecretText(path: string | undefined): string | null {
-  if (!path) return null;
-  try {
-    const value = readFileSync(path, 'utf8').trim();
-    return value || null;
-  } catch {
-    return null;
-  }
-}
-
-function readGoogleWebClient(path: string | undefined): { clientId: string; clientSecret: string } | null {
-  if (!path) return null;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    if (!isRecord(parsed) || !isRecord(parsed.web)) return null;
-    const clientId = cleanNonEmptyString(parsed.web.client_id);
-    const clientSecret = cleanNonEmptyString(parsed.web.client_secret);
-    return clientId && clientSecret ? { clientId, clientSecret } : null;
-  } catch {
-    return null;
-  }
-}
-
-function readMicrosoftClient(path: string | undefined): { clientId: string; clientSecret: string } | null {
-  if (!path) return null;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    if (!isRecord(parsed)) return null;
-    const clientId = cleanNonEmptyString(parsed.clientId ?? parsed.client_id);
-    const clientSecret = cleanNonEmptyString(parsed.clientSecret ?? parsed.client_secret);
-    return clientId && clientSecret ? { clientId, clientSecret } : null;
-  } catch {
-    return null;
-  }
-}
-
-function providerConfigFromEnvironment(
-  environment: NodeJS.ProcessEnv,
-  provider: Provider,
-): ProviderOAuthConfig | null {
-  if (provider === 'google') {
-    const fileClient = readGoogleWebClient(environment.GOOGLE_OAUTH_CLIENT_FILE);
-    const clientId = fileClient?.clientId ?? null;
-    const clientSecret = fileClient?.clientSecret ?? null;
-    if (!clientId || !clientSecret) return null;
-    return {
-      clientId,
-      clientSecret,
-      authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-      tokenEndpoint: 'https://oauth2.googleapis.com/token',
-      scopes: googleScopes,
-      additionalAuthorizationParameters: {
-        access_type: 'offline',
-        // A new connection needs this to reliably receive its own refresh token.
-        prompt: 'consent',
-      },
-    };
-  }
-
-  const fileClient = readMicrosoftClient(environment.MICROSOFT_OAUTH_CLIENT_FILE);
-  const clientId = fileClient?.clientId ?? null;
-  const clientSecret = fileClient?.clientSecret ?? null;
-  if (!clientId || !clientSecret) return null;
-  return {
-    clientId,
-    clientSecret,
-    authorizationEndpoint: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize',
-    tokenEndpoint: 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token',
-    scopes: microsoftScopes,
-    additionalAuthorizationParameters: { prompt: 'select_account' },
-  };
-}
-
-// read only named private files and keep their values out of errors
-// missing credentials leave the corresponding provider unavailable
-export function integrationConfigFromEnvironment(environment: NodeJS.ProcessEnv = process.env): IntegrationConfig | null {
-  const baseUrl = appBaseUrl(environment.APP_BASE_URL);
-  const tokenMasterKey = readSecretText(environment.OAUTH_TOKEN_KEY_FILE);
-  if (!baseUrl || !tokenMasterKey) return null;
-  if (!isOAuthTokenMasterKey(tokenMasterKey)) throw new Error('Invalid OAuth token-encryption key');
-
-  const providers: Partial<Record<Provider, ProviderOAuthConfig>> = {};
-  for (const provider of ['google', 'microsoft'] as const) {
-    const config = providerConfigFromEnvironment(environment, provider);
-    if (config) providers[provider] = config;
-  }
-  return Object.keys(providers).length > 0
-    ? { appBaseUrl: baseUrl, tokenMasterKey, providers }
-    : null;
-}
-
-function normalizeConfig(config: IntegrationConfig): RuntimeConfig {
-  const baseUrl = appBaseUrl(config.appBaseUrl);
-  if (!baseUrl || !isOAuthTokenMasterKey(config.tokenMasterKey)) throw new Error('Invalid integration configuration');
-  const past = config.syncWindowPastDays ?? 14;
-  const future = config.syncWindowFutureDays ?? 90;
-  const providerReadTimeoutMs = config.providerReadTimeoutMs ?? DEFAULT_PROVIDER_READ_TIMEOUT_MS;
-  const taskActionTimeoutMs = config.taskActionTimeoutMs ?? DEFAULT_TASK_ACTION_TIMEOUT_MS;
-  if (!Number.isSafeInteger(past) || past < 0 || past > 366 || !Number.isSafeInteger(future) || future < 1 || future > 366) {
-    throw new Error('Invalid integration sync window');
-  }
-  if (!Number.isSafeInteger(taskActionTimeoutMs) || taskActionTimeoutMs < 1 || taskActionTimeoutMs > DEFAULT_TASK_ACTION_TIMEOUT_MS) {
-    throw new Error('Invalid task action timeout');
-  }
-  if (!Number.isSafeInteger(providerReadTimeoutMs) || providerReadTimeoutMs < 1 || providerReadTimeoutMs > MAX_PROVIDER_READ_TIMEOUT_MS) {
-    throw new Error('Invalid provider read timeout');
-  }
-  return {
-    ...config,
-    appBaseUrl: baseUrl,
-    tokenMasterKey: config.tokenMasterKey,
-    fetch: config.fetch ?? globalThis.fetch,
-    now: config.now ?? (() => new Date()),
-    syncWindowPastDays: past,
-    syncWindowFutureDays: future,
-    providerReadTimeoutMs,
-    taskActionTimeoutMs,
-  };
-}
-
-function callbackUrl(config: RuntimeConfig, provider: Provider): string {
-  return `${config.appBaseUrl}/api/v1/integrations/${provider}/callback`;
-}
-
-function providerConfig(config: RuntimeConfig, provider: Provider): ProviderOAuthConfig | null {
-  return config.providers[provider] ?? null;
-}
 
 function scopesStayWithinRequest(
   provider: Provider,
@@ -489,89 +263,6 @@ function tokenNeedsRefresh(tokens: OAuthTokenSet, now: Date): boolean {
   return !Number.isFinite(expiresAt) || expiresAt <= now.getTime() + 60_000;
 }
 
-function resultRecords<T>(result: ProviderReadResult<{ records: readonly T[] }>): readonly T[] {
-  if (result.status === 'ok') return result.value.records;
-  throw providerReadFailure(result);
-}
-
-function providerReadFailure(failure: ProviderReadFailure): SyncFailure {
-  return new SyncFailure(
-    failure.status === 'reauthorization-required' || failure.status === 'permission-denied',
-  );
-}
-
-function providerClient(config: RuntimeConfig, accessToken: string) {
-  return {
-    accessToken,
-    fetch: config.fetch,
-    signal: AbortSignal.timeout(config.providerReadTimeoutMs),
-  };
-}
-
-function scopeError(failure: ProviderReadFailure): string {
-  return `${failure.operation}: ${failure.status}`;
-}
-
-function eventRecord(
-  provider: Provider,
-  calendar: ImportedCalendar,
-  event: ImportedCalendarEvent,
-): ImportedRecord | null {
-  if (event.state !== 'active') return null;
-  return {
-    provider,
-    kind: 'calendar_event',
-    containerId: calendar.externalId,
-    containerName: calendar.title,
-    externalId: event.externalId,
-    title: event.title,
-    status: 'active',
-    startsAt: event.start.kind === 'instant' ? event.start.value : null,
-    endsAt: event.end.kind === 'instant' ? event.end.value : null,
-    startsOn: event.start.kind === 'date' ? event.start.value : null,
-    endsOn: event.end.kind === 'date' ? event.end.value : null,
-    allDay: event.isAllDay,
-    dueOn: null,
-    completedAt: null,
-    sourceUpdatedAt: event.updatedAt,
-    sourceUrl: null,
-    sourceTimeZone: null,
-  };
-}
-
-function taskRecord(
-  provider: Provider,
-  containerId: string,
-  containerName: string,
-  task: ImportedTask,
-): ImportedRecord | null {
-  if (task.isDeleted) return null;
-  return {
-    provider,
-    kind: 'task',
-    containerId,
-    containerName,
-    externalId: task.externalId,
-    title: task.title,
-    status: task.sourceState,
-    startsAt: null,
-    endsAt: null,
-    startsOn: null,
-    endsOn: null,
-    allDay: false,
-    dueOn: task.dueDate,
-    completedAt: task.completedAt,
-    sourceUpdatedAt: task.updatedAt,
-    sourceVersion: task.version,
-    completionWritable: provider === 'google' && task.completionWritable !== false,
-    notes: task.notes,
-    parentId: task.parentId,
-    position: task.position,
-    sourceUrl: task.sourceUrl,
-    sourceTimeZone: null,
-  };
-}
-
 function googleTaskSnapshot(task: ImportedTask): GoogleTaskSnapshot {
   return {
     title: task.title,
@@ -586,200 +277,6 @@ function googleTaskSnapshot(task: ImportedTask): GoogleTaskSnapshot {
     updatedAt: task.updatedAt,
     completionWritable: task.completionWritable !== false,
   };
-}
-
-function windowFor(config: RuntimeConfig): { timeMin: string; timeMax: string } {
-  const now = config.now().getTime();
-  return {
-    timeMin: new Date(now - config.syncWindowPastDays * 86_400_000).toISOString(),
-    timeMax: new Date(now + config.syncWindowFutureDays * 86_400_000).toISOString(),
-  };
-}
-
-type ScopedSyncResult = {
-  recordCount: number;
-  failures: ProviderReadFailure[];
-};
-
-async function syncGoogle(
-  store: Store,
-  config: RuntimeConfig,
-  accessToken: string,
-  accountId: string,
-  connectionGeneration: string,
-  withTaskScope: <T>(accountId: string, listId: string, work: () => Promise<T>) => Promise<T>,
-): Promise<ScopedSyncResult> {
-  const range = windowFor(config);
-  const failures: ProviderReadFailure[] = [];
-  let recordCount = 0;
-
-  const assertCurrentConnection = () => {
-    const current = store.getConnection('google');
-    if (current?.accountId !== accountId || current.connectionId !== connectionGeneration) throw new ConnectionChanged();
-  };
-  const markFailed = (
-    resourceKind: 'calendar' | 'task-list',
-    containerId: string,
-    containerName: string,
-    failure: ProviderReadFailure,
-  ) => {
-    assertCurrentConnection();
-    const fetchedAt = config.now().toISOString();
-    store.markScopeFailed({
-      provider: 'google',
-      resourceKind,
-      accountId,
-      connectionGeneration,
-      containerId,
-      containerName,
-      coverageFrom: resourceKind === 'calendar' ? range.timeMin : null,
-      coverageTo: resourceKind === 'calendar' ? range.timeMax : null,
-      fetchedAt,
-    }, scopeError(failure));
-  };
-  const markKnownScopesFailed = (
-    resourceKind: 'calendar' | 'task-list',
-    failure: ProviderReadFailure,
-  ) => {
-    for (const state of store.listSyncStates()) {
-      if (
-        state.provider === 'google' && state.resourceKind === resourceKind &&
-        state.accountId === accountId && state.connectionGeneration === connectionGeneration
-      ) markFailed(resourceKind, state.containerId, state.containerName, failure);
-    }
-  };
-
-  const calendarResult = await listGoogleCalendars(providerClient(config, accessToken));
-  if (calendarResult.status !== 'ok') {
-    failures.push(calendarResult);
-    markKnownScopesFailed('calendar', calendarResult);
-  } else {
-    const discovered = new Set(calendarResult.value.records.map(calendar => calendar.externalId));
-    for (const calendar of calendarResult.value.records) {
-      const events = await listGoogleCalendarEvents(providerClient(config, accessToken), {
-        calendarId: calendar.externalId,
-        ...range,
-      });
-      if (events.status !== 'ok') {
-        failures.push(events);
-        markFailed('calendar', calendar.externalId, calendar.title, events);
-        continue;
-      }
-      const records = events.value.events.flatMap(event => {
-        const record = eventRecord('google', calendar, event);
-        return record ? [{ ...record, accountId, connectionGeneration, connectionId: accountId }] : [];
-      });
-      assertCurrentConnection();
-      recordCount += store.publishProviderScope({
-        provider: 'google',
-        resourceKind: 'calendar',
-        accountId,
-        connectionGeneration,
-        containerId: calendar.externalId,
-        containerName: calendar.title,
-        records,
-        coverageFrom: range.timeMin,
-        coverageTo: range.timeMax,
-        fetchedAt: config.now().toISOString(),
-      });
-    }
-    for (const state of store.listSyncStates()) {
-      if (
-        state.provider !== 'google' || state.resourceKind !== 'calendar' ||
-        state.accountId !== accountId || state.connectionGeneration !== connectionGeneration ||
-        discovered.has(state.containerId)
-      ) continue;
-      assertCurrentConnection();
-      store.publishProviderScope({
-        provider: 'google', resourceKind: 'calendar', accountId,
-        connectionGeneration, containerId: state.containerId, containerName: state.containerName,
-        records: [], coverageFrom: range.timeMin, coverageTo: range.timeMax, fetchedAt: config.now().toISOString(),
-      });
-    }
-  }
-
-  const taskListResult = await listGoogleTaskLists(providerClient(config, accessToken));
-  if (taskListResult.status !== 'ok') {
-    failures.push(taskListResult);
-    markKnownScopesFailed('task-list', taskListResult);
-  } else {
-    const discovered = new Set(taskListResult.value.records.map(list => list.externalId));
-    for (const list of taskListResult.value.records) {
-      await withTaskScope(accountId, list.externalId, async () => {
-        const tasks = await listGoogleTasks(providerClient(config, accessToken), { taskListId: list.externalId });
-        if (tasks.status !== 'ok') {
-          failures.push(tasks);
-          markFailed('task-list', list.externalId, list.title, tasks);
-          return;
-        }
-        const records = tasks.value.records.flatMap(task => {
-          const record = taskRecord('google', list.externalId, list.title, task);
-          return record ? [{ ...record, accountId, connectionGeneration, connectionId: accountId }] : [];
-        });
-        assertCurrentConnection();
-        recordCount += store.publishProviderScope({
-          provider: 'google',
-          resourceKind: 'task-list',
-          accountId,
-          connectionGeneration,
-          containerId: list.externalId,
-          containerName: list.title,
-          records,
-          coverageFrom: null,
-          coverageTo: null,
-          fetchedAt: config.now().toISOString(),
-        });
-      });
-    }
-    for (const state of store.listSyncStates()) {
-      if (
-        state.provider !== 'google' || state.resourceKind !== 'task-list' ||
-        state.accountId !== accountId || state.connectionGeneration !== connectionGeneration ||
-        discovered.has(state.containerId)
-      ) continue;
-      await withTaskScope(accountId, state.containerId, async () => {
-        assertCurrentConnection();
-        store.publishProviderScope({
-          provider: 'google', resourceKind: 'task-list', accountId,
-          connectionGeneration, containerId: state.containerId, containerName: state.containerName,
-          records: [], coverageFrom: null, coverageTo: null, fetchedAt: config.now().toISOString(),
-        });
-        store.retireProviderScope({
-          provider: 'google', resourceKind: 'task-list', accountId,
-          connectionGeneration, containerId: state.containerId,
-        });
-      });
-    }
-  }
-
-  return { recordCount, failures };
-}
-
-async function syncMicrosoft(config: RuntimeConfig, accessToken: string): Promise<ImportedRecord[]> {
-  const calendars = resultRecords(await listMicrosoftCalendars(providerClient(config, accessToken)));
-  const taskLists = resultRecords(await listMicrosoftTodoLists(providerClient(config, accessToken)));
-  const range = windowFor(config);
-  const records: ImportedRecord[] = [];
-
-  for (const calendar of calendars) {
-    const events = resultRecords(await listMicrosoftCalendarView(providerClient(config, accessToken), {
-      calendarId: calendar.externalId,
-      startDateTime: range.timeMin,
-      endDateTime: range.timeMax,
-    }));
-    for (const event of events) {
-      const record = eventRecord('microsoft', calendar, event);
-      if (record) records.push(record);
-    }
-  }
-  for (const list of taskLists) {
-    const tasks = resultRecords(await listMicrosoftTodoTasks(providerClient(config, accessToken), { taskListId: list.externalId }));
-    for (const task of tasks) {
-      const record = taskRecord('microsoft', list.externalId, list.title, task);
-      if (record) records.push(record);
-    }
-  }
-  return records;
 }
 
 export type IntegrationService = {

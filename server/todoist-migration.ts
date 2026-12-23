@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { dublinDateKey } from '../src/calendar-time.ts';
 import { hermesDueOn, isTask } from '../src/model.ts';
 import { rollbackOpenTransaction } from './db-perf.ts';
+import { readJsonBody } from './json-body.ts';
 import { reportFailure } from './sentry.ts';
 import type { Store } from './store.ts';
 import {
@@ -13,7 +14,7 @@ import {
 
 type Source = 'google' | 'fox-focus' | 'hermes';
 type SourceTask = { sourceKey: string; source: Source; title: string; notes: string; dueOn: string | null; listName: string };
-export type MigrationItem = SourceTask & { projectName: string; createProject: boolean };
+type MigrationItem = SourceTask & { projectName: string; createProject: boolean };
 type Skipped = { sourceKey: string; source: Source; title: string; reason: string };
 export type MigrationPreview = { generatedAt: string; items: MigrationItem[]; skipped: Skipped[]; hash: string };
 type ItemState = 'queued' | 'succeeded' | 'failed' | 'unknown';
@@ -103,7 +104,7 @@ export function planMigration(sources: readonly SourceTask[], projects: readonly
   return { generatedAt, items, skipped, hash };
 }
 
-export function approvalText(preview: MigrationPreview): string {
+function approvalText(preview: MigrationPreview): string {
   return preview.items.map(item =>
     `Create "${item.title}" in Todoist project "${item.projectName}"${item.createProject ? ' (new project)' : ''}` +
     `${item.dueOn ? `, due ${item.dueOn}` : ''}${item.notes ? ', with its notes' : ''}. From ${item.source}: ${item.listName}. The original is left as it is.`,
@@ -246,9 +247,8 @@ export function createTodoistMigration(store: Store, input: {
     return typeof result === 'string' ? c.json({ error: result }, 409) : c.json({ preview: result, approvalText: approvalText(result) });
   });
   routes.post('/approve', async (c) => {
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     const hash = typeof body === 'object' && body !== null && 'hash' in body && typeof body.hash === 'string' ? body.hash : '';
     const result = await approve(hash);
     return result.ok ? c.json({ migration: status() }, 202) : c.json({ error: result.error }, 409);
@@ -257,5 +257,3 @@ export function createTodoistMigration(store: Store, input: {
 
   return { preview, approve, status, run, routes };
 }
-
-export type TodoistMigration = ReturnType<typeof createTodoistMigration>;

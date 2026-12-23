@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
+import { readJsonBody } from './json-body.ts';
 import { verifyLinearToken } from './linear.ts';
 import { createLinearStore, type LinearService } from './linear-sync.ts';
 import { createSessionStore } from './session.ts';
@@ -14,7 +15,7 @@ import { dbVersionStamp, prepareCached } from './db-perf.ts';
 export type ApiProvider = 'todoist' | 'linear';
 const API_PROVIDERS: readonly ApiProvider[] = ['todoist', 'linear'];
 
-export type ConnectionSummary = {
+type ConnectionSummary = {
   provider: ApiProvider;
   connected: boolean;
   // a mounted file or variable wins over a key saved from the UI and cannot be replaced there
@@ -54,7 +55,7 @@ function ensureApiKeysTable(db: DatabaseSync): void {
 }
 
 // AES-256-GCM under the OAuth token key, bound to the provider so a stored key cannot be swapped between rows
-export function createApiKeyStore(db: DatabaseSync, keyText: string | null, environment: NodeJS.ProcessEnv = process.env) {
+function createApiKeyStore(db: DatabaseSync, keyText: string | null, environment: NodeJS.ProcessEnv = process.env) {
   ensureApiKeysTable(db);
   const key = masterKey(keyText);
   const fromEnvironment = Object.fromEntries(API_PROVIDERS.map(provider =>
@@ -157,9 +158,8 @@ export function createConnections(keys: ApiKeyStore, services: { todoist: Todois
     const provider = c.req.param('provider');
     if (!isProvider(provider)) return c.json({ error: 'Unknown provider' }, 404);
     if (!keys.summary(provider).canSave) return c.json({ error: 'This connection is managed by the server configuration' }, 409);
-    if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid JSON' }, 400); }
+    const body = await readJsonBody(c);
+    if (body instanceof Response) return body;
     const token = typeof body === 'object' && body !== null && 'token' in body && typeof body.token === 'string' ? body.token.trim() : '';
     if (token.length < 8 || token.length > 512 || /\s/.test(token)) return c.json({ error: 'Paste the whole key' }, 400);
     const verified = await verify(provider, token);

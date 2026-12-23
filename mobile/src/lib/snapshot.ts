@@ -12,6 +12,7 @@ import {
   type TaskPlanRow,
   type TaskRow,
 } from "@shared/row-model";
+import { isTaskBinding } from "@shared/row-client";
 import type { CalendarSource, Rows } from "./api";
 import type { TaskDestination } from "@shared/inbox-client";
 
@@ -20,7 +21,7 @@ const secretKeys = new Set([
 ]);
 const snapshotLimit = 2_000_000;
 
-export function normalizeBaseUrl(baseUrl: string): string {
+function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, "");
 }
 
@@ -38,7 +39,7 @@ function fnv1a64(text: string): string {
   return hash.toString(16).padStart(16, "0");
 }
 
-export function stripSecrets(value: unknown): unknown {
+function stripSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripSecrets);
   if (!isRecord(value)) return value;
   const out: Record<string, unknown> = {};
@@ -92,20 +93,6 @@ function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
-function isBinding(value: unknown): value is TaskRow["binding"] {
-  if (!isRecord(value)) return false;
-  if (value.kind === "legacy") return isRecord(value.source);
-  if (value.kind === "pending") {
-    return isRecord(value.destination) && typeof value.destination.accountId === "string" &&
-      typeof value.destination.listId === "string" && typeof value.createActionId === "string";
-  }
-  if (value.kind === "google" || value.kind === "todoist") {
-    return isRecord(value.ref) && typeof value.ref.accountId === "string" &&
-      typeof value.ref.listId === "string" && typeof value.ref.externalId === "string";
-  }
-  return false;
-}
-
 function isObserved(value: unknown): value is NonNullable<TaskRow["observed"]> {
   return isRecord(value) && typeof value.title === "string" && (value.status === "open" || value.status === "completed") &&
     isStringOrNull(value.completedAt) && isStringOrNull(value.doOn) && isStringOrNull(value.notes) &&
@@ -114,7 +101,7 @@ function isObserved(value: unknown): value is NonNullable<TaskRow["observed"]> {
 }
 
 function isTaskRow(value: unknown): value is TaskRow {
-  return isRecord(value) && typeof value.id === "string" && typeof value.version === "number" && isBinding(value.binding) &&
+  return isRecord(value) && typeof value.id === "string" && typeof value.version === "number" && isTaskBinding(value.binding) &&
     (value.observed === null || isObserved(value.observed)) && isStringOrNull(value.unavailableAt) &&
     typeof value.intentVersion === "number" && isStringOrNull(value.originInboxId) &&
     typeof value.createdAt === "string" && typeof value.updatedAt === "string";

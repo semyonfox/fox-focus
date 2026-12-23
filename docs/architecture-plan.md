@@ -1,14 +1,16 @@
 # Fox Focus architecture
 
-Status: implementation contract, updated 4 December 2026. The task migration is built and fixture-tested but has not been run against live data.
+Status: implementation contract, updated 23 December 2026. The task migration is built and fixture-tested but has not been run against live data.
 
-Fox Focus is a private, single-owner task and time app. Google Tasks is the task home. Fox Focus adds local planning, a small daily view, a work Inbox, reminders, and read-only calendar context.
+Fox Focus is a private, single-owner task and time app. Google Tasks and Todoist hold the tasks. Fox Focus adds local planning, a small daily view, a work Inbox, reminders, and read-only calendar context.
 
 ## Ownership
 
 | Record | Authority | Fox Focus responsibility |
 | --- | --- | --- |
-| Task content, list, completion, and do-on date | Google Tasks | Cache and owner-approved create or status commands |
+| Google task content, list, completion, and do-on date | Google Tasks | Cache and owner-approved create or status commands |
+| Todoist task content, project, completion, and due date | Todoist | Cache, owner-approved status commands, and approved migration creates |
+| Linear issue | Linear | Read-only context |
 | Pending task creation | Fox Focus action | Show the command until Google identity is confirmed |
 | Priority, waiting, deadline, plan, and reminder | Fox Focus | Store local fields against the stable task ID |
 | Google Calendar event | Google Calendar | Read-only context with scope freshness |
@@ -29,7 +31,7 @@ Area is not copied into each task row. Fox Focus derives it from the Google list
 The browser has five views.
 
 - Today shows the current calendar context, a short task list, deadlines, and a collapsed briefing card.
-- Tasks shows all current and completed tasks. The checkbox completes or reopens a Google task.
+- Tasks shows all current and completed tasks as boards or one list. The checkbox completes or reopens a Google or Todoist task.
 - Calendar shows read-only provider events and existing local time blocks.
 - Inbox is a T3 Code-style thread list, newest first, with collapsed Snoozed, Settled and Likely noise shelves and a board toggle.
 - Assistants shows conversations, routines and permissions for Fox and Hermes.
@@ -40,7 +42,7 @@ Inbox detail shows the selected item or job, its draft where relevant, its updat
 
 ## Storage
 
-SQLite stores mutable records as rows rather than rewriting the whole workspace document. `server/store.ts` defines the tables. Task plans, drafts, actions, jobs, reminders and briefings are versioned rows, and drafts, approved commands, job updates and change snapshots are immutable.
+SQLite stores mutable records as rows rather than rewriting the whole workspace document. `server/row-schema.ts` defines the row tables and `server/store-schema.ts` defines the provider, OAuth, push and compatibility tables. `server/store.ts` opens the database and combines the row functions in the `store-*.ts` and `row-*.ts` files, one file per feature. Task plans, drafts, actions, jobs, reminders and briefings are versioned rows, and drafts, approved commands, job updates and change snapshots are immutable.
 
 The row tables are `STRICT` and use foreign keys and checks. Domain mutations commit with immutable change snapshots; freshness is held separately in `sync_state`. Provider records, OAuth state, push subscriptions, and compatibility records remain in their existing tables. The legacy workspace document remains only for data that has not moved, including local calendar blocks and compatibility flows. Task and Inbox routes no longer rewrite it.
 
@@ -137,7 +139,8 @@ Keep the Hermes mirror, annotations, completion bridge, and `fox-focus-sync` plu
 
 ## Hard limits
 
-- No provider delete, Google move or clear, calendar write, Microsoft write, Canvas submit, or direct Gmail access.
+- No provider delete, Google move or clear, calendar write, Microsoft or Linear write, Canvas submit, or direct Gmail access.
+- No Todoist write other than an approved complete, reopen or migration create.
 - No assistant approval of an owner decision. Fox settles only its own thread, and only on the owner's word.
 - No SQLite write to the Hermes database.
 - No raw credentials, tokens, private email bodies, or database dumps in the repository.

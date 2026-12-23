@@ -42,14 +42,14 @@ function utcTimestamp(parts: DublinDateTimeParts): number {
   return date.getTime();
 }
 
-function digitPair(value: string, index: number): number {
+export function digitPair(value: string, index: number): number {
   const tens = value.charCodeAt(index);
   const ones = value.charCodeAt(index + 1);
   if (tens < 48 || tens > 57 || ones < 48 || ones > 57) return -1;
   return (tens - 48) * 10 + (ones - 48);
 }
 
-function validDateParts(year: number, month: number, day: number): boolean {
+export function validDateParts(year: number, month: number, day: number): boolean {
   if (year < 1 || month < 1 || month > 12 || day < 1) return false;
   const leap = month === 2 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   return day <= (leap ? 29 : MONTH_DAYS[month]!);

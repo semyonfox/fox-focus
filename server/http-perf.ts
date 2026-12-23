@@ -70,7 +70,7 @@ export const emptyIntegrationsOverview = {
   records: [],
 };
 
-export type JsonCacheEntry = {
+type JsonCacheEntry = {
   key: string;
   etag: string;
   raw: Buffer;
@@ -83,15 +83,6 @@ export type JsonRouteCache = {
 
 export function createJsonRouteCache(): JsonRouteCache {
   return { current: null };
-}
-
-export type KeyedJsonRouteCache = {
-  maxEntries: number;
-  entries: Map<string, JsonCacheEntry>;
-};
-
-export function createKeyedJsonRouteCache(maxEntries = 16): KeyedJsonRouteCache {
-  return { maxEntries, entries: new Map() };
 }
 
 export type ExpiringJsonRouteCache = {
@@ -113,11 +104,7 @@ export function serveExpiringCachedJson(
   const ifNoneMatch = c.req.header('If-None-Match');
   let entry = cache.entries.get(cacheKey) ?? null;
   if (entry && nowMs < entry.validUntilMs) {
-    if (etagMatches(ifNoneMatch, entry.etag)) {
-      c.header('ETag', entry.etag);
-      c.header('Vary', 'Accept-Encoding');
-      return c.body(null, 304);
-    }
+    if (etagMatches(ifNoneMatch, entry.etag)) return notModified(c, entry.etag);
     return respondFromEntry(c, entry);
   }
   const { payload, validUntilMs } = compute();
@@ -129,11 +116,7 @@ export function serveExpiringCachedJson(
     if (oldest !== undefined) cache.entries.delete(oldest);
   }
   cache.entries.set(cacheKey, entry);
-  if (etagMatches(ifNoneMatch, etag)) {
-    c.header('ETag', etag);
-    c.header('Vary', 'Accept-Encoding');
-    return c.body(null, 304);
-  }
+  if (etagMatches(ifNoneMatch, etag)) return notModified(c, etag);
   return respondFromEntry(c, entry);
 }
 
@@ -174,18 +157,10 @@ export function serveRowsSectionsCached(
   const routeKey = `rows:${dv}:${t.tasks},${t.task_plans},${t.inbox_items},${t.reply_drafts},${t.jobs},${t.job_updates},${t.actions},${t.reminders},${t.briefings},${t.sync_state}`;
   const ifNoneMatch = c.req.header('If-None-Match');
   let entry = cache.route.current?.key === routeKey ? cache.route.current : null;
-  if (entry && etagMatches(ifNoneMatch, entry.etag)) {
-    c.header('ETag', entry.etag);
-    c.header('Vary', 'Accept-Encoding');
-    return c.body(null, 304);
-  }
+  if (entry && etagMatches(ifNoneMatch, entry.etag)) return notModified(c, entry.etag);
   if (!entry) {
     const keyEtag = etagForKey(routeKey);
-    if (ifNoneMatch && etagMatches(ifNoneMatch, keyEtag)) {
-      c.header('ETag', keyEtag);
-      c.header('Vary', 'Accept-Encoding');
-      return c.body(null, 304);
-    }
+    if (ifNoneMatch && etagMatches(ifNoneMatch, keyEtag)) return notModified(c, keyEtag);
     const readPart = (name: keyof Omit<RowsSectionLoaders, 'capabilities'>, ver: number, load: () => unknown): string => {
       const stamp = `${dv}:${ver}`;
       const hit = cache.sections[name];
@@ -222,7 +197,7 @@ export function contextKeyFromVersions(versions: TableVersions, from: string, to
   return `ctx:${versions.dataVersion}:${from}:${to}:${t.tasks},${t.task_plans},${t.inbox_items},${t.reply_drafts},${t.jobs},${t.job_updates},${t.actions},${t.briefings},${t.sync_state},${t.provider_records},${t.workspace},${t.todoist_tasks}`;
 }
 
-export function earliestInboxExpiryMs(items: readonly InboxItem[]): number {
+function earliestInboxExpiryMs(items: readonly InboxItem[]): number {
   let validUntilMs = Infinity;
   for (let i = 0; i < items.length; i += 1) {
     const exp = inboxExpiry(items[i]!);
@@ -293,6 +268,12 @@ function etagMatches(header: string | undefined, etag: string): boolean {
   });
 }
 
+function notModified(c: Context, etag: string): Response {
+  c.header('ETag', etag);
+  c.header('Vary', 'Accept-Encoding');
+  return c.body(null, 304);
+}
+
 function respondFromEntry(c: Context, entry: JsonCacheEntry): Response {
   const encoding = negotiateEncoding(c.req.header('Accept-Encoding'));
   c.header('ETag', entry.etag);
@@ -318,19 +299,11 @@ export function serveCachedJson(
 ): Response {
   const ifNoneMatch = c.req.header('If-None-Match');
   let entry = cacheKey !== null && cache.current?.key === cacheKey ? cache.current : null;
-  if (entry && etagMatches(ifNoneMatch, entry.etag)) {
-    c.header('ETag', entry.etag);
-    c.header('Vary', 'Accept-Encoding');
-    return c.body(null, 304);
-  }
+  if (entry && etagMatches(ifNoneMatch, entry.etag)) return notModified(c, entry.etag);
   if (!entry) {
     if (cacheKey !== null && ifNoneMatch) {
       const keyEtag = etagForKey(cacheKey);
-      if (etagMatches(ifNoneMatch, keyEtag)) {
-        c.header('ETag', keyEtag);
-        c.header('Vary', 'Accept-Encoding');
-        return c.body(null, 304);
-      }
+      if (etagMatches(ifNoneMatch, keyEtag)) return notModified(c, keyEtag);
     }
     const raw = Buffer.from(JSON.stringify(compute()));
     const etag = cacheKey !== null
@@ -338,54 +311,7 @@ export function serveCachedJson(
       : `"${createHash('sha1').update(raw).digest('base64url')}"`;
     entry = { key: cacheKey ?? '', etag, raw, encoded: {} };
     if (cacheKey !== null) cache.current = entry;
-    if (etagMatches(ifNoneMatch, etag)) {
-      c.header('ETag', etag);
-      c.header('Vary', 'Accept-Encoding');
-      return c.body(null, 304);
-    }
-  }
-  return respondFromEntry(c, entry);
-}
-
-export function serveKeyedCachedJson(
-  c: Context,
-  cache: KeyedJsonRouteCache,
-  cacheKey: string | null,
-  compute: () => unknown,
-): Response {
-  const ifNoneMatch = c.req.header('If-None-Match');
-  let entry = cacheKey !== null ? cache.entries.get(cacheKey) ?? null : null;
-  if (entry && etagMatches(ifNoneMatch, entry.etag)) {
-    c.header('ETag', entry.etag);
-    c.header('Vary', 'Accept-Encoding');
-    return c.body(null, 304);
-  }
-  if (!entry) {
-    if (cacheKey !== null && ifNoneMatch) {
-      const keyEtag = etagForKey(cacheKey);
-      if (etagMatches(ifNoneMatch, keyEtag)) {
-        c.header('ETag', keyEtag);
-        c.header('Vary', 'Accept-Encoding');
-        return c.body(null, 304);
-      }
-    }
-    const raw = Buffer.from(JSON.stringify(compute()));
-    const etag = cacheKey !== null
-      ? etagForKey(cacheKey)
-      : `"${createHash('sha1').update(raw).digest('base64url')}"`;
-    entry = { key: cacheKey ?? '', etag, raw, encoded: {} };
-    if (cacheKey !== null) {
-      if (cache.entries.size >= cache.maxEntries) {
-        const oldest = cache.entries.keys().next().value;
-        if (oldest !== undefined) cache.entries.delete(oldest);
-      }
-      cache.entries.set(cacheKey, entry);
-    }
-    if (etagMatches(ifNoneMatch, etag)) {
-      c.header('ETag', etag);
-      c.header('Vary', 'Accept-Encoding');
-      return c.body(null, 304);
-    }
+    if (etagMatches(ifNoneMatch, etag)) return notModified(c, etag);
   }
   return respondFromEntry(c, entry);
 }
