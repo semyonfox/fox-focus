@@ -76,7 +76,7 @@ Removing the container does not remove the named volume. Remove that volume only
 
 ### Build from source
 
-Fox Focus needs Node 24 and pnpm 11.
+Fox Focus needs Node 24 and pnpm 12.
 
 ```bash
 corepack enable
