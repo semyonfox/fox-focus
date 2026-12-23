@@ -14,6 +14,7 @@ The first startup creates a random password at `/data/workspace-password` with m
 - `/app` redirects to `/` for older bookmarks.
 - All application-data APIs require authentication. Owner routes use Basic authentication; the six Hermes routes also accept the scoped bearer token described below.
 - `/healthz` is public and returns no workspace data.
+- If SQLite cannot roll back a failed write, the server closes the database, `/healthz` returns 503 and the process exits within seconds. The Compose `restart: unless-stopped` policy starts it again, so keep a restart policy if you run it another way.
 
 ## Hermes task mirror
 

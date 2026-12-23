@@ -341,4 +341,10 @@ const runBackup = () => {
 };
 later(60_000, runBackup);
 repeat(24 * 60 * 60_000, runBackup);
+// a failed rollback closes the connection. exit so the restart policy brings up a clean one
+repeat(5_000, () => {
+  if (shutdown.started() || store.ping()) return;
+  log('error', 'database connection lost, shutting down');
+  void shutdown.shutdown();
+});
 shutdown.install();

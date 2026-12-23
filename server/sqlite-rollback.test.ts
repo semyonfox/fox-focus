@@ -28,12 +28,11 @@ test('an open transaction rolls back and leaves the connection idle', () => {
   db.close();
 });
 
-test('a rollback that fails while a transaction is open keeps the original error', () => {
-  const db = {
-    get isTransaction() { return true; },
-    exec() { throw new Error('disk I/O error'); },
-  } as unknown as DatabaseSync;
+test('a rollback that fails while a transaction is open keeps the original error and closes the connection', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('BEGIN');
   const original = new Error('write failed');
+  db.exec = () => { throw new Error('disk I/O error'); };
   assert.throws(() => rollbackOpenTransaction(db, original), (error: unknown) => {
     assert.ok(error instanceof AggregateError);
     assert.equal(error.message, 'SQLite rollback failed');
@@ -41,6 +40,7 @@ test('a rollback that fails while a transaction is open keeps the original error
     assert.match(String(error.errors[1]), /disk I\/O error/);
     return true;
   });
+  assert.equal(db.isOpen, false);
 });
 
 test('a closed database does not hide the operation that was in progress', () => {
