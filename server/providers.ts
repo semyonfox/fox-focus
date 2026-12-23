@@ -446,8 +446,6 @@ export async function listGoogleCalendarEvents(
   }, false);
 }
 
-// seed the incremental cursor from a complete snapshot
-// Google rejects time bounds when the cursor is used
 export async function listGoogleCalendarSnapshot(
   client: ProviderReadClient,
   input: GoogleCalendarSnapshotInput,

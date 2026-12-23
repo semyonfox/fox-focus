@@ -168,7 +168,7 @@ export function createHermesRows(db: DatabaseSync, rows: Pick<RowStore, 'migrate
     return { state: 'connected', checkedAt, board };
   }
 
-  // hide frozen Hermes sources once Google Tasks owns their migrated state
+  // hide Hermes cards an approved migration already covers, their Google copy is the live one
   function withoutMigratedHermesTasks(feed: HermesFeed): HermesFeed {
     if (!feed.board || feed.board.tasks.length === 0) return feed;
     const covered = rows.migratedHermesTaskIds(feed.board.slug);

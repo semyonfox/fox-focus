@@ -91,8 +91,8 @@ function migrateProviderRecordIdentity(db: DatabaseSync): void {
   }
 }
 
-// The workspace document is the native task store. Provider records live in
-// normal tables, so an import cannot be edited through the workspace PUT route.
+// provider records stay out of the workspace document, so an import cannot be edited
+// through the workspace PUT route
 // ADR-0003
 export function initializeStore(db: DatabaseSync, initialData: PrototypeData): void {
   const versionRow = db.prepare('PRAGMA user_version').get() as Record<string, unknown> | undefined;

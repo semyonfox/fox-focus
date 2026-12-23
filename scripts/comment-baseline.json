@@ -45,7 +45,7 @@
   "server/oauth.ts": 15,
   "server/provider-model.ts": 4,
   "server/providers.test.ts": 1,
-  "server/providers.ts": 32,
+  "server/providers.ts": 30,
   "server/push.ts": 1,
   "server/row-context.ts": 1,
   "server/row-job-runs.ts": 2,

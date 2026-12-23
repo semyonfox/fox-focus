@@ -8,7 +8,7 @@
   "server/integrations.ts": 40194,
   "server/oauth.ts": 23475,
   "server/providers.test.ts": 40392,
-  "server/providers.ts": 37433,
+  "server/providers.ts": 37323,
   "server/row-store.test.ts": 63133,
   "server/row-store.ts": 32389,
   "server/task-migration.test.ts": 33035,
