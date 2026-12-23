@@ -51,6 +51,7 @@ type WorkInboxProps = {
   openJobComposer: (input: { title: string; inboxId?: string }) => void;
   openTaskComposer: (task?: Task, inboxRow?: InboxItemRow) => void;
   entriesForJob: (job: Job) => ThreadEntry[] | null;
+  threadRetry: (job: Job) => (() => void) | null;
   answerThreadJob: (job: Job, text: string) => void;
   replyThreadJob: (job: Job, text: string) => void;
   settleSelectedJob: (job: Job, outcome: "accepted" | "dropped") => void;
@@ -69,7 +70,7 @@ export function WorkInboxView(props: WorkInboxProps) {
     setSettledOpen, setNoiseOpen, threadSearch, setThreadSearch, workDetailOpen, setWorkDetailOpen, jobReply, setJobReply,
     reviewCount, setRowsRetry, workThreadRefs, workDetailHeadingRef, selectWorkThread, settleThread, snoozeThread,
     canSettleThread, canSnoozeThread, canMutateInboxItem, threadContextLabel, openJobComposer, openTaskComposer,
-    entriesForJob, answerThreadJob, replyThreadJob, settleSelectedJob, moveWorkSelection, sendWorkItem, dismissWorkItem,
+    entriesForJob, threadRetry, answerThreadJob, replyThreadJob, settleSelectedJob, moveWorkSelection, sendWorkItem, dismissWorkItem,
     answerSelectedJob, sendBackSelectedJob,
   } = props;
     const actionItem = selectedWorkThread?.kind === "inbox" ? selectedWorkItem : null;
@@ -134,7 +135,7 @@ export function WorkInboxView(props: WorkInboxProps) {
             onOpen={thread => { setInboxBoard(false); selectWorkThread(thread); }} />
           : threadJob ? <div className="work-thread-detail thread-detail">
             <button className="work-inbox-back" type="button" onClick={() => setWorkDetailOpen(false)}><ChevronLeft size={16} /> Inbox</button>
-            <ThreadView key={threadJob.id} job={threadJob} entries={entriesForJob(threadJob)} busy={workBusyKey !== null}
+            <ThreadView key={threadJob.id} job={threadJob} entries={entriesForJob(threadJob)} onRetry={threadRetry(threadJob)} busy={workBusyKey !== null}
               onAnswer={text => answerThreadJob(threadJob, text)} onReply={text => replyThreadJob(threadJob, text)}
               onSettle={() => settleSelectedJob(threadJob, "accepted")} onSnooze={until => selectedWorkThread && snoozeThread(selectedWorkThread, until)} />
           </div>

@@ -75,6 +75,7 @@
   "src/styles.css": 3,
   "src/task-command-status.ts": 1,
   "src/telemetry.ts": 1,
+  "src/thread-loader.ts": 2,
   "src/todoist-migration-panel.tsx": 1,
   "src/work-threads.ts": 4,
   "src/workspace-rules.ts": 2,

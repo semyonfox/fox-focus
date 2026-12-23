@@ -1,24 +1,29 @@
-import { answerJob, loadJobThread, sendBackJob, settleJob, snoozeJob } from "@shared/inbox-client";
-import type { Job, JobOutcome, ThreadEntry } from "@shared/row-model";
+import { answerJob, sendBackJob, settleJob, snoozeJob } from "@shared/inbox-client";
+import type { Job, JobOutcome } from "@shared/row-model";
+import { createThreadLoader } from "@shared/thread-loader";
 import { assistantName, hermesThreadEntries, jobStateLabel, relativeTime, snoozePresets } from "@shared/work-threads";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { Actions, Button, Chip, Dot, Field, Missing, Panel, Screen, T } from "@/components/ui";
 import { jobThread, taskTitle, threadTone, updatesFor } from "@/lib/derive";
 import { useStore } from "@/lib/store";
 import { colors, radius, space } from "@/lib/theme";
 
-function useFoxEntries(job: Job | undefined): ThreadEntry[] | null {
-  const [loaded, setLoaded] = useState<{ stamp: string; entries: ThreadEntry[] } | null>(null);
-  const stamp = job && job.assistant === "fox" ? `${job.id}:${job.version}:${job.updatedAt}` : null;
+function useFoxThread(job: Job | undefined) {
+  const [loader] = useState(() => createThreadLoader());
+  const threads = useSyncExternalStore(loader.subscribe, loader.threads);
+  const id = job?.assistant === "fox" ? job.id : null;
+  const stamp = job ? `${job.version}:${job.updatedAt}` : null;
   useEffect(() => {
-    if (!stamp || !job) return;
-    let cancelled = false;
-    loadJobThread(job.id).then(entries => { if (!cancelled) setLoaded({ stamp, entries }); }, () => {});
-    return () => { cancelled = true; };
-  }, [stamp]);
-  return loaded && stamp && loaded.stamp.startsWith(`${job?.id}:`) ? loaded.entries : null;
+    loader.sync(id !== null && stamp !== null ? [{ id, stamp }] : []);
+  }, [id, loader, stamp]);
+  useEffect(() => () => loader.sync([]), [loader]);
+  const thread = id === null ? undefined : threads[id];
+  return {
+    entries: thread?.entries ?? null,
+    retry: id !== null && thread?.failed ? () => loader.retry(id) : null,
+  };
 }
 
 export default function JobScreen() {
@@ -28,12 +33,12 @@ export default function JobScreen() {
   const [busy, setBusy] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const job = rows.jobs.find(candidate => candidate.id === id);
-  const foxEntries = useFoxEntries(job);
+  const fox = useFoxThread(job);
   if (!job) return <Missing />;
 
   const hermes = job.assistant === "hermes";
   const name = assistantName(job.assistant);
-  const entries = hermes ? hermesThreadEntries(job, updatesFor(rows, job.id)) : foxEntries;
+  const entries = hermes ? hermesThreadEntries(job, updatesFor(rows, job.id)) : fox.entries;
   const waiting = job.state === "needs_you";
   const working = job.state === "queued" || job.state === "working";
   const lastQuestionSeq = waiting ? entries?.filter(entry => entry.kind === "question").at(-1)?.seq ?? null : null;
@@ -108,7 +113,7 @@ export default function JobScreen() {
         ) : null}
 
         <View style={styles.thread}>
-          {entries === null ? <T size="small" tone="faint">Loading the thread…</T> : null}
+          {entries === null && !fox.retry ? <T size="small" tone="faint">Loading the thread…</T> : null}
           {entries?.map((entry, index) => {
             const key = `${entry.seq}:${index}`;
             if (entry.kind === "activity") return <T key={key} size="small" tone="faint" style={styles.activity}>{entry.text}</T>;
@@ -139,6 +144,12 @@ export default function JobScreen() {
               </View>
             );
           })}
+          {fox.retry ? (
+            <View style={styles.retry}>
+              <T size="small" tone="amber" accessibilityLiveRegion="polite">Could not load the latest messages.</T>
+              <Button label="Retry" tone="quiet" onPress={fox.retry} />
+            </View>
+          ) : null}
           {working ? <T size="small" tone="blue" style={styles.activity}>{job.state === "queued" ? "Queued" : `${name} is working`}</T> : null}
           {job.state === "review" && job.resultKind === "failed" ? <T size="small" tone="amber">{job.resultNote ?? "This run failed."}</T> : null}
         </View>
@@ -170,6 +181,7 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.sm },
   thread: { marginTop: space.lg, gap: space.sm },
   activity: { paddingHorizontal: space.xs },
+  retry: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.xs },
   liveAsk: { borderColor: colors.amber },
   bubble: { borderRadius: radius, padding: space.md, borderWidth: 1, maxWidth: "92%" },
   owner: { alignSelf: "flex-end", backgroundColor: colors.panelMuted, borderColor: colors.line },
