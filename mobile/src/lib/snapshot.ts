@@ -20,7 +20,7 @@ const secretKeys = new Set([
 ]);
 const snapshotLimit = 2_000_000;
 
-export function normalizeBaseUrl(baseUrl: string): string {
+function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, "");
 }
 
@@ -38,7 +38,7 @@ function fnv1a64(text: string): string {
   return hash.toString(16).padStart(16, "0");
 }
 
-export function stripSecrets(value: unknown): unknown {
+function stripSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripSecrets);
   if (!isRecord(value)) return value;
   const out: Record<string, unknown> = {};

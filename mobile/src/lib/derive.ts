@@ -186,7 +186,7 @@ export function calendarFor(rows: Rows, calendar: CalendarSource, today = dublin
 export const isAllDayOn = (entry: CalendarEntry, day: string) =>
   entry.allDay && entry.date <= day && (entry.endDate ? day < entry.endDate : day === entry.date);
 
-export type DaySlot = { entry: CalendarEntry; start: number; end: number };
+type DaySlot = { entry: CalendarEntry; start: number; end: number };
 
 export function timedOn(entries: readonly CalendarEntry[], day: string): DaySlot[] {
   return entries.flatMap(entry => {

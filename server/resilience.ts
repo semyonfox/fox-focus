@@ -18,7 +18,7 @@ import { openDatabase, openReadonlyDatabase } from './store.ts';
 
 export const backgroundProviders = ['todoist', 'linear', 'hermes', 'google', 'microsoft'] as const;
 export type BackgroundProvider = typeof backgroundProviders[number];
-export type GuardPhase = 'closed' | 'open' | 'half-open';
+type GuardPhase = 'closed' | 'open' | 'half-open';
 export type GuardTrigger = 'background' | 'manual';
 
 export type ProviderGuardHealth = {
@@ -54,7 +54,7 @@ function freshSlot(): Slot {
   return { phase: 'closed', consecutiveFailures: 0, epoch: 0, inFlight: null, nextProbeAt: null };
 }
 
-export function isBackgroundProvider(value: string): value is BackgroundProvider {
+function isBackgroundProvider(value: string): value is BackgroundProvider {
   return (backgroundProviders as readonly string[]).includes(value);
 }
 

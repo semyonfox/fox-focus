@@ -1,6 +1,6 @@
 import { isDateKey } from '../src/calendar-time.ts';
 
-export const LINEAR_API_URL = 'https://api.linear.app/graphql';
+const LINEAR_API_URL = 'https://api.linear.app/graphql';
 const MAX_PAGES = 50;
 
 export type LinearClient = { token: string; fetch: typeof fetch; signal?: AbortSignal };

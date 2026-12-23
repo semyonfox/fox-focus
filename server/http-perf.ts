@@ -70,7 +70,7 @@ export const emptyIntegrationsOverview = {
   records: [],
 };
 
-export type JsonCacheEntry = {
+type JsonCacheEntry = {
   key: string;
   etag: string;
   raw: Buffer;
@@ -83,15 +83,6 @@ export type JsonRouteCache = {
 
 export function createJsonRouteCache(): JsonRouteCache {
   return { current: null };
-}
-
-export type KeyedJsonRouteCache = {
-  maxEntries: number;
-  entries: Map<string, JsonCacheEntry>;
-};
-
-export function createKeyedJsonRouteCache(maxEntries = 16): KeyedJsonRouteCache {
-  return { maxEntries, entries: new Map() };
 }
 
 export type ExpiringJsonRouteCache = {
@@ -222,7 +213,7 @@ export function contextKeyFromVersions(versions: TableVersions, from: string, to
   return `ctx:${versions.dataVersion}:${from}:${to}:${t.tasks},${t.task_plans},${t.inbox_items},${t.reply_drafts},${t.jobs},${t.job_updates},${t.actions},${t.briefings},${t.sync_state},${t.provider_records},${t.workspace},${t.todoist_tasks}`;
 }
 
-export function earliestInboxExpiryMs(items: readonly InboxItem[]): number {
+function earliestInboxExpiryMs(items: readonly InboxItem[]): number {
   let validUntilMs = Infinity;
   for (let i = 0; i < items.length; i += 1) {
     const exp = inboxExpiry(items[i]!);
@@ -338,49 +329,6 @@ export function serveCachedJson(
       : `"${createHash('sha1').update(raw).digest('base64url')}"`;
     entry = { key: cacheKey ?? '', etag, raw, encoded: {} };
     if (cacheKey !== null) cache.current = entry;
-    if (etagMatches(ifNoneMatch, etag)) {
-      c.header('ETag', etag);
-      c.header('Vary', 'Accept-Encoding');
-      return c.body(null, 304);
-    }
-  }
-  return respondFromEntry(c, entry);
-}
-
-export function serveKeyedCachedJson(
-  c: Context,
-  cache: KeyedJsonRouteCache,
-  cacheKey: string | null,
-  compute: () => unknown,
-): Response {
-  const ifNoneMatch = c.req.header('If-None-Match');
-  let entry = cacheKey !== null ? cache.entries.get(cacheKey) ?? null : null;
-  if (entry && etagMatches(ifNoneMatch, entry.etag)) {
-    c.header('ETag', entry.etag);
-    c.header('Vary', 'Accept-Encoding');
-    return c.body(null, 304);
-  }
-  if (!entry) {
-    if (cacheKey !== null && ifNoneMatch) {
-      const keyEtag = etagForKey(cacheKey);
-      if (etagMatches(ifNoneMatch, keyEtag)) {
-        c.header('ETag', keyEtag);
-        c.header('Vary', 'Accept-Encoding');
-        return c.body(null, 304);
-      }
-    }
-    const raw = Buffer.from(JSON.stringify(compute()));
-    const etag = cacheKey !== null
-      ? etagForKey(cacheKey)
-      : `"${createHash('sha1').update(raw).digest('base64url')}"`;
-    entry = { key: cacheKey ?? '', etag, raw, encoded: {} };
-    if (cacheKey !== null) {
-      if (cache.entries.size >= cache.maxEntries) {
-        const oldest = cache.entries.keys().next().value;
-        if (oldest !== undefined) cache.entries.delete(oldest);
-      }
-      cache.entries.set(cacheKey, entry);
-    }
     if (etagMatches(ifNoneMatch, etag)) {
       c.header('ETag', etag);
       c.header('Vary', 'Accept-Encoding');

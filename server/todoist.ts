@@ -1,7 +1,7 @@
 import { dublinDateKey, isDateKey } from '../src/calendar-time.ts';
 import { toUtcInstant } from '../src/instant.ts';
 
-export const TODOIST_API_BASE = 'https://api.todoist.com/api/v1';
+const TODOIST_API_BASE = 'https://api.todoist.com/api/v1';
 const PAGE_LIMIT = 200;
 const MAX_PAGES = 100;
 
@@ -15,7 +15,7 @@ export type TodoistFailure = 'unauthorized' | 'not-found' | 'rate-limited' | 'ne
 export type TodoistResult<T> = { ok: true; value: T } | { ok: false; failure: TodoistFailure; status?: number };
 
 export type TodoistProject = { id: string; name: string; inbox: boolean };
-export type TodoistSection = { id: string; projectId: string; name: string };
+type TodoistSection = { id: string; projectId: string; name: string };
 
 export type TodoistTask = {
   id: string;
@@ -86,7 +86,7 @@ export function parseTodoistDue(value: unknown): ParsedDue | null {
   return null;
 }
 
-export function parseTodoistTask(value: unknown): TodoistTask | null {
+function parseTodoistTask(value: unknown): TodoistTask | null {
   if (!isRecord(value) || !isId(value.id) || !isId(value.project_id)) return null;
   const sectionId = nullableId(value.section_id);
   const parentId = nullableId(value.parent_id);

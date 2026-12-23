@@ -14,7 +14,7 @@ import { dbVersionStamp, prepareCached } from './db-perf.ts';
 export type ApiProvider = 'todoist' | 'linear';
 const API_PROVIDERS: readonly ApiProvider[] = ['todoist', 'linear'];
 
-export type ConnectionSummary = {
+type ConnectionSummary = {
   provider: ApiProvider;
   connected: boolean;
   // a mounted file or variable wins over a key saved from the UI and cannot be replaced there
@@ -54,7 +54,7 @@ function ensureApiKeysTable(db: DatabaseSync): void {
 }
 
 // AES-256-GCM under the OAuth token key, bound to the provider so a stored key cannot be swapped between rows
-export function createApiKeyStore(db: DatabaseSync, keyText: string | null, environment: NodeJS.ProcessEnv = process.env) {
+function createApiKeyStore(db: DatabaseSync, keyText: string | null, environment: NodeJS.ProcessEnv = process.env) {
   ensureApiKeysTable(db);
   const key = masterKey(keyText);
   const fromEnvironment = Object.fromEntries(API_PROVIDERS.map(provider =>

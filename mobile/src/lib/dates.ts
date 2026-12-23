@@ -47,7 +47,7 @@ function dublinOffsetMinutes(date: Date): number {
   return Math.round((asUtc - date.getTime()) / 60_000);
 }
 
-export function dublinInstant(key: string, hour: number): string {
+function dublinInstant(key: string, hour: number): string {
   const guess = new Date(`${key}T${pad(hour)}:00:00Z`);
   return new Date(guess.getTime() - dublinOffsetMinutes(guess) * 60_000).toISOString();
 }

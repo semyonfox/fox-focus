@@ -8,11 +8,11 @@ export function isIdempotentGet(method: string | undefined, hasBody: boolean): b
   return name === "GET" || name === "HEAD";
 }
 
-export function isTransientStatus(status: number): boolean {
+function isTransientStatus(status: number): boolean {
   return transientStatuses.has(status);
 }
 
-export function retryDelayMs(attempt: number, random: () => number = Math.random): number {
+function retryDelayMs(attempt: number, random: () => number = Math.random): number {
   const exponential = Math.min(1_600, 200 * 2 ** Math.max(0, attempt - 1));
   return exponential + Math.floor(exponential * 0.25 * Math.min(1, Math.max(0, random())));
 }

@@ -366,7 +366,7 @@ function readDataVersion(db: DatabaseSync): number {
   return typeof row?.[0] === 'number' ? row[0] : 0;
 }
 
-export function hermesSnapshotFingerprint(snapshot: HermesMirrorSnapshot): string {
+function hermesSnapshotFingerprint(snapshot: HermesMirrorSnapshot): string {
   const hash = createHash('sha1');
   const nextState = snapshot.complete ? 'connected' : 'stale';
   hash.update(`${nextState}\0${snapshot.board.slug}\0${snapshot.board.name}\0${snapshot.board.total}\n`);

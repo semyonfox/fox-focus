@@ -28,7 +28,7 @@ import {
   listMicrosoftTodoTasks,
   reconcileGoogleTaskCreate as findGoogleTaskCreate,
   updateGoogleTaskStatus,
-  type GoogleTaskCreateCandidate as ProviderGoogleTaskCreateCandidate,
+  type GoogleTaskCreateCandidate,
   type ImportedCalendar,
   type ImportedCalendarEvent,
   type ImportedTask,
@@ -161,8 +161,6 @@ export type GoogleTaskDestinationCatalogue = {
   destinations: GoogleTaskDestination[];
   fallbackListId: string | null;
 };
-
-export type GoogleTaskCreateCandidate = ProviderGoogleTaskCreateCandidate;
 
 type GoogleTaskCreateWriteResult =
   | { outcome: 'succeeded'; externalId: string; current: GoogleTaskSnapshot }

@@ -4634,7 +4634,6 @@ export function createRowStore(db: DatabaseSync) {
     getJob,
     listJobUpdates,
     listReminders,
-    getBriefing,
     listBriefings,
     upsertBriefing,
     listSyncStates,

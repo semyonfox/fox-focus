@@ -103,7 +103,7 @@ export const emptyRows: Rows = {
   tasks: [], taskPlans: [], destinations: [], listNames: {}, failedScopes: [], taskRecords: [],
 };
 
-export function errorText(value: unknown): string | null {
+function errorText(value: unknown): string | null {
   return typeof value === "object" && value !== null && typeof (value as { error?: unknown }).error === "string"
     ? (value as { error: string }).error
     : null;

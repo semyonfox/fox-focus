@@ -967,23 +967,6 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     }
   }
 
-  function clearProviderRecords(provider: Provider): void {
-    const now = new Date().toISOString();
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare('DELETE FROM provider_records WHERE provider=?').run(provider);
-      db.prepare(`INSERT INTO provider_sync_state (provider, state, started_at, completed_at, record_count, last_error)
-        VALUES (?, 'idle', NULL, ?, 0, NULL)
-        ON CONFLICT(provider) DO UPDATE SET
-          state='idle', started_at=NULL, completed_at=excluded.completed_at, record_count=0, last_error=NULL`)
-        .run(provider, now);
-      db.exec('COMMIT');
-    } catch (error) {
-      rollbackOpenTransaction(db, error);
-      throw error;
-    }
-  }
-
   function listProviderRecords(limit = 1000, kind?: ProviderRecordKind): StoredRecord[] {
     return listProviderRecordsFast<StoredRecord>(db, limit, kind);
   }
@@ -1670,7 +1653,6 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     setSyncState,
     retireProviderScope,
     replaceProviderRecords,
-    clearProviderRecords,
     listProviderRecords,
     listProviderRecordsForAccount,
     replaceHermesTasks,

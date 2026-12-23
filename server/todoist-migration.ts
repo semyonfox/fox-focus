@@ -13,7 +13,7 @@ import {
 
 type Source = 'google' | 'fox-focus' | 'hermes';
 type SourceTask = { sourceKey: string; source: Source; title: string; notes: string; dueOn: string | null; listName: string };
-export type MigrationItem = SourceTask & { projectName: string; createProject: boolean };
+type MigrationItem = SourceTask & { projectName: string; createProject: boolean };
 type Skipped = { sourceKey: string; source: Source; title: string; reason: string };
 export type MigrationPreview = { generatedAt: string; items: MigrationItem[]; skipped: Skipped[]; hash: string };
 type ItemState = 'queued' | 'succeeded' | 'failed' | 'unknown';
@@ -103,7 +103,7 @@ export function planMigration(sources: readonly SourceTask[], projects: readonly
   return { generatedAt, items, skipped, hash };
 }
 
-export function approvalText(preview: MigrationPreview): string {
+function approvalText(preview: MigrationPreview): string {
   return preview.items.map(item =>
     `Create "${item.title}" in Todoist project "${item.projectName}"${item.createProject ? ' (new project)' : ''}` +
     `${item.dueOn ? `, due ${item.dueOn}` : ''}${item.notes ? ', with its notes' : ''}. From ${item.source}: ${item.listName}. The original is left as it is.`,
@@ -257,5 +257,3 @@ export function createTodoistMigration(store: Store, input: {
 
   return { preview, approve, status, run, routes };
 }
-
-export type TodoistMigration = ReturnType<typeof createTodoistMigration>;

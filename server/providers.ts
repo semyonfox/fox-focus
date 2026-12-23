@@ -10,7 +10,7 @@ const MICROSOFT_GRAPH_API = "https://graph.microsoft.com/v1.0";
 const MICROSOFT_DUBLIN_TIME_ZONE = "GMT Standard Time";
 const MAX_PAGES_PER_READ = 1_000;
 
-export type Provider = "google" | "microsoft";
+type Provider = "google" | "microsoft";
 
 type ProviderOperation =
   | "google.calendar-list"
