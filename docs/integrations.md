@@ -111,7 +111,7 @@ Every 15 minutes, on its own timer, and from the connection drawer's Refresh but
 
 A snapshot is published in one transaction, only when every page arrives and every task parses. A failure keeps the previous rows and shows the error in the drawer. It never touches Google or Microsoft data, because Todoist has its own timer and freshness record.
 
-A task in neither the active nor the completed snapshot was deleted, moved to another account, or finished more than 30 days ago. Its row and plan stay, marked unavailable. Switching to a token for another Todoist account marks every row from the old account unavailable.
+A task in neither the active nor the completed snapshot was deleted, moved to another account, or finished more than 30 days ago. Its row and plan stay, marked unavailable. It leaves the open lists, and a completed one stays in Done. Switching to a token for another Todoist account marks every row from the old account unavailable.
 
 ### Complete and reopen
 

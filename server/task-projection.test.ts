@@ -121,6 +121,12 @@ test("Todoist rows and inbox-created rows keep their source, and a missing row d
   assert.equal(rowTaskProjection(row({ observed: null }), undefined, undefined, "Personal", today), null);
 });
 
+test("a task deleted at its provider leaves the open list but stays in history when completed", () => {
+  assert.equal(rowTaskProjection(row({ unavailableAt: instant }), undefined, undefined, "Personal", today), null);
+  const finished = row({ unavailableAt: instant, observed: observed({ status: "completed", completedAt: instant }) });
+  assert.equal(rowTaskProjection(finished, undefined, undefined, "Personal", today)?.completed, true);
+});
+
 test("a pending create shows the approved fields and stays manual until a legacy row says otherwise", () => {
   const create: TaskCreateActionRow = {
     id: "action-1", version: 1,

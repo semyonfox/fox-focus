@@ -65,6 +65,8 @@ export function rowTaskProjection(
       ...(plan?.deadlineOn ? { deadlineDate: plan.deadlineOn } : {}),
     };
   }
+  // a task deleted at its provider keeps its row and plan, but it is no longer open work
+  if (row.unavailableAt && row.observed?.status !== "completed") return null;
   if (!row.observed) return legacyTask ? { ...legacyTask, area: localTaskArea(legacyTask) } : null;
 
   const completed = row.observed.status === "completed";
