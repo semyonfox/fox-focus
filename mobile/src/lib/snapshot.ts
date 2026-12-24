@@ -19,7 +19,6 @@ import type { TaskDestination } from "@shared/inbox-client";
 const secretKeys = new Set([
   "password", "secret", "accesstoken", "refreshtoken", "authorization", "apikey", "api_key", "clientsecret", "client_secret",
 ]);
-const snapshotLimit = 2_000_000;
 
 function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, "");
@@ -68,7 +67,7 @@ export function serializeSnapshot(input: { cacheKey: string; savedAt: string; ro
 }
 
 export function parseSnapshot(raw: string, expectedKey: string): CachedWorkspace | null {
-  if (raw.length === 0 || raw.length > snapshotLimit) return null;
+  if (raw.length === 0) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
