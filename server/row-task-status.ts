@@ -161,9 +161,17 @@ export function createTaskStatusRows(db: DatabaseSync) {
       const action = actionFromSql(row);
       if (!action) continue;
       const version = action.version + 1;
-      db.prepare(`UPDATE actions SET version=?, state='queued', next_attempt_at=?, claim_id=NULL,
+      const { payload } = action;
+      // the lost attempt may have closed this occurrence already, and a rerun would close the next one
+      const recurringClose = payload.kind === 'task-status' && payload.provider === 'todoist' && payload.after === 'completed' &&
+        db.prepare('SELECT 1 FROM todoist_tasks WHERE account_id=? AND task_id=? AND recurring=1')
+          .get(payload.target.accountId, payload.target.externalId) !== undefined;
+      const state = recurringClose ? 'failed' : 'queued';
+      db.prepare(`UPDATE actions SET version=?, state=?, next_attempt_at=?, claim_id=NULL,
         lease_until=NULL, error=?, updated_at=? WHERE id=? AND version=?`).run(
-        version, now, 'The worker stopped before recording a result. Readback will reconcile before another write.',
+        version, state, recurringClose ? null : now, recurringClose
+          ? 'The worker stopped before recording a result. Refresh Todoist before retrying this recurring task.'
+          : 'The worker stopped before recording a result. Readback will reconcile before another write.',
         now, action.id, action.version,
       );
       const next = getAction(action.id);
@@ -171,7 +179,7 @@ export function createTaskStatusRows(db: DatabaseSync) {
       insertChange(db, {
         actor: 'system', mutationKey: `system:action:${action.id}:${version}`, entityKind: 'action',
         entityId: action.id, entityVersion: version, operation: 'transition', snapshot: actionSnapshot(next),
-        details: { before: 'running', after: 'queued', recovery: 'expired-lease' }, at: now,
+        details: { before: 'running', after: state, recovery: 'expired-lease' }, at: now,
       });
       recovered += 1;
     }

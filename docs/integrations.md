@@ -117,7 +117,7 @@ A task in neither the active nor the completed snapshot was deleted, moved to an
 
 Todoist rows use the same approval path as Google tasks. Clicking the checkbox records an approval with the exact before and after status and a fingerprint of the title, description, due date, and parent. The worker then reads the task, and refuses with a conflict if any of those changed. Otherwise it sends close or reopen and reads the task back. The action settles only on a readback that shows the approved state. Close and reopen answer with no body, so a completed task is confirmed from the completed-tasks endpoint.
 
-Closing a recurring task moves it to its next date and leaves it open, so Fox Focus settles that close on the advanced due date and keeps the row open. A task that has vanished fails without a write. Sync and approved writes run one at a time, so a snapshot read before a close cannot overwrite its readback.
+Closing a recurring task moves it to its next date and leaves it open, so Fox Focus settles that close on the advanced due date and keeps the row open. A second close would complete the next occurrence too, so a recurring close is sent at most once. If it cannot be confirmed, the action fails with a note to refresh and is never retried on its own. A task that has vanished fails without a write. Sync and approved writes run one at a time, so a snapshot read before a close cannot overwrite its readback.
 
 ### Views
 

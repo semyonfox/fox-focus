@@ -227,6 +227,7 @@ export function createTodoistService(store: TodoistStore, input: {
   }): Promise<TaskStatusExecutionResult> {
     return exclusive(async () => {
       const at = now().toISOString();
+      let recurringCloseSent = false;
       if (!input.token()) return { outcome: 'failed', notice: 'Todoist is not connected.', retryable: false };
       if (store.status(at).accountId !== update.accountId) {
         return { outcome: 'conflict', notice: 'The Todoist account changed. Reconcile this task before updating it.' };
@@ -243,13 +244,20 @@ export function createTodoistService(store: TodoistStore, input: {
         if (update.expectedContentHash && taskCompletionFingerprint(current) !== update.expectedContentHash) {
           return { outcome: 'conflict', notice: 'The Todoist task changed after it was imported. Refresh before trying again.', current };
         }
+        // closing a recurring task twice completes two occurrences, so once that close may have
+        // landed this only reads back and never reports a failure the worker would retry
+        const recurringClose = before.value.task.recurring && update.desiredState === 'completed';
+        recurringCloseSent = recurringClose;
         const write = await setTodoistTaskCompletion(api, update.externalId, update.desiredState);
-        if (!write.ok) return failed(write.failure);
+        const mayHaveLanded = write.ok || write.failure === 'network-error' || write.failure === 'remote-error';
+        if (!write.ok && !(recurringClose && mayHaveLanded)) return failed(write.failure);
+        let readFailure: TodoistFailure | null = null;
         // a close can return while the following read still shows the previous open task
         for (let attempt = 0; attempt < rereadDelays.length; attempt += 1) {
           if (attempt > 0) await pause(rereadDelays[attempt] ?? 0);
           const after = await readCurrent(api, update.containerId, update.externalId);
-          if (!after.ok) return failed(after.failure);
+          readFailure = after.ok ? null : after.failure;
+          if (!after.ok) continue;
           if (!after.value) {
             return { outcome: 'failed', notice: 'Todoist accepted the change but it could not be read back. Refresh before retrying.', retryable: false };
           }
@@ -258,10 +266,17 @@ export function createTodoistService(store: TodoistStore, input: {
             occurrenceMoved(before.value.task, after.value.task, current.dueOn, readback.dueOn);
           if (readback.state === update.desiredState || advanced) return settled(readback, at);
         }
-        return { outcome: 'failed', notice: 'Todoist accepted the change but the readback did not match. Refresh before retrying.', retryable: false };
+        if (readFailure && !recurringClose) return failed(readFailure);
+        return {
+          outcome: 'failed',
+          notice: write.ok && !readFailure
+            ? 'Todoist accepted the change but the readback did not match. Refresh before retrying.'
+            : 'The change was sent to Todoist but could not be confirmed. Refresh before retrying.',
+          retryable: false,
+        };
       } catch (error) {
         reportFailure('Todoist status change failed', error);
-        return { outcome: 'failed', notice: 'Todoist could not be reached. Your Fox Focus task was kept.', retryable: true };
+        return { outcome: 'failed', notice: 'Todoist could not be reached. Your Fox Focus task was kept.', retryable: !recurringCloseSent };
       }
     });
   }
