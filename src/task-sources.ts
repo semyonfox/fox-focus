@@ -1,8 +1,9 @@
 import { dublinDateKey, dublinTimeValue } from "./calendar-time.ts";
 import type { HermesTask } from "./hermes-model.ts";
 import { areaForList, type ImportedRecord } from "./integration-model.ts";
-import type { Area, Task, TaskFilter, TaskSort, TaskState } from "./model.ts";
+import { hermesDueOn, type Area, type Task, type TaskFilter, type TaskSort, type TaskState } from "./model.ts";
 import { providerDue } from "./task-projection.ts";
+import { legacyDeadlineDate } from "./workspace-format.ts";
 import { isUniversityWork } from "./workspace-rules.ts";
 
 export function taskFilterLabel(filter: TaskFilter): string {
@@ -47,8 +48,16 @@ export function hermesTaskArea(task: HermesTask, listAreas: Record<string, Area>
   return task.area;
 }
 
+// older rows hold "Tomorrow" or "Friday", which only mean something on the day they were saved
+export function hermesDeadline(task: HermesTask): string | null {
+  if (!task.annotationUpdatedAt) return null;
+  const savedOn = dublinDateKey(new Date(task.annotationUpdatedAt));
+  return hermesDueOn(task.due, savedOn) ?? (legacyDeadlineDate(task.due, savedOn) || null);
+}
+
 export function hermesTaskProjection(task: HermesTask, today: string, effectiveArea = task.area): Task {
   const completed = task.status === "done";
+  const deadline = hermesDeadline(task);
   const scheduledTime = task.scheduledAt ? dublinTimeValue(task.scheduledAt) : null;
   const state: TaskState = completed
     ? "done"
@@ -63,7 +72,7 @@ export function hermesTaskProjection(task: HermesTask, today: string, effectiveA
     area: effectiveArea,
     state,
     duration: task.duration,
-    ...(task.due === "No deadline" ? providerDue(task.sourceDueOn, today) : { due: task.due }),
+    ...(deadline || task.due === "No deadline" ? providerDue(deadline ?? task.sourceDueOn, today) : { due: task.due }),
     priority: task.priority >= 4 ? "high" : task.priority >= 2 ? "medium" : "low",
     completed,
     scheduledTime,

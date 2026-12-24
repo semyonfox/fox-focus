@@ -93,6 +93,7 @@
   "src/styles.css": 2,
   "src/task-command-status.ts": 1,
   "src/task-projection.ts": 1,
+  "src/task-sources.ts": 1,
   "src/telemetry.ts": 1,
   "src/thread-loader.ts": 2,
   "src/todoist-migration-panel.tsx": 1,
