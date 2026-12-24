@@ -45,7 +45,7 @@ export function expireInboxItems(items: InboxItem[], now: Date): InboxItem[] {
   return changed ? next : items;
 }
 
-type SourceRecord = {
+export type SourceRecord = {
   provider: string; externalId: string; containerId: string; connectionId?: string | null;
   startsAt: string | null; startsOn?: string | null; endsAt?: string | null; endsOn?: string | null; dueOn: string | null; kind: string;
 };

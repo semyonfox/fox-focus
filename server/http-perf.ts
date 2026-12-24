@@ -222,7 +222,7 @@ export function buildWorkspaceResponse(
   store: {
     read: () => { revision: number; data: { inboxItems: InboxItem[] } & Record<string, unknown> };
     listProviderRecords: (limit: number) => readonly never[];
-    save: (rev: number, data: never) => ({ revision: number; data: { inboxItems: InboxItem[] } & Record<string, unknown> }) | null;
+    saveInboxItems: (items: InboxItem[]) => { revision: number; data: { inboxItems: InboxItem[] } & Record<string, unknown> };
   },
   currentNow: Date,
   enrich: (item: InboxItem, records: readonly never[]) => InboxItem,
@@ -236,7 +236,7 @@ export function buildWorkspaceResponse(
       : snapshot.data.inboxItems;
     const inboxItems = expire(enriched, currentNow);
     if (inboxItems !== snapshot.data.inboxItems && JSON.stringify(inboxItems) !== JSON.stringify(snapshot.data.inboxItems)) {
-      snapshot = store.save(snapshot.revision, { ...snapshot.data, inboxItems } as never) ?? store.read();
+      snapshot = store.saveInboxItems(inboxItems);
     }
   }
   return { payload: snapshot, validUntilMs: earliestInboxExpiryMs(snapshot.data.inboxItems) };

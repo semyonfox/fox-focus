@@ -67,6 +67,14 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     return result.changes === 1 ? read() : null;
   }
 
+  // background Inbox writes keep the revision, because only an owner edit should make an open tab stale
+  function saveInboxItems(inboxItems: InboxItem[]): Snapshot {
+    const { data } = read();
+    db.prepare('UPDATE workspace SET data=?, updated_at=? WHERE id=1')
+      .run(JSON.stringify({ ...data, inboxItems }), new Date().toISOString());
+    return read();
+  }
+
   function addAgentProposal(idempotencyKey: string, requestHash: string, item: InboxItem, now: string): { created: boolean; conflict: boolean; snapshot: Snapshot; inboxItemId: string } {
     if (!isInboxItem(item)) throw new Error('Invalid agent proposal');
     const result = rows.addLegacyProposal(idempotencyKey, requestHash, {
@@ -86,7 +94,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     }, now);
     if (result.created && !result.conflict) {
       const snapshot = read();
-      save(snapshot.revision, { ...snapshot.data, inboxItems: [item, ...snapshot.data.inboxItems.filter(existing => existing.id !== item.id)] });
+      saveInboxItems([item, ...snapshot.data.inboxItems.filter(existing => existing.id !== item.id)]);
     }
     return {
       created: result.created,
@@ -112,6 +120,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     approvedAdoptionMap: () => listApprovedAdoptionMap(db),
     read,
     save,
+    saveInboxItems,
     addAgentProposal,
     ...apis,
     ping: () => {
