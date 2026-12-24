@@ -42,7 +42,7 @@ export const SETTLE_THREAD = 'settle_thread';
 const AGENT_TOOLS: BetaTool[] = [
   {
     name: GET_CONTEXT,
-    description: "Read Semyon's current open tasks, the next seven days of calendar, Inbox items that need him, the current Dublin date and time, and anything linked to this thread. Read only.",
+    description: "Read Semyon's open tasks (up to 60, earliest date first, with the full count in openTaskTotal), the next seven days of calendar, Inbox items that need him, the current Dublin date and time, and anything linked to this thread. Read only.",
     strict: true,
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
   },
@@ -123,9 +123,16 @@ function parseAskInput(toolUseId: string, input: unknown): JobPrompt | null {
 function summariseContext(store: AgentStore, job: Job, now: Date): Record<string, unknown> {
   const today = dublinDateKey(now);
   const context = store.readContext(today, addCalendarDays(today, 7), now.toISOString());
-  const openTasks = context.tasks
-    .filter(entry => entry.task.observed?.status !== 'completed' && entry.task.unavailableAt === null)
+  const open = context.tasks.filter(entry => entry.task.observed?.status !== 'completed' && entry.task.unavailableAt === null);
+  // earliest date first, so the cut drops undated tasks before anything due
+  const firstDate = ({ task, plan }: (typeof open)[number]) => [
+    task.observed?.doOn, plan.deadlineOn, plan.plannedOn, plan.plannedAt ? dublinDateKey(new Date(plan.plannedAt)) : null,
+  ].filter(date => typeof date === 'string').sort()[0] ?? '9999-12-31';
+  const openTasks = open
+    .map(entry => ({ entry, date: firstDate(entry) }))
+    .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
     .slice(0, 60)
+    .map(({ entry }) => entry)
     .map(entry => ({
       title: entry.task.observed?.title ?? 'Untitled task',
       area: entry.area,
@@ -156,6 +163,7 @@ function summariseContext(store: AgentStore, job: Job, now: Date): Record<string
       task: linkedTask?.observed?.title ?? null,
       inbox: linkedInbox ? { title: linkedInbox.title, summary: linkedInbox.summary.slice(0, 1_000) } : null,
     },
+    openTaskTotal: open.length,
     openTasks,
     calendar,
     inbox,

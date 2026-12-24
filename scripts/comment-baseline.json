@@ -22,7 +22,7 @@
   "scripts/check-token-size.mjs": 3,
   "server/agent-transcript.ts": 2,
   "server/agent-worker.test.ts": 3,
-  "server/agent-worker.ts": 5,
+  "server/agent-worker.ts": 6,
   "server/app.ts": 8,
   "server/boards.ts": 2,
   "server/connections.test.ts": 1,
