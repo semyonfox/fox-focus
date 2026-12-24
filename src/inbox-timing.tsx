@@ -2,10 +2,7 @@ import { useState } from 'react';
 import { dublinDateKey, dublinDateTimeToInstant, dublinTimeValue, formatDublinDateKey } from './calendar-time.ts';
 import { DEFAULT_INBOX_GRACE_MINUTES, inboxExpiry } from './inbox-time.ts';
 import type { InboxExpiryRule, InboxItem } from './model.ts';
-
-function formatInstant(instant: string) {
-  return new Intl.DateTimeFormat('en-IE', { timeZone: 'Europe/Dublin', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(instant));
-}
+import { formatDublinInstant } from './workspace-format.ts';
 
 export function InboxTiming({ item, onSave }: { item: InboxItem; onSave: (rule: InboxExpiryRule) => void }) {
   const [enabled, setEnabled] = useState(item.expiryRule?.enabled ?? true);
@@ -17,9 +14,9 @@ export function InboxTiming({ item, onSave }: { item: InboxItem; onSave: (rule: 
   const expiry = inboxExpiry(item);
   const sourceExpiry = context?.timing === 'confirmed' ? context.expiresAt ?? context.endsAt : undefined;
   const times = [
-    context?.startsAt ? `Starts ${formatInstant(context.startsAt)}` : null,
-    context?.endsAt ? `Ends ${formatInstant(context.endsAt)}` : null,
-    context?.dueAt ? `Due ${formatInstant(context.dueAt)}` : context?.dueOn ? `Due ${formatDublinDateKey(context.dueOn, { day: 'numeric', month: 'short' })}` : null,
+    context?.startsAt ? `Starts ${formatDublinInstant(context.startsAt)}` : null,
+    context?.endsAt ? `Ends ${formatDublinInstant(context.endsAt)}` : null,
+    context?.dueAt ? `Due ${formatDublinInstant(context.dueAt)}` : context?.dueOn ? `Due ${formatDublinDateKey(context.dueOn, { day: 'numeric', month: 'short' })}` : null,
   ].filter(Boolean);
   function save() {
     const at = dateTime ? dublinDateTimeToInstant(dateTime.slice(0, 10), dateTime.slice(11)) : null;
@@ -32,7 +29,7 @@ export function InboxTiming({ item, onSave }: { item: InboxItem; onSave: (rule: 
   }
   return <div className="inbox-timing">
     {times.length ? <p className="inbox-source-times">{times.join(' · ')} <span>{context?.timing === 'suggested' ? 'Suggested · check source' : 'Dublin time'}</span></p> : null}
-    {item.expiryApplied ? <p className="review-note-hint">Moved to {item.expiryApplied.destination === 'history' ? 'History' : 'Automations'} automatically on {formatInstant(item.expiryApplied.at)}.</p> : expiry ? <p className="review-note-hint">Moves to {expiry.destination === 'history' ? 'History' : 'Automations'} on {formatInstant(expiry.moveAt)}.</p> : null}
+    {item.expiryApplied ? <p className="review-note-hint">Moved to {item.expiryApplied.destination === 'history' ? 'History' : 'Automations'} automatically on {formatDublinInstant(item.expiryApplied.at)}.</p> : expiry ? <p className="review-note-hint">Moves to {expiry.destination === 'history' ? 'History' : 'Automations'} on {formatDublinInstant(expiry.moveAt)}.</p> : null}
     <details className="inbox-expiry-options"><summary>Timing &amp; expiry</summary>
       {context ? <p className="review-note-hint">Source: {context.provider} · {context.externalId}{context.evidence ? ` · ${context.evidence}` : ''}</p> : <p className="review-note-hint">No source timing supplied. You can set an expiry manually.</p>}
       <label className="inbox-expiry-toggle"><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} /> Move after expiry</label>
@@ -41,7 +38,7 @@ export function InboxTiming({ item, onSave }: { item: InboxItem; onSave: (rule: 
         <label>Grace period, hours<input type="number" min="0" max="720" step="any" value={hours} disabled={!enabled} onChange={event => setHours(event.target.value)} /></label>
         <label>Move to<select aria-label="Move to" value={destination} disabled={!enabled} onChange={event => { if (event.target.value === 'history' || event.target.value === 'automation') setDestination(event.target.value); }}><option value="history">History</option><option value="automation">Automations</option></select></label>
       </div>
-      {sourceExpiry ? <p className="review-note-hint">Leave expiry blank to follow the source: {formatInstant(sourceExpiry)}.</p> : null}
+      {sourceExpiry ? <p className="review-note-hint">Leave expiry blank to follow the source: {formatDublinInstant(sourceExpiry)}.</p> : null}
       {error ? <p className="workspace-alert" role="alert">{error}</p> : null}
       <button type="button" className="secondary-action" onClick={save}>Save expiry rule</button>
     </details>

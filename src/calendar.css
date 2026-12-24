@@ -48,14 +48,14 @@
 .time-grid-event:hover, .time-grid-event--selected { z-index: 3; outline: 2px solid var(--event-color); outline-offset: -2px; }
 .time-grid-event strong { overflow: hidden; font-size: 12px; line-height: 15px; }
 .time-grid-event small { margin-top: 3px; color: var(--muted); font-size: 10px; }
-.calendar-color--university { --event-color: #8fa9e8; }
-.calendar-color--personal { --event-color: #d9a179; }
-.calendar-color--work { --event-color: #91b7ad; }
-.calendar-color--health { --event-color: #9bb88d; }
-.calendar-color--admin { --event-color: #c5a1cc; }
-.calendar-now { position: absolute; z-index: 4; left: 0; right: 0; height: 2px; background: #f66870; pointer-events: none; }
-.calendar-now::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #f66870; }
-.calendar-now span { position: absolute; right: 5px; bottom: 3px; padding: 1px 4px; border-radius: 3px; background: var(--panel-solid); color: #f66870; font-size: 10px; font-weight: 700; }
+.calendar-color--university { --event-color: var(--area-university); }
+.calendar-color--personal { --event-color: var(--area-personal); }
+.calendar-color--work { --event-color: var(--area-work); }
+.calendar-color--health { --event-color: var(--area-health); }
+.calendar-color--admin { --event-color: var(--area-admin); }
+.calendar-now { position: absolute; z-index: 4; left: 0; right: 0; height: 2px; background: var(--now); pointer-events: none; }
+.calendar-now::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--now); }
+.calendar-now span { position: absolute; right: 5px; bottom: 3px; padding: 1px 4px; border-radius: 3px; background: var(--panel-solid); color: var(--now); font-size: 10px; font-weight: 700; }
 .calendar-footnote { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
 .calendar-selection { display: flex; align-items: center; gap: 16px; padding: 18px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .calendar-selection > div { flex: 1; min-width: 0; }

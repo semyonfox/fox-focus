@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { dublinDateTimeToInstant } from '../src/calendar-time.ts';
+import { dublinDateKey, dublinDateTimeToInstant } from '../src/calendar-time.ts';
 import {
   isInboxItem,
   isReminder,
@@ -140,10 +140,7 @@ function reminderFireAt(reminder: Reminder, data: PrototypeData): string | null 
     : event.date ? dublinDateTimeToInstant(event.date, event.start) : null;
   if (!startsAt) return null;
   if (reminder.mode === 'one-hour') return new Date(Date.parse(startsAt) - 3_600_000).toISOString();
-  const day = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Dublin', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(startsAt));
-  return dublinDateTimeToInstant(day, '09:00');
+  return dublinDateTimeToInstant(dublinDateKey(new Date(startsAt)), '09:00');
 }
 
 function migrateWorkspace(db: DatabaseSync, data: PrototypeData, now: string): void {
