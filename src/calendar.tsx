@@ -7,7 +7,7 @@ import type { OverviewState } from './overview.ts';
 import './calendar.css';
 
 type Entry = CalendarEntry;
-type Mode = 'day' | 'week' | 'month';
+export type CalendarMode = 'day' | 'week' | 'month';
 
 function useDateDrag(date: string, onDate: (date: string) => void, shiftDate: (date: string, steps: number) => string, axis: 'x' | 'y') {
   const [motion, setMotion] = useState({ offset: 0, dragging: false });
@@ -168,12 +168,11 @@ function CalendarDayStrip({ date, today, onDate }: { date: string; today: string
   </div>;
 }
 
-export function Calendar({ events, overview, date, onDate, selectedId, onEdit, onAdd, onSources, onAsk }: {
+export function Calendar({ events, overview, date, onDate, selectedId, onEdit, onAdd, onSources, onAsk, mode, onMode }: {
   events: TimelineEvent[]; overview: OverviewState; date: string; onDate: (date: string) => void;
   selectedId: string | null; onEdit: (event: TimelineEvent) => void; onAdd: () => void; onSources: () => void;
-  onAsk?: (entry: CalendarEntry) => void;
+  onAsk?: (entry: CalendarEntry) => void; mode: CalendarMode; onMode: (mode: CalendarMode) => void;
 }) {
-  const [mode, setMode] = useState<Mode>('day');
   const [now, setNow] = useState(() => new Date());
   const [selection, setSelection] = useState<string | null>(selectedId);
   const scroller = useRef<HTMLDivElement>(null);
@@ -213,18 +212,18 @@ export function Calendar({ events, overview, date, onDate, selectedId, onEdit, o
         <CalendarDatePicker date={date} onDate={value => { setSelection(null); onDate(value); }} />
       </div>
       <div className="calendar-navigation"><button className="secondary-action" onClick={() => onDate(today)}>Today</button><button className="calendar-step" aria-label={`Previous ${mode}`} onClick={() => move(-1)}><ChevronLeft size={17} /></button><button className="calendar-step" aria-label={`Next ${mode}`} onClick={() => move(1)}><ChevronRight size={17} /></button></div>
-      <div className="calendar-view-switch" role="group" aria-label="Calendar view">{(['day', 'week', 'month'] as const).map(value => <button key={value} className={`calendar-view-option${mode === value ? ' calendar-view-option--active' : ''}`} aria-pressed={mode === value} onClick={() => setMode(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>
+      <div className="calendar-view-switch" role="group" aria-label="Calendar view">{(['day', 'week', 'month'] as const).map(value => <button key={value} className={`calendar-view-option${mode === value ? ' calendar-view-option--active' : ''}`} aria-pressed={mode === value} onClick={() => onMode(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>
       <button className="page-primary-action" onClick={onAdd}><Plus size={14} /> Add block</button>
     </header>
     {overview.failed ? <p className="workspace-alert">Calendar sources could not refresh. Showing available events.</p> : null}
     <div className="calendar-canvas">
       {mode === 'month' ? <div className="month-grid">
         {dates.slice(0, 7).map(day => <span className="month-weekday" key={day}>{formatDublinDateKey(day, { weekday: 'short' })}</span>)}
-        {dates.map(day => <div key={day} className={`month-cell${day.slice(0, 7) !== date.slice(0, 7) ? ' month-cell--outside' : ''}`}><button className={`calendar-day-number${day === today ? ' calendar-day-number--today' : ''}`} aria-label={formatDublinDateKey(day)} onClick={() => { onDate(day); setMode('day'); }}>{Number(day.slice(8))}</button>{entries.filter(entry => entry.allDay ? allDayOn(entry, day) : daySegment(entry, day)).map(eventButton)}</div>)}
+        {dates.map(day => <div key={day} className={`month-cell${day.slice(0, 7) !== date.slice(0, 7) ? ' month-cell--outside' : ''}`}><button className={`calendar-day-number${day === today ? ' calendar-day-number--today' : ''}`} aria-label={formatDublinDateKey(day)} onClick={() => { onDate(day); onMode('day'); }}>{Number(day.slice(8))}</button>{entries.filter(entry => entry.allDay ? allDayOn(entry, day) : daySegment(entry, day)).map(eventButton)}</div>)}
       </div> : <>
         <div className="time-grid-head" style={{ gridTemplateColumns: `56px repeat(${dates.length}, minmax(0, 1fr))` }}>
           <span className="calendar-zone">Dublin</span>
-          {mode === 'day' ? <CalendarDayStrip date={date} today={today} onDate={value => { setSelection(null); onDate(value); }} /> : dates.map(day => <button key={day} className="time-grid-date" onClick={() => { onDate(day); setMode('day'); }}><span>{formatDublinDateKey(day, { weekday: 'short' })}</span><strong className={`calendar-day-number${day === today ? ' calendar-day-number--today' : ''}`}>{Number(day.slice(8))}</strong></button>)}
+          {mode === 'day' ? <CalendarDayStrip date={date} today={today} onDate={value => { setSelection(null); onDate(value); }} /> : dates.map(day => <button key={day} className="time-grid-date" onClick={() => { onDate(day); onMode('day'); }}><span>{formatDublinDateKey(day, { weekday: 'short' })}</span><strong className={`calendar-day-number${day === today ? ' calendar-day-number--today' : ''}`}>{Number(day.slice(8))}</strong></button>)}
         </div>
         {entries.some(entry => dates.some(day => allDayOn(entry, day))) ? <div className="time-grid-all-day" style={{ gridTemplateColumns: `56px repeat(${dates.length}, minmax(0, 1fr))` }}><span>All day</span>{dates.map(day => <div key={day}>{entries.filter(entry => allDayOn(entry, day)).map(eventButton)}</div>)}</div> : null}
         <div className="time-grid-scroll" ref={scroller}>

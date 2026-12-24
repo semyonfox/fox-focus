@@ -20,10 +20,14 @@ type AssistantsPageProps = {
   onSettle: (job: Job) => void;
   onSnooze: (job: Job, until: string | null) => void;
   onOpenThread: (thread: WorkThread) => void;
+  tab: AssistantTab;
+  onTab: (tab: AssistantTab) => void;
 };
 
+export type AssistantTab = "threads" | "routines" | "permissions";
+
 export function AssistantsPage(props: AssistantsPageProps) {
-  const [tab, setTab] = useState<"threads" | "routines" | "permissions">("threads");
+  const { tab, onTab: setTab } = props;
   const [draft, setDraft] = useState("");
   const [composing, setComposing] = useState(false);
   const assistant = props.assistants.find(candidate => candidate.id === props.selected) ?? props.assistants[0];

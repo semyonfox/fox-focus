@@ -13,17 +13,15 @@ import {
   Link2,
   ListTodo,
   MessageSquare,
-  Moon,
   Newspaper,
   Plus,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
-  Sun,
   Trash2,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
 // the cascade depends on this order
@@ -35,6 +33,14 @@ import "./review.css";
 import "./work-inbox.css";
 import "./interaction.css";
 import "./mobile-web.css";
+import "./command-palette.css";
+import type { AssistantTab } from "./assistants-page.tsx";
+import type { CalendarMode } from "./calendar.tsx";
+import { CommandPalette } from "./command-palette.tsx";
+import type { Command } from "./command-search.ts";
+import { paletteCommands } from "./palette-commands.ts";
+import { revealSection } from "./reveal.ts";
+import { WorkspaceHeader } from "./workspace-header.tsx";
 import {
   compareCalendarEvents,
   eventDateKey,
@@ -116,6 +122,7 @@ import {
   type ThemeMode,
   type TimelineEvent,
 } from "./model.ts";
+import { AssistantsPage, Calendar, InboxTiming, IntegrationsDrawer, preloadViews, ReviewDecision, TaskBoards, WorkInboxView } from "./lazy-views.ts";
 import { providerLabel, useOverview, type OverviewState } from "./overview.ts";
 import {
   isTaskRow as isRowTask,
@@ -207,22 +214,6 @@ import {
 import { importedTaskArea, inboxLane, isUniversityWork, localTaskArea, type InboxLane } from "./workspace-rules.ts";
 import { DialogFrame, PaneHeader, WorkspaceUnavailable } from "./workspace-shell.tsx";
 
-// views that are not on the Today page load on demand, and are fetched on idle so switching stays instant
-const loadCalendar = () => import("./calendar.tsx");
-const loadIntegrations = () => import("./integrations.tsx");
-const loadAssistants = () => import("./assistants-page.tsx");
-const loadWorkInbox = () => import("./work-inbox-view.tsx");
-const loadTaskBoards = () => import("./task-boards-view.tsx");
-const loadInboxTiming = () => import("./inbox-timing.tsx");
-const loadReviewDecision = () => import("./review-decision.tsx");
-const Calendar = lazy(() => loadCalendar().then((module) => ({ default: module.Calendar })));
-const IntegrationsDrawer = lazy(() => loadIntegrations().then((module) => ({ default: module.IntegrationsDrawer })));
-const AssistantsPage = lazy(() => loadAssistants().then((module) => ({ default: module.AssistantsPage })));
-const WorkInboxView = lazy(() => loadWorkInbox().then((module) => ({ default: module.WorkInboxView })));
-const TaskBoards = lazy(() => loadTaskBoards().then((module) => ({ default: module.TaskBoards })));
-const InboxTiming = lazy(() => loadInboxTiming().then((module) => ({ default: module.InboxTiming })));
-const ReviewDecision = lazy(() => loadReviewDecision().then((module) => ({ default: module.ReviewDecision })));
-
 function makeId(prefix: string): string {
   const randomPart = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${randomPart}`;
@@ -263,6 +254,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("open");
   const [taskLayout, setTaskLayout] = useState<"list" | "board">("board");
   const [taskQuery, setTaskQuery] = useState("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>("day");
+  const [assistantTab, setAssistantTab] = useState<AssistantTab>("threads");
   const [taskDueDay, setTaskDueDay] = useState<string | null>(null);
   const [rowsRetry, setRowsRetry] = useState(0);
   const [destinationsRetry, setDestinationsRetry] = useState(0);
@@ -340,7 +334,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   if (showIntegrations && !integrationsMounted) setIntegrationsMounted(true);
   useEffect(() => {
     // a failed preload is retried by the view itself when it is opened
-    const preload = () => { void Promise.all([loadCalendar(), loadIntegrations(), loadAssistants(), loadWorkInbox(), loadTaskBoards(), loadInboxTiming(), loadReviewDecision()]).catch(() => undefined); };
+    const preload = () => { void preloadViews().catch(() => undefined); };
     if (typeof window.requestIdleCallback === "function") {
       const handle = window.requestIdleCallback(preload, { timeout: 5_000 });
       return () => window.cancelIdleCallback(handle);
@@ -607,6 +601,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     : modal ? modal.kind
     : editingHermesTaskId ? "hermes-editor"
     : hermesCompletionApproval ? "hermes-completion"
+    : paletteOpen ? "palette"
     : null;
   const isOverlayOpen = activeOverlay !== null;
 
@@ -819,6 +814,11 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        if (activeOverlay === null || activeOverlay === "palette") setPaletteOpen(activeOverlay === null);
+        return;
+      }
       if (event.key !== "Escape") return;
       if (activeOverlay === "integrations") document.querySelector<HTMLButtonElement>(".integrations-drawer .close-composer")?.click();
       else if (activeOverlay === "adoption") { if (!adoptingHermesId) setHermesAdoption(null); }
@@ -830,6 +830,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       else if (modal) setModal(null);
       else if (activeOverlay === "hermes-editor") setEditingHermesTaskId(null);
       else if (activeOverlay === "hermes-completion") setHermesCompletionApproval(null);
+      else if (activeOverlay === "palette") setPaletteOpen(false);
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -1249,6 +1250,58 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   function selectTaskFilter(filter: TaskFilter) {
     setTaskFilter(filter);
     if ((filter === "planned" || filter === "waiting") && isExternalOnlyScope) setTaskSource(allTaskSources);
+  }
+
+  function buildPaletteCommands(): Command[] {
+    return paletteCommands({
+      assistants: initial && workRows ? workRows.capabilities.assistants : null,
+      tasks: activeTasks,
+      categories: taskCategoryOptions,
+      sources: taskSourceOptions,
+      themeTarget,
+      openView: openWorkspaceView,
+      openTask: (id) => { const task = taskById.get(id); if (task) openTaskComposer(task); },
+      addTask: () => openTaskComposer(),
+      addBlock: () => openEventComposer(),
+      ask: (assistant) => openJobComposer({ title: "", assistant }),
+      openReminders: () => setShowReminderTray(true),
+      openConnections: (section) => { setShowIntegrations(true); if (section) revealSection(section); },
+      toggleTheme,
+      showTasks: ({ filter, category, source, sort, layout }) => {
+        if (filter || category || source) resetTaskFilters();
+        if (filter) setTaskFilter(filter);
+        if (category) selectTaskCategory(category);
+        if (source) setTaskSource(source);
+        if (sort) setTaskSort(sort);
+        if (layout) setTaskLayout(layout);
+        openWorkspaceView("tasks");
+      },
+      searchTasks: () => {
+        openWorkspaceView("tasks");
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => taskSearchRef.current?.focus()));
+      },
+      showCalendar: (mode) => { setCalendarMode(mode); openWorkspaceView("agenda"); },
+      showInbox: (view) => {
+        if (view !== "threads") { setInboxView(view); setSelectedInboxId(null); }
+        setWorkControlsOpen(view === "threads");
+        setWorkDetailOpen(false);
+        openWorkspaceView("review");
+      },
+      showThreads: ({ board, assistant }) => {
+        if (board !== undefined) setInboxBoard(board);
+        if (assistant) setAssistantFilter(assistant);
+        setWorkControlsOpen(true);
+        setWorkDetailOpen(false);
+        openWorkspaceView("review");
+      },
+      showAssistant: (assistant, tab) => { setSelectedAssistant(assistant); setAssistantTab(tab); openWorkspaceView("assistants"); },
+    });
+  }
+
+  function runPaletteCommand(command: Command) {
+    setPaletteOpen(false);
+    // the page is inert until the palette has gone, and an inert page can't take focus
+    window.requestAnimationFrame(command.run);
   }
 
   function resetTaskFilters() {
@@ -2635,7 +2688,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       if (task && taskRowById.has(task.id)) openTaskComposer(task);
       else if (hermesTask) openHermesTaskEditor(hermesTask);
       else openEventComposer(event);
-    }} onAsk={initial ? askHermesAboutCalendarEntry : undefined} onAdd={() => openEventComposer()} onSources={() => setShowIntegrations(true)} />;
+    }} onAsk={initial ? askHermesAboutCalendarEntry : undefined} onAdd={() => openEventComposer()} onSources={() => setShowIntegrations(true)} mode={calendarMode} onMode={setCalendarMode} />;
   }
 
   function renderTasksView() {
@@ -2828,6 +2881,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       routines={routineMirrors}
       selected={selectedAssistant}
       onSelect={setSelectedAssistant}
+      tab={assistantTab}
+      onTab={setAssistantTab}
       entriesFor={entriesForJob}
       retryFor={threadRetry}
       busyKey={workBusyKey}
@@ -2902,24 +2957,21 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     <div className="control-room">
       <a className="skip-link" href="#workspace-main" inert={isOverlayOpen}>Skip to content</a>
       {!initial ? <p className="visual-mode-notice" aria-hidden={isOverlayOpen} inert={isOverlayOpen}><strong>Synthetic visual mode</strong> · Sample data. Changes stay in this browser.</p> : null}
-      <header className="command-bar" aria-hidden={isOverlayOpen} inert={isOverlayOpen}>
-        <div className="brand-lockup">
-          <img className="fox-mark" src="/favicon.svg" alt="" />
-          <div><strong>Fox Focus</strong></div>
-        </div>
-        <nav className="workspace-nav" aria-label="Workspace views">
-          <button className={activeSection === "today" ? "workspace-nav-item workspace-nav-item--active" : "workspace-nav-item"} type="button" aria-current={activeSection === "today" ? "page" : undefined} onClick={() => openWorkspaceView("today")}><Clock3 size={14} /><span>Today</span></button>
-          <button className={activeSection === "agenda" ? "workspace-nav-item workspace-nav-item--active" : "workspace-nav-item"} type="button" aria-current={activeSection === "agenda" ? "page" : undefined} onClick={() => openWorkspaceView("agenda")}><CalendarDays size={14} /><span>Calendar</span></button>
-          <button className={activeSection === "tasks" ? "workspace-nav-item workspace-nav-item--active" : "workspace-nav-item"} type="button" aria-current={activeSection === "tasks" ? "page" : undefined} onClick={() => openWorkspaceView("tasks")}><ListTodo size={14} /><span>Tasks</span></button>
-          <button className={activeSection === "review" ? "workspace-nav-item workspace-nav-item--active" : "workspace-nav-item"} type="button" aria-current={activeSection === "review" ? "page" : undefined} onClick={() => { setInboxView("review"); setWorkControlsOpen(false); setWorkDetailOpen(false); openWorkspaceView("review"); }}><Inbox size={14} /><span>Inbox</span>{reviewCount ? <b>{reviewCount}</b> : null}</button>
-          <button className={activeSection === "assistants" ? "workspace-nav-item workspace-nav-item--active" : "workspace-nav-item"} type="button" aria-current={activeSection === "assistants" ? "page" : undefined} onClick={() => openWorkspaceView("assistants")}><Bot size={14} /><span>Assistants</span></button>
-        </nav>
-        <div className="command-actions">
-          <button className="quiet-action notification-action" type="button" onClick={() => setShowReminderTray(true)} aria-label={`Open ${reminderCount} reminders`}><Bell size={15} />{reminderCount ? <b>{reminderCount}</b> : null}<span>Reminders</span></button>
-          <button className="quiet-action theme-action" type="button" onClick={toggleTheme} aria-label={`Switch to ${themeTarget} theme`} title={`Switch to ${themeTarget} theme`}>{resolvedTheme === "black" ? <Sun size={15} /> : <Moon size={15} />}</button>
-          <button className="capture-button" type="button" onClick={() => openTaskComposer()}><Plus size={15} /><span>Add task</span></button>
-        </div>
-      </header>
+      <WorkspaceHeader
+        inert={isOverlayOpen}
+        active={activeSection}
+        reviewCount={reviewCount}
+        reminderCount={reminderCount}
+        themeTarget={themeTarget}
+        onView={(view) => {
+          if (view === "review") { setInboxView("review"); setWorkControlsOpen(false); setWorkDetailOpen(false); }
+          openWorkspaceView(view);
+        }}
+        onSearch={() => setPaletteOpen(true)}
+        onReminders={() => setShowReminderTray(true)}
+        onTheme={toggleTheme}
+        onAddTask={() => openTaskComposer()}
+      />
 
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{isOverlayOpen ? "" : statusMessage}</div>
       {saveError || statusMessage || completionUndo || reviewUndo ? <div className={`status-footer${saveError ? " status-footer--error" : ""}`} role={saveError ? "alert" : undefined} aria-live={saveError ? "assertive" : "off"} aria-hidden={isOverlayOpen} inert={isOverlayOpen}>
@@ -3126,6 +3178,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           <div className="alert-actions"><button className="secondary-action" type="button" disabled={Boolean(adoptingHermesId)} onClick={() => setHermesAdoption(null)}>Cancel</button><button className="submit-button" type="button" disabled={Boolean(adoptingHermesId)} onClick={() => void approveHermesAdoption()}>{adoptingHermesId ? "Adopting…" : "Adopt into Fox Focus"}</button></div>
         </DialogFrame>
       ) : null}
+
+      {paletteOpen ? <CommandPalette commandsFor={buildPaletteCommands} onRun={runPaletteCommand} onClose={() => setPaletteOpen(false)} /> : null}
 
       {integrationsMounted ? <Suspense fallback={null}>
         <IntegrationsDrawer
