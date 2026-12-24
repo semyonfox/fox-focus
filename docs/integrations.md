@@ -111,13 +111,13 @@ Every 15 minutes, on its own timer, and from the connection drawer's Refresh but
 
 A snapshot is published in one transaction, only when every page arrives and every task parses. A failure keeps the previous rows and shows the error in the drawer. It never touches Google or Microsoft data, because Todoist has its own timer and freshness record.
 
-A task in neither the active nor the completed snapshot was deleted, moved to another account, or finished more than 30 days ago. Its row and plan stay, marked unavailable. Switching to a token for another Todoist account marks every row from the old account unavailable.
+A task in neither the active nor the completed snapshot was deleted, moved to another account, or finished more than 30 days ago. Its row and plan stay, marked unavailable. It leaves the open lists, and a completed one stays in Done. Switching to a token for another Todoist account marks every row from the old account unavailable.
 
 ### Complete and reopen
 
 Todoist rows use the same approval path as Google tasks. Clicking the checkbox records an approval with the exact before and after status and a fingerprint of the title, description, due date, and parent. The worker then reads the task, and refuses with a conflict if any of those changed. Otherwise it sends close or reopen and reads the task back. The action settles only on a readback that shows the approved state. Close and reopen answer with no body, so a completed task is confirmed from the completed-tasks endpoint.
 
-Closing a recurring task moves it to its next date and leaves it open, so Fox Focus settles that close on the advanced due date and keeps the row open. A task that has vanished fails without a write. Sync and approved writes run one at a time, so a snapshot read before a close cannot overwrite its readback.
+Closing a recurring task moves it to its next date and leaves it open, so Fox Focus settles that close on the advanced due date and keeps the row open. A second close would complete the next occurrence too, so a recurring close is sent at most once. If it cannot be confirmed, the action fails with a note to refresh and is never retried on its own. A task that has vanished fails without a write. Sync and approved writes run one at a time, so a snapshot read before a close cannot overwrite its readback.
 
 ### Views
 

@@ -1,7 +1,7 @@
 import { addCalendarDays, dublinDateKey, dublinTimeValue, formatDublinDateKey } from "./calendar-time.ts";
 import type { TaskCreateActionRow } from "./inbox-client.ts";
 import { isTask, type Area, type Task, type TaskState } from "./model.ts";
-import type { TaskPlanRow, TaskRow } from "./row-model.ts";
+import type { ActionRow, ReminderRow, TaskPlanRow, TaskRow } from "./row-model.ts";
 import { localTaskArea } from "./workspace-rules.ts";
 
 export function deadlineDateLabel(deadlineDate: string, today: string): string {
@@ -65,6 +65,8 @@ export function rowTaskProjection(
       ...(plan?.deadlineOn ? { deadlineDate: plan.deadlineOn } : {}),
     };
   }
+  // a task deleted at its provider keeps its row and plan, but it is no longer open work
+  if (row.unavailableAt && row.observed?.status !== "completed") return null;
   if (!row.observed) return legacyTask ? { ...legacyTask, area: localTaskArea(legacyTask) } : null;
 
   const completed = row.observed.status === "completed";
@@ -95,4 +97,19 @@ export function rowTaskProjection(
     ...(row.observed.completedAt ? { completedAt: row.observed.completedAt } : {}),
     ...(legacyTask?.externalLinks ? { externalLinks: legacyTask.externalLinks } : {}),
   };
+}
+
+export function taskReminderTitle(task: TaskRow | null | undefined, createAction: ActionRow | null | undefined): string {
+  const legacyTitle = task?.binding.kind === "legacy" ? task.binding.source.title : null;
+  return task?.observed?.title ??
+    (createAction?.payload.kind === "task-create" ? createAction.payload.title : null) ??
+    (typeof legacyTitle === "string" ? legacyTitle : null) ??
+    "Task reminder";
+}
+
+// the reminder row stays scheduled, so reopening or restoring the task brings its reminder back
+export function closedTaskReminderIds(reminders: readonly ReminderRow[], tasks: readonly TaskRow[]): Set<string> {
+  const closed = new Set(tasks.filter((task) => task.unavailableAt !== null || task.observed?.status === "completed" ||
+    (task.binding.kind === "legacy" && task.binding.source.completed === true)).map((task) => task.id));
+  return new Set(reminders.filter(({ target }) => target.kind === "task" && closed.has(target.id)).map(({ id }) => id));
 }

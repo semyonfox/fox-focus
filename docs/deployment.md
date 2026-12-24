@@ -170,7 +170,7 @@ Before a destructive restore or volume deletion, stop the container and make a v
 
 The first startup creates `/data/vapid.json` with mode `0600`. Keep this file in the data volume and back it up with the SQLite workspace. Restoring the database without the same VAPID keys invalidates existing browser subscriptions.
 
-The server records subscriptions and per-fire-time deliveries in SQLite, then checks due reminders once a minute. Delivery is best effort. In-tab reminders still work while the page is open, even if Web Push is unavailable or disabled.
+The server records subscriptions and per-fire-time deliveries in SQLite, then checks due reminders once a minute. A reminder on a completed or deleted task is not sent, and comes back if the task is reopened. Delivery is best effort. In-tab reminders still work while the page is open, even if Web Push is unavailable or disabled.
 
 On iPhone and iPad, add Fox Focus to the Home Screen before enabling device notifications. iOS does not offer Web Push permission to a regular browser tab.
 

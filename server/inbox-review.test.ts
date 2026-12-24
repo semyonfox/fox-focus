@@ -24,6 +24,7 @@ test('source-backed row proposals retain local review context without changing e
   });
   try {
     assert.equal((await submit({ ...proposal, sourceContext: { ...proposal.sourceContext, endsAt: 'bad-date' } })).status, 400);
+    const openTab = store.read();
     assert.equal((await submit(proposal)).status, 201);
     const row = store.listInboxItems()[0];
     const review = store.read().data.inboxItems[0];
@@ -32,13 +33,18 @@ test('source-backed row proposals retain local review context without changing e
     assert.equal(review.existingHermesTaskId, 'personal-task-42');
     assert.equal(reviewItemFromRow(row, review).recommendation?.outcome, 'needs-decision');
     const snapshot = store.read();
-    const put = (data: unknown) => app.request('/api/v1/workspace', {
+    const put = (data: unknown, revision = store.read().revision) => app.request('/api/v1/workspace', {
       method: 'PUT', headers: { authorization, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ revision: snapshot.revision, data }),
+      body: JSON.stringify({ revision, data }),
     });
-    assert.equal((await put({ ...snapshot.data, inboxItems: [{ ...review, title: 'Forged source title' }] })).status, 403);
+    const block = { id: 'block-1', title: 'Revision', subtitle: '', area: 'University', startsAt: '2026-10-07T14:00:00.000Z', duration: 30, editable: true, origin: 'local' };
+    assert.equal((await put({ ...openTab.data, events: [block] }, openTab.revision)).status, 200);
+    assert.deepEqual(store.read().data.events.map(event => event.id), ['block-1']);
+    assert.deepEqual(store.read().data.inboxItems, [review]);
+    assert.equal((await put({ ...openTab.data, events: [] }, openTab.revision)).status, 409);
+    assert.equal((await put({ ...snapshot.data, inboxItems: [{ ...review, title: 'Forged source title' }] })).status, 200);
+    assert.deepEqual(store.read().data.inboxItems, [review]);
     assert.equal((await put({ ...snapshot.data, inboxItems: [{ ...review, id: 'unverified-id' }] })).status, 403);
-    assert.equal((await put({ ...snapshot.data, inboxItems: [] })).status, 403);
     assert.equal((await put({ ...snapshot.data, inboxItems: [{ ...review, reviewDecision: { outcome: 'awareness', note: 'Keep for reference', savedAt: now.toISOString() } }] })).status, 200);
     now = new Date('2026-10-08T12:00:00Z');
     assert.equal((await app.request('/api/v1/workspace', { headers: { authorization } })).status, 200);

@@ -20,6 +20,7 @@ import {
   projectRowReminder,
   subscriptionDeliveryKey,
 } from './push.ts';
+import { closedTaskReminderIds, taskReminderTitle } from '../src/task-projection.ts';
 import { adoptedTaskIdForHermes } from './task-management.ts';
 import { createTaskStatusActionWorker } from './action-worker.ts';
 import Anthropic from '@anthropic-ai/sdk';
@@ -260,18 +261,17 @@ async function sendDuePushNotifications(): Promise<void> {
       if (reminder.target.kind === 'task') {
         const task = store.getTask(reminder.target.id);
         const createAction = task?.binding.kind === 'pending' ? store.getAction(task.binding.createActionId) : null;
-        const legacyTitle = task?.binding.kind === 'legacy' ? task.binding.source.title : null;
-        title = task?.observed?.title ??
-          (createAction?.payload.kind === 'task-create' ? createAction.payload.title : null) ??
-          (typeof legacyTitle === 'string' ? legacyTitle : null) ??
-          'Task reminder';
+        title = taskReminderTitle(task, createAction);
       } else {
         title = snapshot.data.events.find(event => event.id === reminder.target.id)?.title ?? 'Calendar reminder';
       }
       const projected = projectRowReminder(reminder, title, formatPushReminderTime(reminder.fireAt));
       return projected ? [projected] : [];
     });
-    const notificationReminders = mergeReminderSources(snapshot.data.reminders, rowReminders, hermesReminders);
+    // closed tasks are only left out here. pruning still sees them, so a reopened task is not reminded twice
+    const closedReminderIds = closedTaskReminderIds(store.listReminders(), store.listTasks());
+    const notificationReminders = mergeReminderSources(snapshot.data.reminders, rowReminders, hermesReminders)
+      .filter(reminder => !closedReminderIds.has(reminder.id));
     const notificationData = { reminders: notificationReminders };
     // Keep delivery keys for the last good Hermes mirror while polling is
     // stale or disabled, but never send reminders from that unverified view.

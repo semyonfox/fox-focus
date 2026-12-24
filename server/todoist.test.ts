@@ -272,6 +272,40 @@ test('closing a recurring Todoist task on the same day settles when the due time
   } finally { store.close(); }
 });
 
+test('one tick closes a recurring Todoist task at most once when its result is lost', async () => {
+  const recurring = (time: string) => task('1', {
+    due: { date: `2026-12-11T${time}:00`, string: 'every 4 hours', is_recurring: true },
+  });
+  const offline = () => { throw new TypeError('network down'); };
+  const cases = [
+    { close: () => new Response(null, { status: 204 }), reads: [offline, json(recurring('13:00'))], state: 'succeeded' },
+    { close: offline, reads: [json(recurring('13:00'))], state: 'succeeded' },
+    { close: () => new Response(null, { status: 204 }), reads: [offline, offline, offline], state: 'failed' },
+    { close: offline, reads: [json(recurring('09:00')), json(recurring('09:00')), json(recurring('09:00'))], state: 'failed' },
+  ];
+  for (const { close, reads, state } of cases) {
+    const store = await seeded([recurring('09:00')]);
+    try {
+      const { action, writes } = await approveAndRun(store, '1', 'completed', {
+        '/api/v1/tasks/1': [json(recurring('09:00')), ...reads],
+        '/api/v1/tasks/1/close': [close],
+      }, async () => {});
+      assert.deepEqual([action?.state, action?.nextAttemptAt], [state, null]);
+      assert.deepEqual(writes, ['/api/v1/tasks/1/close']);
+    } finally { store.close(); }
+  }
+
+  const store = await seeded([recurring('09:00'), task('2')]);
+  try {
+    for (const row of store.listTasks()) store.queueTaskStatusAction(row.id, row.version, 'completed', NOW.toISOString());
+    assert.ok(store.claimNextTaskStatusAction(NOW.toISOString(), 1_000));
+    assert.ok(store.claimNextTaskStatusAction(NOW.toISOString(), 1_000));
+    const rerun = store.claimNextTaskStatusAction(new Date(NOW.getTime() + 2_000).toISOString(), 1_000);
+    assert.equal(rerun?.payload.kind === 'task-status' && rerun.payload.target.externalId, '2');
+    assert.deepEqual(store.listActions(['failed']).map(action => action.nextAttemptAt), [null]);
+  } finally { store.close(); }
+});
+
 test('a rejected Todoist token is reported without exposing the token', async () => {
   const store = openStore(':memory:');
   try {

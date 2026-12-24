@@ -144,12 +144,13 @@ import {
 } from "./row-model.ts";
 import { projectBoards } from "./task-boards.ts";
 import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
-import { deadlineDateLabel, rowTaskProjection } from "./task-projection.ts";
+import { closedTaskReminderIds, deadlineDateLabel, rowTaskProjection, taskReminderTitle } from "./task-projection.ts";
 import { actionStateLabel, HermesTaskRow, TaskRow } from "./task-rows.tsx";
 import {
   allTaskCategories,
   allTaskSources,
   googleTaskSource,
+  hermesDeadline,
   hermesTaskArea,
   hermesTaskProjection,
   hermesTaskSource,
@@ -400,11 +401,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       const action = createActionId
         ? workRows?.actions.find((candidate) => candidate.id === createActionId)
         : null;
-      const legacyTitle = task?.binding.kind === "legacy" ? task.binding.source.title : null;
-      title = task?.observed?.title ??
-        (action?.payload.kind === "task-create" ? action.payload.title : null) ??
-        (typeof legacyTitle === "string" ? legacyTitle : null) ??
-        "Task reminder";
+      title = taskReminderTitle(task, action);
     } else {
       title = data.events.find((event) => event.id === reminder.target.id)?.title ?? "Calendar reminder";
     }
@@ -426,8 +423,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     for (const reminder of [...rowReminders, ...hermesReminders]) {
       if (!reminders.has(reminder.id)) reminders.set(reminder.id, reminder);
     }
+    for (const id of closedTaskReminderIds(workRows?.reminders ?? [], taskRows?.tasks ?? [])) reminders.delete(id);
     return [...reminders.values()];
-  }, [data.reminders, hermesReminders, rowReminders]);
+  }, [data.reminders, hermesReminders, rowReminders, taskRows?.tasks, workRows?.reminders]);
   const activeReminders = useMemo(() => {
     const now = Date.now();
     return allReminders.filter((reminder) => reminder.state === "scheduled" && !reminder.firedAt &&
@@ -1286,7 +1284,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       area: hermesTaskArea(task, data.listAreas) ?? task.area,
       priority: task.priority >= 4 ? "high" : task.priority >= 2 ? "medium" : "low",
       due: task.due,
-      deadlineDate: task.sourceDueOn ?? "",
+      deadlineDate: hermesDeadline(task) ?? "",
       duration: task.duration,
       state: task.localState === "scheduled" ? "up-next" : task.localState,
       scheduledDate: task.scheduledAt ? dublinDateKey(new Date(task.scheduledAt)) : "",
@@ -1326,7 +1324,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       area: hermesTaskDraft.area,
       localState: scheduledAt ? "scheduled" : hermesTaskDraft.state,
       duration: hermesTaskDraft.duration,
-      due: hermesTaskDraft.due,
+      due: hermesTaskDraft.deadlineDate || (hermesTaskDraft.state === "waiting" && hermesTaskDraft.due === "Waiting" ? "Waiting" : "No deadline"),
       scheduledAt,
       reminderMode: hermesTaskDraft.reminderMode,
       reminderFireAt,
@@ -2971,7 +2969,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
               <label className="field field--full"><span>Task · managed in Hermes</span><input value={editingHermesTask.title} readOnly /></label>
               <label className="field field--full"><span>Status · managed in Hermes</span><input value={hermesLabels[editingHermesTask.status]} readOnly /></label>
               <label className="field"><span>Area</span><select data-autofocus value={hermesTaskDraft.area} onChange={(event) => { const value = event.target.value; if (isOneOf(value, areas)) setHermesTaskDraft(current => ({ ...current, area: value })); }}>{areas.map(area => <option value={area} key={area}>{area}</option>)}</select></label>
-              <label className="field"><span>Deadline</span><select value={hermesTaskDraft.due} onChange={(event) => setHermesTaskDraft(current => ({ ...current, due: event.target.value }))}><option value="Today">Today</option><option value="Tomorrow">Tomorrow</option><option value="Friday">Friday</option><option value="Waiting">Waiting</option><option value="No deadline">No deadline</option></select></label>
+              <label className="field"><span>Deadline</span><input type="date" value={hermesTaskDraft.deadlineDate} onChange={(event) => setHermesTaskDraft(current => ({ ...current, deadlineDate: event.target.value }))} /></label>
               <label className="field"><span>Duration</span><select value={hermesTaskDraft.duration} onChange={(event) => setHermesTaskDraft(current => ({ ...current, duration: event.target.value }))}><option value="5 min">5 min</option><option value="10 min">10 min</option><option value="20 min">20 min</option><option value="30 min">30 min</option><option value="40 min">40 min</option><option value="45 min">45 min</option><option value="60 min">60 min</option></select></label>
               <label className="field"><span>Task state</span><select value={hermesTaskDraft.state} onChange={(event) => { const value = event.target.value; if (value === "up-next" || value === "waiting") setHermesTaskDraft(current => ({ ...current, state: value })); }}><option value="up-next">Up next</option><option value="waiting">Waiting</option></select></label>
               <label className="field"><span>Planned day</span><input type="date" value={hermesTaskDraft.scheduledDate} onChange={(event) => setHermesTaskDraft(current => ({ ...current, scheduledDate: event.target.value }))} /></label>

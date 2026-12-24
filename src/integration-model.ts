@@ -1,4 +1,4 @@
-import { dublinDateKey, isDateKey, isTimeValue } from './calendar-time.ts';
+import { addCalendarDays, dublinDateKey, isDateKey, isTimeValue } from './calendar-time.ts';
 import { isIsoInstant, isRecord, type Area } from './model.ts';
 
 const areaKeywords: Array<[Area, readonly string[]]> = [
@@ -30,6 +30,8 @@ type CalendarContextItem = {
   title: string;
   startsAt: string | null;
   startsOn: string | null;
+  endsAt?: string | null;
+  endsOn?: string | null;
   allDay?: boolean;
 };
 
@@ -66,7 +68,16 @@ function compareDecorated<T extends CalendarContextItem>(first: DecoratedCalenda
   return titleCollator.compare(first.item.title, second.item.title);
 }
 
-// assign timed starts to Dublin dates. All-day date keys must stay on their original date
+// ends are exclusive, so an event that stops at midnight does not reach the next day
+function lastCalendarDay({ item, day }: DecoratedCalendarItem<CalendarContextItem>): string {
+  const endsAt = item.endsAt ? Date.parse(item.endsAt) : Number.NaN;
+  const last = isDateKey(item.startsOn)
+    ? isDateKey(item.endsOn) ? addCalendarDays(item.endsOn, -1) : day
+    : Number.isFinite(endsAt) ? dublinDateKey(new Date(endsAt - 1)) : day;
+  return last > day ? last : day;
+}
+
+// assign timed events to Dublin dates. All-day date keys must stay on their original date
 export function filterCalendarContextByDateRange<T extends CalendarContextItem>(
   items: readonly T[],
   startDate: string,
@@ -77,7 +88,7 @@ export function filterCalendarContextByDateRange<T extends CalendarContextItem>(
   const decorated: DecoratedCalendarItem<T>[] = [];
   for (let i = 0; i < items.length; i += 1) {
     const entry = decorateCalendarItem(items[i]!);
-    if (entry.day >= startDate && entry.day <= endDate) decorated.push(entry);
+    if (entry.day && entry.day <= endDate && lastCalendarDay(entry) >= startDate) decorated.push(entry);
   }
   decorated.sort(compareDecorated);
   return decorated.map(entry => entry.item);

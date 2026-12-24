@@ -1,5 +1,5 @@
 import { enrichInboxSource, expireInboxItems, normalizeInboxSourceContext } from '../src/inbox-time.ts';
-import { normalizeInboxProposalContext, reviewItemFromRow } from '../src/inbox-review.ts';
+import { mergeInboxReview, normalizeInboxProposalContext, reviewItemFromRow } from '../src/inbox-review.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -7,7 +7,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { HTTPException } from 'hono/http-exception';
 import { routePath } from 'hono/route';
 import { captureException, setRequestIdTag } from './sentry.ts';
-import { areas, isOneOf, isPrototypeData, isReviewRecommendation, isInboxSourceContext, isRecord, type InboxItem } from '../src/model.ts';
+import { areas, isOneOf, isPrototypeData, isReviewRecommendation, isInboxSourceContext, isRecord } from '../src/model.ts';
 import { isDateKey } from '../src/calendar-time.ts';
 import { isHermesCompletionInput, isHermesTaskAnnotationInput } from '../src/hermes-model.ts';
 import {
@@ -311,7 +311,7 @@ export function createApp(
       if (input.sourceContext?.provider === 'canvas') item.accent = 'University';
       // new source evidence may update recommendations, never an owner's saved choice
       if (previous?.lane) item.lane = previous.lane;
-      store.save(snapshot.revision, { ...snapshot.data, inboxItems: [item, ...snapshot.data.inboxItems.filter(existing => existing.id !== item.id)] });
+      store.saveInboxItems([item, ...snapshot.data.inboxItems.filter(existing => existing.id !== item.id)]);
     }
     return c.json({
       outcome: result.outcome,
@@ -979,25 +979,8 @@ export function createApp(
     if (JSON.stringify(data.tasks) !== JSON.stringify(current.data.tasks)) {
       return c.json({ error: 'Tasks use versioned row routes' }, 403);
     }
-    const currentInbox = new Map(current.data.inboxItems.map(item => [item.id, item]));
-    const rowsById = new Map(store.listInboxItems().map(item => [item.id, item]));
-    const records = store.listProviderRecords(2000);
-    const sourceContent = (item: InboxItem) => {
-      const { status, lane, expiryRule, expiryApplied, reviewDecision, ...source } = item;
-      return canonicalHash(source);
-    };
-    if (new Set(data.inboxItems.map(item => item.id)).size !== data.inboxItems.length ||
-      current.data.inboxItems.some(item => !data.inboxItems.some(next => next.id === item.id)) ||
-      data.inboxItems.some(item => {
-        const previous = currentInbox.get(item.id);
-        const row = rowsById.get(item.id);
-        if (!previous && !row) return true;
-        if (previous && sourceContent(item) === sourceContent(previous)) return false;
-        const expected = row ? reviewItemFromRow(row, previous) : previous;
-        return !expected || sourceContent(item) !== sourceContent(enrichInboxSource(expected, records));
-      })) {
-      return c.json({ error: 'Inbox source content uses versioned row routes; only local review decisions can change here' }, 403);
-    }
+    const inboxItems = mergeInboxReview(current.data.inboxItems, data.inboxItems, store.listInboxItems(), store.listProviderRecords(2000));
+    if (!inboxItems) return c.json({ error: 'Inbox items use versioned row routes; only review decisions on known items can change here' }, 403);
     const imported = current.data.events.filter(e => !e.editable);
     if (imported.some(e => JSON.stringify(data.events.find(next => next.id === e.id)) !== JSON.stringify(e)) ||
       data.events.some(e => !e.editable && !imported.some(previous => previous.id === e.id))) {
@@ -1019,7 +1002,7 @@ export function createApp(
     if (current.data.tasks.some(task => task.externalLinks?.length && !data.tasks.some(next => next.id === task.id))) {
       return c.json({ error: 'Adopted tasks cannot be removed through the workspace editor' }, 403);
     }
-    const saved = store.save(body.revision, body.data);
+    const saved = store.save(body.revision, { ...data, inboxItems });
     return saved ? c.json(saved) : c.json({ error: 'Workspace changed in another tab. Reload before saving.' }, 409);
   });
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

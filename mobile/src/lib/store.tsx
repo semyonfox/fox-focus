@@ -80,7 +80,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSyncing(true);
     try {
       const calendarDue = !quiet || Date.now() - calendarReadAt.current >= calendarPollMs;
-      const [nextRows, nextCalendar] = await Promise.all([fetchRows(), calendarDue ? fetchCalendar() : null]);
+      const [nextRows, nextCalendar] = await Promise.all([fetchRows(), calendarDue ? fetchCalendar(calendarRef.current) : null]);
       if (!isCurrent()) return;
       const savedAt = new Date().toISOString();
       const nextCalendarValue = nextCalendar ?? calendarRef.current;
