@@ -191,7 +191,8 @@ async function readJson(path: string): Promise<unknown> {
   return request;
 }
 
-export async function fetchCalendar(): Promise<CalendarSource> {
+// a part that fails to load keeps its previous values, so one dropped request never empties the calendar
+export async function fetchCalendar(previous: CalendarSource): Promise<CalendarSource> {
   const [workspace, integrations] = await Promise.allSettled([readJson("/api/v1/workspace"), readJson("/api/v1/integrations")]);
   const workspaceValue = workspace.status === "fulfilled" ? workspace.value : null;
   const integrationsValue = integrations.status === "fulfilled" ? integrations.value : null;
@@ -206,13 +207,13 @@ export async function fetchCalendar(): Promise<CalendarSource> {
   const overview = isOverview(integrationsValue) ? integrationsValue : null;
   const configured = new Set(overview?.providers.filter(provider => provider.configured).map(provider => provider.provider) ?? []);
   const result: CalendarSource = {
-    events: data?.events ?? [],
-    legacyTasks: data?.tasks ?? [],
-    listAreas: data?.listAreas,
-    records: overview?.records.filter(record => record.kind === "calendar_event" && configured.has(record.provider)) ?? [],
+    events: data ? data.events : previous.events,
+    legacyTasks: data ? data.tasks : previous.legacyTasks,
+    listAreas: data ? data.listAreas : previous.listAreas,
+    records: overview?.records.filter(record => record.kind === "calendar_event" && configured.has(record.provider)) ?? previous.records,
     failed: !data || !overview,
   };
-  cachedCalendarResult = { workspace: workspaceValue, integrations: integrationsValue, result };
+  if (!result.failed) cachedCalendarResult = { workspace: workspaceValue, integrations: integrationsValue, result };
   return result;
 }
 

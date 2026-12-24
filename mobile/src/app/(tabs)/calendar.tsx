@@ -142,7 +142,7 @@ export default function CalendarScreen() {
               <ChevronRight size={20} color={colors.muted} />
             </Pressable>
           </View>
-          {calendar.failed && loadedAt ? <T size="small" tone="amber">Calendar sources could not refresh. Showing what loaded.</T> : null}
+          {calendar.failed && loadedAt ? <T size="small" tone="amber">Calendar sources could not refresh. Showing the last copy.</T> : null}
           {mode === "day" && allDay.length ? (
             <View style={styles.allDay}>
               {allDay.map(entry => (
