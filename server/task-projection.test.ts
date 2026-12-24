@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { TaskCreateActionRow } from "../src/inbox-client.ts";
 import { compareTasksByDue, type Task } from "../src/model.ts";
 import type { TaskPlanRow, TaskRow } from "../src/row-model.ts";
-import { deadlineDateLabel, rowTaskProjection } from "../src/task-projection.ts";
+import { closedTaskReminderIds, deadlineDateLabel, rowTaskProjection } from "../src/task-projection.ts";
 
 const instant = "2026-09-01T12:00:00.000Z";
 const today = "2026-09-01";
@@ -125,6 +125,20 @@ test("a task deleted at its provider leaves the open list but stays in history w
   assert.equal(rowTaskProjection(row({ unavailableAt: instant }), undefined, undefined, "Personal", today), null);
   const finished = row({ unavailableAt: instant, observed: observed({ status: "completed", completedAt: instant }) });
   assert.equal(rowTaskProjection(finished, undefined, undefined, "Personal", today)?.completed, true);
+});
+
+test("reminders of finished or deleted tasks are closed, and an event sharing a task ID is not", () => {
+  const reminder = (id: string, targetId: string, kind: "task" | "local-event" = "task") => ({
+    id, version: 1, target: { kind, id: targetId }, fireAt: instant, state: "scheduled" as const, createdAt: instant, updatedAt: instant,
+  });
+  const tasks = [
+    row({ id: "open" }),
+    row({ id: "done", observed: observed({ status: "completed", completedAt: instant }) }),
+    row({ id: "deleted", unavailableAt: instant }),
+    row({ id: "legacy", binding: { kind: "legacy", source: legacy({ completed: true }) }, observed: null }),
+  ];
+  const reminders = [...tasks.map((task) => reminder(`r-${task.id}`, task.id)), reminder("r-event", "done", "local-event")];
+  assert.deepEqual([...closedTaskReminderIds(reminders, tasks)], ["r-done", "r-deleted", "r-legacy"]);
 });
 
 test("a pending create shows the approved fields and stays manual until a legacy row says otherwise", () => {

@@ -144,7 +144,7 @@ import {
 } from "./row-model.ts";
 import { projectBoards } from "./task-boards.ts";
 import { actionSource, isProviderTaskRow } from "./task-command-status.ts";
-import { deadlineDateLabel, rowTaskProjection } from "./task-projection.ts";
+import { closedTaskReminderIds, deadlineDateLabel, rowTaskProjection, taskReminderTitle } from "./task-projection.ts";
 import { actionStateLabel, HermesTaskRow, TaskRow } from "./task-rows.tsx";
 import {
   allTaskCategories,
@@ -401,11 +401,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       const action = createActionId
         ? workRows?.actions.find((candidate) => candidate.id === createActionId)
         : null;
-      const legacyTitle = task?.binding.kind === "legacy" ? task.binding.source.title : null;
-      title = task?.observed?.title ??
-        (action?.payload.kind === "task-create" ? action.payload.title : null) ??
-        (typeof legacyTitle === "string" ? legacyTitle : null) ??
-        "Task reminder";
+      title = taskReminderTitle(task, action);
     } else {
       title = data.events.find((event) => event.id === reminder.target.id)?.title ?? "Calendar reminder";
     }
@@ -427,8 +423,9 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     for (const reminder of [...rowReminders, ...hermesReminders]) {
       if (!reminders.has(reminder.id)) reminders.set(reminder.id, reminder);
     }
+    for (const id of closedTaskReminderIds(workRows?.reminders ?? [], taskRows?.tasks ?? [])) reminders.delete(id);
     return [...reminders.values()];
-  }, [data.reminders, hermesReminders, rowReminders]);
+  }, [data.reminders, hermesReminders, rowReminders, taskRows?.tasks, workRows?.reminders]);
   const activeReminders = useMemo(() => {
     const now = Date.now();
     return allReminders.filter((reminder) => reminder.state === "scheduled" && !reminder.firedAt &&
