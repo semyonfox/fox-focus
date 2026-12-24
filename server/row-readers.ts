@@ -309,11 +309,11 @@ export function listCalendarContextProviderRowsFast(db: DatabaseSync, from: stri
       FROM provider_records
       WHERE kind='calendar_event' AND deleted_at IS NULL
         AND (
-          (starts_on IS NOT NULL AND starts_on >= ? AND starts_on <= ?)
-          OR (starts_on IS NULL AND starts_at IS NOT NULL AND starts_at >= ? AND starts_at <= ?)
+          (starts_on IS NOT NULL AND starts_on <= ? AND (starts_on >= ? OR ends_on > ?))
+          OR (starts_on IS NULL AND starts_at IS NOT NULL AND starts_at <= ? AND (starts_at >= ? OR ends_at >= ?))
           OR (starts_on IS NULL AND starts_at IS NULL)
         )`,
-  ).all(from, to, minInstant, maxInstant);
+  ).all(to, from, from, maxInstant, minInstant, minInstant);
   const out = [];
   for (let i = 0; i < rows.length; i += 1) {
     const r = rows[i]!;
