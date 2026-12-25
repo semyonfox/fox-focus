@@ -39,7 +39,7 @@ import type { CalendarMode } from "./calendar.tsx";
 import { CommandPalette } from "./command-palette.tsx";
 import type { Command } from "./command-search.ts";
 import { paletteCommands } from "./palette-commands.ts";
-import { revealSection } from "./reveal.ts";
+import { focusWhenReady, revealSection } from "./reveal.ts";
 import { WorkspaceHeader } from "./workspace-header.tsx";
 import {
   compareCalendarEvents,
@@ -1278,7 +1278,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       },
       searchTasks: () => {
         openWorkspaceView("tasks");
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => taskSearchRef.current?.focus()));
+        focusWhenReady(() => taskSearchRef.current);
       },
       showCalendar: (mode) => { setCalendarMode(mode); openWorkspaceView("agenda"); },
       showInbox: (view) => {
