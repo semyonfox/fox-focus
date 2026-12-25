@@ -31,7 +31,7 @@ export function WorkspaceHeader({ inert, active, reviewCount, reminderCount, the
         })}
       </nav>
       <div className="command-actions">
-        <button className="quiet-action theme-action search-action" type="button" onClick={onSearch} aria-label="Search" aria-keyshortcuts="Control+K Meta+K" title="Search (Ctrl K)"><Search size={15} /></button>
+        <button className="quiet-action theme-action" type="button" onClick={onSearch} aria-label="Search" aria-keyshortcuts="Control+K Meta+K" title="Search (Ctrl K)"><Search size={15} /></button>
         <button className="quiet-action notification-action" type="button" onClick={onReminders} aria-label={`Open ${reminderCount} reminders`}><Bell size={15} />{reminderCount ? <b>{reminderCount}</b> : null}<span>Reminders</span></button>
         <button className="quiet-action theme-action" type="button" onClick={onTheme} aria-label={`Switch to ${themeTarget} theme`} title={`Switch to ${themeTarget} theme`}>{themeTarget === "light" ? <Sun size={15} /> : <Moon size={15} />}</button>
         <button className="capture-button" type="button" onClick={onAddTask}><Plus size={15} /><span>Add task</span></button>
