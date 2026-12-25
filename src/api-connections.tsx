@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { KeyRound } from "lucide-react";
+import { connectionSections } from "./connection-sections.ts";
 import { isRecord } from "./model.ts";
 import { TodoistMigrationPanel } from "./todoist-migration-panel.tsx";
 import "./connections.css";
@@ -87,8 +88,8 @@ export function ApiConnections({ onChanged }: { onChanged: () => void }) {
 
   if (!summaries?.length) return null;
   return (
-    <section className="api-connections" aria-labelledby="api-connections-heading">
-      <h3 id="api-connections-heading">Task sources</h3>
+    <section className="api-connections" id="task-source-keys" aria-labelledby="api-connections-heading">
+      <h3 id="api-connections-heading">{connectionSections["task-source-keys"].title}</h3>
       {summaries.map(summary => {
         const provider = providers[summary.provider];
         return <article className="integration-record api-connection" key={summary.provider}>

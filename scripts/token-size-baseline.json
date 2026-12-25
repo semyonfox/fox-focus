@@ -1,7 +1,7 @@
 {
   "server/action-worker.test.ts": 20294,
   "server/app.test.ts": 75680,
-  "server/app.ts": 52856,
+  "server/app.ts": 52855,
   "server/hermes.test.ts": 28810,
   "server/hermes.ts": 20171,
   "server/integrations.test.ts": 93328,
@@ -14,9 +14,9 @@
   "server/task-migration.test.ts": 33035,
   "server/task-migration.ts": 30032,
   "src/inbox-client.ts": 21175,
-  "src/integrations.tsx": 40414,
-  "src/main.tsx": 191112,
+  "src/integrations.tsx": 39890,
+  "src/main.tsx": 191081,
   "src/model.ts": 20400,
   "src/row-model.ts": 24024,
-  "src/styles.css": 38871
+  "src/styles.css": 38868
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRightLeft } from "lucide-react";
+import { connectionSections } from "./connection-sections.ts";
 import { isRecord } from "./model.ts";
 
 type Item = { sourceKey: string; source: string; title: string; dueOn: string | null; listName: string; projectName: string; createProject: boolean };
@@ -65,9 +66,9 @@ export function TodoistMigrationPanel() {
 
   const projects = preview ? [...new Set(preview.items.map(item => item.projectName))] : [];
   return (
-    <section className="task-migration-panel todoist-migration" aria-labelledby="todoist-migration-heading">
+    <section className="task-migration-panel todoist-migration" id="todoist-migration" aria-labelledby="todoist-migration-heading">
       <header>
-        <span><ArrowRightLeft size={14} /><strong id="todoist-migration-heading">Move open tasks to Todoist</strong></span>
+        <span><ArrowRightLeft size={14} /><strong id="todoist-migration-heading">{connectionSections["todoist-migration"].title}</strong></span>
         <button className="secondary-action" type="button" disabled={busy || Boolean(status && !status.finishedAt)} onClick={() => void act(async () => {
           const value = await post("/preview");
           if (!isRecord(value) || !isPreview(value.preview)) throw new Error("The preview could not be read.");

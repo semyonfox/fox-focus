@@ -1,5 +1,7 @@
 import { CalendarDays, CheckCircle2, Link2, ListTodo, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { AnonymousUsage } from './anonymous-usage.tsx';
+import { connectionSections } from './connection-sections.ts';
 import { ApiConnections } from './api-connections.tsx';
 import {
   areaForList,
@@ -29,8 +31,6 @@ import {
 } from './model.ts';
 import { providerLabel, useOverview, type OverviewState } from './overview.ts';
 import type { TaskMigrationPreview } from './row-model.ts';
-import { browserTelemetryAllowed } from './telemetry.ts';
-import { setTelemetryAllowed, telemetry } from './web-telemetry.ts';
 
 type WorkspaceSnapshot = { revision: number; data: PrototypeData };
 type AdoptionPreview = {
@@ -142,7 +142,6 @@ export function IntegrationsDrawer({
   const [migrationHistoryLoaded, setMigrationHistoryLoaded] = useState(false);
   const [migrationHistoryRetry, setMigrationHistoryRetry] = useState(0);
   const [migrationHistoryFailed, setMigrationHistoryFailed] = useState(false);
-  const [statsAllowed, setStatsAllowed] = useState(browserTelemetryAllowed);
   const migrationPreviewHeading = useRef<HTMLHeadingElement | null>(null);
   const migrationPreviewButton = useRef<HTMLButtonElement | null>(null);
   const previewRead = useRef<AbortController | null>(null);
@@ -448,14 +447,7 @@ export function IntegrationsDrawer({
         <p className="draft-context">Providers own their tasks. Fox Focus keeps your plans. Calendars are read-only.</p>
         <div className="integration-security"><ShieldCheck size={15} /><span>Only the exact change you approve is written. Nothing is deleted or cleared.</span></div>
         <ApiConnections onChanged={refresh} />
-        <section className="anonymous-stats" aria-labelledby="anonymous-stats-heading">
-          <h3 id="anonymous-stats-heading">Anonymous usage</h3>
-          <p>Self-hosted screen counts and fixed error categories. No visitor tracking or task, email, account, or form content.</p>
-          <label><input type="checkbox" checked={telemetry.configured && statsAllowed} disabled={!telemetry.configured} onChange={event => {
-            setStatsAllowed(setTelemetryAllowed(event.target.checked));
-          }} /> Allow anonymous counts</label>
-          <p>{telemetry.configured ? "You can turn this off at any time. Browser privacy signals also disable collection." : "Off until the owner configures self-hosted collection."}</p>
-        </section>
+        <AnonymousUsage />
         {connectionResult ? <p className={`integration-message${connectionResult.failed ? ' integration-message--error' : ''}`} role="status">{connectionResult.text}</p> : null}
         {message ? <p className="integration-message" role="status" aria-live="polite" aria-atomic="true">{message}</p> : null}
         {failed ? <div className="integration-message integration-message--error" role="alert"><p>{overview ? 'Connection status could not refresh. Showing the last loaded state.' : 'Could not load connection status. Your provider data was not changed.'}</p><button className="secondary-action" type="button" disabled={loading} onClick={() => void refresh()}>Retry connection status</button></div> : null}
@@ -483,7 +475,7 @@ export function IntegrationsDrawer({
             <button ref={adoptionApproveRef} className="submit-button" type="button" disabled={approvingAdoption} onClick={() => void approveAdoption()}>{approvingAdoption ? 'Adopting…' : 'Adopt into Fox Focus'}</button>
           </div>
         </section> : null}
-        <div className="integration-provider-list">
+        <div className="integration-provider-list" id="calendar-accounts" role="group" aria-label={connectionSections['calendar-accounts'].title}>
           {(overview?.providers ?? []).map(provider => (
             <article className="integration-provider" key={provider.provider}>
               <div className="integration-provider-copy">
@@ -503,9 +495,9 @@ export function IntegrationsDrawer({
         </div>
         {submittedMigration ? <div className="integration-message" role="status"><p>{migrationBusy === 'approve' ? 'Recording the exact approval…' : 'Approval outcome unconfirmed. New approval is blocked until its history is reconciled.'}</p><button className="secondary-action" type="button" disabled={migrationBusy === 'approve'} onClick={() => { setMigrationHistoryLoaded(false); setMigrationHistoryRetry(value => value + 1); }}>Check approval history</button></div> : null}
         {migrationHistoryFailed ? <button className="secondary-action" type="button" onClick={() => { setMigrationHistoryLoaded(false); setMigrationHistoryRetry(value => value + 1); }}>Retry migration history</button> : null}
-        <section className="task-migration-panel" aria-labelledby="task-migration-heading">
+        <section className="task-migration-panel" id="legacy-migration" aria-labelledby="task-migration-heading">
           <header>
-            <span><ListTodo size={15} /><strong id="task-migration-heading">Legacy task migration</strong></span>
+            <span><ListTodo size={15} /><strong id="task-migration-heading">{connectionSections['legacy-migration'].title}</strong></span>
             <button className="secondary-action" type="button" ref={migrationPreviewButton} disabled={submittedMigration !== null || migrationBusy !== null || migrationProgress?.state === 'queued' || migrationProgress?.state === 'working'} onClick={() => void previewMigration()}>
               <RefreshCw size={12} /> {migrationBusy === 'preview' ? 'Preparing…' : migrationPreview ? 'Preview again' : migrationProgress?.state === 'needs_review' ? 'Review unresolved items' : 'Preview'}
             </button>
@@ -565,8 +557,8 @@ export function IntegrationsDrawer({
           </div> : null}
         </section>
         {loading && !overview ? <p className="integration-loading" role="status">Checking connections…</p> : null}
-        {taskLists.length ? <div className="integration-record-section integration-task-lists">
-          <div><ListTodo size={15} /><strong>List routing</strong></div>
+        {taskLists.length ? <div className="integration-record-section integration-task-lists" id="list-routing">
+          <div><ListTodo size={15} /><strong>{connectionSections['list-routing'].title}</strong></div>
           <p className="integration-task-lists-note">Pick the Fox Focus area for each provider list.</p>
           {taskLists.map(list => <article className="integration-record" key={list.key}>
             <span><strong>{list.name}</strong><small>{providerLabel(list.provider)} · {list.count} {list.count === 1 ? 'task' : 'tasks'}</small></span>
@@ -574,13 +566,13 @@ export function IntegrationsDrawer({
           </article>)}
         </div> : null}
         <div className="integration-records">
-          <div className="integration-record-section">
-            <div><CalendarDays size={15} /><strong>Imported calendar context</strong></div>
+          <div className="integration-record-section" id="imported-calendar">
+            <div><CalendarDays size={15} /><strong>{connectionSections['imported-calendar'].title}</strong></div>
             {events.slice(0, 40).map(record => <article className="integration-record" key={record.id}><span><strong>{record.title}</strong><small>{providerLabel(record.provider)} · {record.containerName} · {recordWhen(record)}</small></span><CheckCircle2 size={15} aria-label="Read-only" /></article>)}
             {overview && !events.length ? <p className="empty-line">No calendar items imported yet.</p> : null}
           </div>
-          <div className="integration-record-section">
-            <div><ListTodo size={15} /><strong>Imported tasks</strong></div>
+          <div className="integration-record-section" id="imported-tasks">
+            <div><ListTodo size={15} /><strong>{connectionSections['imported-tasks'].title}</strong></div>
             {tasks.map(record => <article className="integration-record" key={record.id}><span><strong>{record.title}</strong><small>{providerLabel(record.provider)} · {record.containerName} · {recordWhen(record)}{record.status === 'completed' ? ' · completed' : ''}</small></span>{record.adoptedTaskId ? <span className="connection-state"><CheckCircle2 size={13} /> In Fox Focus</span> : <button className="mini-action" type="button" disabled={approvingAdoption} aria-label={`Adopt ${record.title}`} onClick={(event) => { adoptionTriggerRef.current = event.currentTarget; setAdoption(null); setAdoptionSourceRecord(record); setLinkTargetId(''); setMessage(null); }}>Adopt</button>}</article>)}
             {overview && !tasks.length ? <p className="empty-line">No tasks imported yet.</p> : null}
           </div>

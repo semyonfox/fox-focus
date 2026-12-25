@@ -32,7 +32,7 @@ function QuestionCard({ question, onAnswered }: { question: AgentQuestion; onAns
     setSending(null);
   }
 
-  return <article className="question-card" aria-label={`Question from ${question.agent}`}>
+  return <article className="question-card" id={`question-${question.id}`} aria-label={`Question from ${question.agent}`}>
     <header><span>{question.agent}</span><time dateTime={question.createdAt}>{relativeTime(question.createdAt)}</time></header>
     <h3>{question.question}</h3>
     <p className="question-reason"><strong>Suggests {yesNoLabel(question.pick)}.</strong> {question.reason}</p>
@@ -52,7 +52,7 @@ export function AgentQuestions({ questions, onAnswered }: { questions: AgentQues
   const [showAnswered, setShowAnswered] = useState(false);
   const { cards, answered } = questionShelves(questions);
   if (!cards.length && !answered.length) return null;
-  return <section className="agent-questions" aria-label="Questions from your agents">
+  return <section className="agent-questions" id="agent-questions" aria-label="Questions from your agents">
     {cards.map(question => <QuestionCard key={question.id} question={question} onAnswered={onAnswered} />)}
     {answered.length ? <button className="question-shelf" type="button" aria-expanded={showAnswered} onClick={() => setShowAnswered(shown => !shown)}>
       Earlier answers ({answered.length}) <ChevronDown size={12} aria-hidden />
