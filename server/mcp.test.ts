@@ -196,7 +196,7 @@ test('MCP shows Todoist and Linear as kanban boards and searches across sources'
   const { call, store } = setup();
   try {
     store.todoist.publishSnapshot({
-      accountId: 'u1', projects: [{ id: 'p1', name: 'Personal', inbox: false }], sections: [{ id: 's1', projectId: 'p1', name: 'Doing' }],
+      accountId: 'u1', projects: [{ id: 'p1', name: 'Personal', inbox: false }], inboxProjectId: null, sections: [{ id: 's1', projectId: 'p1', name: 'Doing' }],
       tasks: [{ id: 't1', projectId: 'p1', sectionId: 's1', parentId: null, content: 'Pay rent', description: '', priority: 4,
         labels: ['home'], dueOn: '2026-11-04', dueAt: null, dueTime: null, dueString: null, recurring: false, childOrder: 1,
         addedAt: null, updatedAt: null }],

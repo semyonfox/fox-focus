@@ -1,5 +1,6 @@
 import { reportFailure } from './sentry.ts';
 import type { ActionRow } from '../src/row-model.ts';
+import { createOwner, createProvider } from './row-task-bindings.ts';
 import type {
   RowStore,
   TaskCreateSettlement,
@@ -53,7 +54,25 @@ export type TaskCreateExecutor = {
   }) => Promise<TaskCreateExecutionResult>;
 };
 
-export type TaskActionExecutor = TaskStatusExecutor & TaskCreateExecutor;
+export type TodoistCreateInput = {
+  accountId: string;
+  containerId: string;
+  nonce: string;
+  title: string;
+  notes: string;
+  dueOn: string | null;
+};
+
+export type TodoistCreateExecutor = {
+  createTodoistTask: (input: TodoistCreateInput) => Promise<TaskCreateExecutionResult>;
+  // a reconcile that finds nothing may send the approved create again, because Todoist runs one command ID once
+  reconcileTodoistTaskCreate: (input: TodoistCreateInput & {
+    approvedAt: string;
+    candidateExternalId?: string;
+  }) => Promise<TaskCreateExecutionResult>;
+};
+
+export type TaskActionExecutor = TaskStatusExecutor & TaskCreateExecutor & TodoistCreateExecutor;
 
 function normalizeTaskCreateResult(result: TaskCreateExecutionResult): TaskCreateSettlement {
   if (result.outcome !== 'succeeded') return result;
@@ -150,9 +169,25 @@ export function createTaskStatusActionWorker(
     }
 
     const candidate = candidateExternalId(action);
+    const todoist = createProvider(action) === 'todoist';
+    const todoistInput = {
+      accountId: action.payload.destination.accountId,
+      containerId: action.payload.destination.listId,
+      nonce: action.payload.nonce,
+      title: action.payload.title,
+      notes: action.payload.notes,
+      dueOn: action.payload.doOn,
+    };
     let result: TaskCreateSettlement;
     try {
-      const executed = mode === 'create'
+      const executed = todoist
+        ? mode === 'create'
+          ? await executor.createTodoistTask(todoistInput)
+          : await executor.reconcileTodoistTaskCreate({
+              ...todoistInput, approvedAt: action.approval.at,
+              ...(candidate === undefined ? {} : { candidateExternalId: candidate }),
+            })
+        : mode === 'create'
         ? await executor.createGoogleTask({
             accountId: action.payload.destination.accountId,
             containerId: action.payload.destination.listId,
@@ -194,8 +229,8 @@ export function createTaskStatusActionWorker(
       result = {
         outcome: 'unknown',
         notice: mode === 'create'
-          ? 'The Google create ended without a confirmed result. Reconciliation is required before any new insert.'
-          : 'The Google task could not be reconciled. Do not insert it again.',
+          ? `The ${createOwner(action)} create ended without a confirmed result. Reconciliation is required before any new insert.`
+          : `The ${createOwner(action)} task could not be reconciled. Do not insert it again.`,
         ...(candidate === undefined ? {} : { candidateExternalId: candidate }),
       };
     }

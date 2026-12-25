@@ -6,6 +6,7 @@ import {
   fetchTodoistTask, listCompletedTodoistTasks, readTodoistSnapshot, setTodoistTaskCompletion,
   type TodoistClient, type TodoistFailure, type TodoistTask,
 } from './todoist.ts';
+import { createTodoistCreates } from './todoist-create.ts';
 import { todoistObserved, type TodoistStore } from './todoist-store.ts';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -281,7 +282,11 @@ export function createTodoistService(store: TodoistStore, input: {
     });
   }
 
-  return { sync, providerStatus, records, overviewEntry, isSyncing: () => active !== null, updateTodoistTaskCompletion };
+  // new tasks go to the Todoist inbox. It is known after the first sync
+  const inbox = () => input.token() ? store.inbox() : null;
+  const creates = createTodoistCreates({ connected: () => Boolean(input.token()), client, now, exclusive });
+
+  return { sync, providerStatus, records, overviewEntry, isSyncing: () => active !== null, updateTodoistTaskCompletion, inbox, ...creates };
 }
 
 export type TodoistService = ReturnType<typeof createTodoistService>;

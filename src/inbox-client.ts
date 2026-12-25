@@ -62,16 +62,6 @@ export type WorkRowsSnapshot = {
 
 export type EmailSendUiState = "disabled" | "ready" | "sending" | "reconciling" | "unknown" | "failed" | "sent";
 
-export function preferredTaskDestination(
-  destinations: readonly TaskDestination[],
-  area: Area,
-): TaskDestination | null {
-  const explicit = destinations.filter(destination => destination.explicitMapping && destination.area === area);
-  if (explicit.length === 1) return explicit[0];
-  const fallbacks = destinations.filter(destination => destination.isFallback);
-  return fallbacks.length === 1 ? fallbacks[0] : null;
-}
-
 function isOneLine(value: unknown, maximum: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum && !/[\r\n]/.test(value);
 }
@@ -137,7 +127,7 @@ function isDestination(value: unknown): value is { accountId: string; listId: st
 function isActionPayload(value: unknown): value is ActionRow["payload"] {
   if (!isRecord(value)) return false;
   if (value.kind === "task-create") {
-    return typeof value.taskId === "string" && isDestination(value.destination) && typeof value.nonce === "string" &&
+    return typeof value.taskId === "string" && (value.provider === undefined || value.provider === "todoist") && isDestination(value.destination) && typeof value.nonce === "string" &&
       typeof value.title === "string" && typeof value.notes === "string" && (value.doOn === null || isDateKey(value.doOn));
   }
   if (value.kind === "task-status") {
@@ -355,7 +345,7 @@ export function loadTaskDestinations(signal?: AbortSignal): Promise<{
   return apiFetchCachedJson("/api/v1/task-destinations", (v, res) => {
     if (!res.ok || !isRecord(v) || !Array.isArray(v.destinations) || !v.destinations.every(isTaskDestination) ||
       !(v.fallback === null || isTaskDestination(v.fallback))) {
-      throw new Error(isRecord(v) && typeof v.error === "string" ? v.error : "Google task lists are unavailable");
+      throw new Error(isRecord(v) && typeof v.error === "string" ? v.error : "Todoist could not be checked. Your text is still here, so try again.");
     }
     const destinations = [...v.destinations], fallback = v.fallback;
     if (fallback && !destinations.some(d => d.accountId === fallback.accountId && d.listId === fallback.listId)) destinations.push(fallback);
@@ -363,7 +353,7 @@ export function loadTaskDestinations(signal?: AbortSignal): Promise<{
   }, signal);
 }
 
-export async function createGoogleTask(input: TaskCreateInput): Promise<unknown> {
+export async function createTask(input: TaskCreateInput): Promise<unknown> {
   if (!isOneOf(input.plan.priority, priorities)) throw new Error("Choose a valid priority");
   return request("/api/v1/tasks", "POST", input);
 }

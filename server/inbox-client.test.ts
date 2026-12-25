@@ -7,8 +7,6 @@ import {
   emailSendBlocksInboxMutation,
   emailSendUiState,
   mergeWorkRows,
-  preferredTaskDestination,
-  type TaskDestination,
   type WorkRowsSnapshot,
 } from '../src/inbox-client.ts';
 import type { ActionRow, BriefingEntry, DraftRevision, InboxItemRow, ReplyEnvelope } from '../src/row-model.ts';
@@ -47,36 +45,6 @@ function sendAction(state: ActionRow['state']): ActionRow {
     receipt: null, error: null, createdAt: NOW, updatedAt: NOW,
   };
 }
-
-function destination(
-  listId: string,
-  area: TaskDestination['area'],
-  options: { explicitMapping?: boolean; isFallback?: boolean } = {},
-): TaskDestination {
-  return {
-    accountId: 'google-account',
-    listId,
-    listName: listId,
-    area,
-    explicitMapping: options.explicitMapping ?? false,
-    isFallback: options.isFallback ?? false,
-  };
-}
-
-test('task creation defaults only to a unique explicit area mapping or My Tasks', () => {
-  const fallback = destination('my-tasks', 'Personal', { isFallback: true });
-  const university = destination('university', 'University', { explicitMapping: true });
-  const inferred = destination('inferred-work', 'Work');
-
-  assert.equal(preferredTaskDestination([fallback, university, inferred], 'University')?.listId, 'university');
-  assert.equal(preferredTaskDestination([fallback, university, inferred], 'Work')?.listId, 'my-tasks');
-  assert.equal(preferredTaskDestination([university, inferred], 'Work'), null);
-  assert.equal(preferredTaskDestination([
-    university,
-    destination('university-two', 'University', { explicitMapping: true }),
-    fallback,
-  ], 'University')?.listId, 'my-tasks');
-});
 
 test('Dublin reminder inputs resolve only unambiguous wall times across DST boundaries', () => {
   assert.equal(dublinLocalReminderInstant('2026-03-29T00:30'), '2026-03-29T00:30:00.000Z');

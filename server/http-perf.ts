@@ -4,8 +4,9 @@ import { extname, join, resolve } from 'node:path';
 import { brotliCompressSync, constants as zlibConstants, gzipSync, zstdCompressSync } from 'node:zlib';
 import type { Context } from 'hono';
 import type { TableVersions } from './db-perf.ts';
+import { areaForList } from '../src/integration-model.ts';
 import { inboxExpiry } from '../src/inbox-time.ts';
-import type { InboxItem } from '../src/model.ts';
+import type { Area, InboxItem } from '../src/model.ts';
 
 export function tokenMatches(value: string, expected: string): boolean {
   const supplied = Buffer.from(value);
@@ -244,17 +245,14 @@ export function buildWorkspaceResponse(
   return { payload: snapshot, validUntilMs: earliestInboxExpiryMs(snapshot.data.inboxItems) };
 }
 
-export function mapTaskDestinations(catalogue: {
-  fallbackListId: string | null;
-  destinations: ReadonlyArray<{
-    fresh: boolean; accountId: string; listId: string; name: string; area: string; fallback: boolean; explicitMapping: boolean;
-  }>;
-}) {
-  const destinations = catalogue.destinations.filter(d => d.fresh).map(d => ({
-    accountId: d.accountId, listId: d.listId, listName: d.name, area: d.area,
-    isFallback: d.fallback, explicitMapping: d.explicitMapping,
-  }));
-  return { destinations, fallback: destinations.find(d => d.listId === catalogue.fallbackListId) ?? null };
+export const todoistNotReady = 'New tasks go to Todoist, which is not ready. Connect or refresh Todoist in Sources, then try again.';
+export const todoistOnly = 'New tasks now go to your Todoist inbox. Reload, then add this task again.';
+
+export function todoistDestination(inbox: { accountId: string; projectId: string } | null | undefined, listAreas: Record<string, Area> | undefined) {
+  return inbox ? {
+    accountId: inbox.accountId, listId: inbox.projectId, listName: 'Todoist Inbox',
+    area: areaForList(listAreas, 'todoist', inbox.projectId, 'Inbox'), isFallback: true, explicitMapping: false,
+  } : null;
 }
 
 function etagForKey(cacheKey: string): string {

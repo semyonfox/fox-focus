@@ -249,11 +249,12 @@ test('an expired task-status lease settles once and a replay cannot apply the st
       saved.claimId = running.claimId;
       return remote('Fresh readback', 'fresh-etag');
     };
+    const idle = async () => ({ outcome: 'unknown' as const, notice: '' });
+    const idleWrite = async () => ({ outcome: 'failed' as const, notice: '', retryable: false });
     worker = createTaskStatusActionWorker(store, {
       updateGoogleTaskCompletion: executor,
-      updateTodoistTaskCompletion: async () => ({ outcome: 'failed', notice: 'unused', retryable: false }),
-      createGoogleTask: async () => ({ outcome: 'failed', notice: 'unused', retryable: false }),
-      reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
+      updateTodoistTaskCompletion: idleWrite, createGoogleTask: idleWrite,
+      reconcileGoogleTaskCreate: idle, createTodoistTask: idle, reconcileTodoistTaskCreate: idle,
     }, { now, leaseMilliseconds: 1_000 });
     assert.equal(await worker.runOnce(), null);
     assert.equal(calls, 2);

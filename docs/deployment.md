@@ -185,7 +185,7 @@ After deploying a new image:
 3. If `HERMES_STATUS_TOKEN_FILE` is configured, verify its bearer token can read context and changes but receives `401` from `/api/v1/rows`, task creation, task status, job settlement, and the compatibility task-status and task-proposal routes.
 4. Sign in, inspect row state, and confirm it survives a restart.
 5. Inspect integration freshness and any pending, failed, conflicting, or unknown action.
-6. If Google task handling changed, test an approved create and a checkbox status change with disposable tasks. Confirm nonce reconciliation, ETag handling, and readback.
+6. If task handling changed, test an approved Todoist create and a checkbox status change with disposable tasks. Confirm the create appears once and that both are read back.
 7. If email sending is disabled, confirm `/api/v1/rows` reports `emailSendEnabled: false`. If it is enabled, run the exact-hash, receipt replay, and unknown-send reconciliation checks before using a real message.
 8. If the legacy Hermes bridge is configured, verify an approved unadopted completion and confirm a migrated task receives `409` from that route.
 9. If Web Push changed, subscribe a disposable browser, fire one reminder, and confirm the same reminder is not delivered twice.

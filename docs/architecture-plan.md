@@ -8,8 +8,8 @@ Fox Focus is a private, single-owner task and time app. Google Tasks and Todoist
 
 | Record | Authority | Fox Focus responsibility |
 | --- | --- | --- |
-| Google task content, list, completion, and do-on date | Google Tasks | Cache and owner-approved create or status commands |
-| Todoist task content, project, completion, and due date | Todoist | Cache, owner-approved status commands, and approved migration creates |
+| Google task content, list, completion, and do-on date | Google Tasks | Cache, owner-approved status commands, and approved migration creates |
+| Todoist task content, project, completion, and due date | Todoist | Cache, owner-approved create or status commands, and approved migration creates |
 | Linear issue | Linear | Read-only context |
 | Pending task creation | Fox Focus action | Show the command until Google identity is confirmed |
 | Priority, waiting, deadline, plan, and reminder | Fox Focus | Store local fields against the stable task ID |
@@ -60,9 +60,9 @@ A changed remote record becomes a visible conflict. A newer owner intent superse
 
 ### Creation
 
-All new manual, Inbox-derived, and briefing-derived tasks target Google Tasks. Before creation, the UI shows the account, destination list, title, notes, and do-on date. The destination comes from `listAreas`, with the connected account's real My Tasks ID as fallback.
+All new manual, Inbox-derived, and briefing-derived tasks go to the Todoist inbox, as described in [Provider connections](integrations.md#new-tasks). Google creation remains for creates approved earlier and for the Hermes task migration.
 
-Fox Focus writes `Fox-Focus-ID: <nonce>` as its own line in the approved notes. It submits a create once, stores the returned Google identity, and verifies a readback. A timeout or crash after dispatch makes the action `unknown`. Reconciliation searches for the exact nonce. One match binds the pending row, several matches require review, and no match stays unknown. None of those cases permits a blind second insert.
+Fox Focus writes `Fox-Focus-ID: <nonce>` as its own line in the approved notes. It submits a Google create once, stores the returned Google identity, and verifies a readback. A timeout or crash after dispatch makes the action `unknown`. Reconciliation searches for the exact nonce. One match binds the pending row, several matches require review, and no match stays unknown. None of those cases permits a blind second insert.
 
 Fox Focus does not edit Google titles, notes, dates, parents, positions, or lists after creation. It never deletes, moves, clears, or bulk-completes Google tasks. Assigned Docs and Chat tasks remain read-only.
 
@@ -140,7 +140,7 @@ Keep the Hermes mirror, annotations, completion bridge, and `fox-focus-sync` plu
 ## Hard limits
 
 - No provider delete, Google move or clear, calendar write, Microsoft or Linear write, Canvas submit, or direct Gmail access.
-- No Todoist write other than an approved complete, reopen or migration create.
+- No Todoist write other than an approved create, complete, reopen or migration.
 - No assistant approval of an owner decision. Fox settles only its own thread, and only on the owner's word.
 - No SQLite write to the Hermes database.
 - No raw credentials, tokens, private email bodies, or database dumps in the repository.

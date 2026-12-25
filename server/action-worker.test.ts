@@ -7,7 +7,6 @@ import type { ActionRow } from '../src/row-model.ts';
 import type {
   TaskActionExecutor,
   TaskCreateExecutionResult,
-  TaskCreateExecutor,
   TaskStatusExecutionResult,
 } from './action-worker.ts';
 import { createTaskStatusActionWorker } from './action-worker.ts';
@@ -20,10 +19,10 @@ const OWNER_CLICK = '2026-09-14T10:00:00.000Z';
 
 const unused = async () => ({ outcome: 'failed' as const, notice: 'unused', retryable: false });
 const unknown = async () => ({ outcome: 'unknown' as const, notice: 'unused' });
-const unusedTaskCreateExecutor: TaskCreateExecutor & Pick<TaskActionExecutor, 'updateTodoistTaskCompletion'> = {
-  updateTodoistTaskCompletion: unused,
-  createGoogleTask: unused,
-  reconcileGoogleTaskCreate: unknown,
+const unusedExecutor: TaskActionExecutor = {
+  updateGoogleTaskCompletion: unused, updateTodoistTaskCompletion: unused,
+  createGoogleTask: unused, reconcileGoogleTaskCreate: unknown,
+  createTodoistTask: unused, reconcileTodoistTaskCreate: unknown,
 };
 
 function addGoogleTask(store: Store) {
@@ -132,8 +131,6 @@ function actionAfterCreateSettlement(
   };
 }
 
-const unusedTaskStatusExecutor = { updateTodoistTaskCompletion: unused, updateGoogleTaskCompletion: unused };
-
 type TaskCreateReadback = Extract<TaskCreateExecutionResult, { outcome: 'succeeded' }>['current'];
 
 function createdTaskReadback(
@@ -210,7 +207,7 @@ test('task status worker passes the imported ETag and stores the verified readba
     assert.equal(queued.outcome, 'queued');
     const calls: Array<Record<string, unknown>> = [];
     const worker = createTaskStatusActionWorker(store, {
-      ...unusedTaskCreateExecutor,
+      ...unusedExecutor,
       updateGoogleTaskCompletion: async input => {
         calls.push(input);
         return {
@@ -275,7 +272,7 @@ test('task status worker stores the current remote task when an ETag conflicts',
     const queued = store.queueTaskStatusAction(task.id, task.version, 'completed', OWNER_CLICK);
     assert.equal(queued.outcome, 'queued');
     const worker = createTaskStatusActionWorker(store, {
-      ...unusedTaskCreateExecutor,
+      ...unusedExecutor,
       updateGoogleTaskCompletion: async () => ({
         outcome: 'conflict',
         notice: 'The Google task changed after it was imported.',
@@ -343,7 +340,7 @@ test('a newer task intent supersedes an older failed action before it can retry'
     const first = store.queueTaskStatusAction(task.id, task.version, 'completed', OWNER_CLICK);
     assert.equal(first.outcome, 'queued');
     const worker = createTaskStatusActionWorker(store, {
-      ...unusedTaskCreateExecutor,
+      ...unusedExecutor,
       updateGoogleTaskCompletion: async () => {
         const result = results[calls];
         calls += 1;
@@ -382,7 +379,7 @@ test('claiming recovers an expired lease after a worker restart', async () => {
     assert.equal(abandoned?.attemptCount, 1);
 
     const worker = createTaskStatusActionWorker(store, {
-      ...unusedTaskCreateExecutor,
+      ...unusedExecutor,
       updateGoogleTaskCompletion: async () => ({
         outcome: 'succeeded',
         sourceStatus: 'completed',
@@ -431,7 +428,7 @@ test('task create worker sends the approved payload once and stores the verified
       return actionAfterCreateSettlement(action, result);
     },
   }, {
-    ...unusedTaskStatusExecutor,
+    ...unusedExecutor,
     createGoogleTask: async input => {
       calls.push(input);
       return {
@@ -483,7 +480,7 @@ test('an expired task create lease reconciles after a crash without another POST
       return actionAfterCreateSettlement(recoveredClaim, result);
     },
   }, {
-    ...unusedTaskStatusExecutor,
+    ...unusedExecutor,
     createGoogleTask: async () => {
       postCalls += 1;
       return {
@@ -531,7 +528,7 @@ test('a create readback without an ETag stays unknown and retains its candidate 
       return actionAfterCreateSettlement(action, result);
     },
   }, {
-    ...unusedTaskStatusExecutor,
+    ...unusedExecutor,
     createGoogleTask: async () => ({
       outcome: 'succeeded',
       externalId: 'unverified-google-task',
@@ -566,8 +563,8 @@ test('the worker runs Inbox wake and expired email recovery once before draining
     claimNextTaskCreateAction: () => null,
     settleTaskCreateAction: () => null,
   }, {
-    ...unusedTaskStatusExecutor,
-    ...unusedTaskCreateExecutor,
+    ...unusedExecutor,
+    ...unusedExecutor,
   }, { now: () => new Date(OWNER_CLICK) });
 
   assert.equal(await worker.runUntilIdle(), 0);

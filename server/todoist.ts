@@ -42,6 +42,7 @@ export type TodoistTask = {
 export type TodoistSnapshot = {
   accountId: string;
   projects: TodoistProject[];
+  inboxProjectId: string | null;
   sections: TodoistSection[];
   tasks: TodoistTask[];
   completed: CompletedTodoistTask[];
@@ -142,7 +143,7 @@ async function request(
   verb: typeof READ | typeof WRITE,
   path: string,
   query: Record<string, string> = {},
-  body?: Record<string, unknown>,
+  body?: Record<string, unknown> | URLSearchParams,
 ): Promise<TodoistResult<Response>> {
   const url = new URL(`${TODOIST_API_BASE}${path}`);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
@@ -152,9 +153,9 @@ async function request(
       ...verb,
       headers: {
         Accept: 'application/json', Authorization: `Bearer ${client.token}`,
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(body && !(body instanceof URLSearchParams) ? { 'Content-Type': 'application/json' } : {}),
       },
-      ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(body ? { body: body instanceof URLSearchParams ? body : JSON.stringify(body) } : {}),
       redirect: 'error',
       ...(client.signal ? { signal: client.signal } : {}),
     });
@@ -233,6 +234,7 @@ export async function readTodoistSnapshot(client: TodoistClient, now = new Date(
     value: {
       accountId: user.value.id,
       projects: projects.value,
+      inboxProjectId: projects.value.find(project => project.inbox)?.id ?? null,
       sections: sections.value,
       tasks: tasks.value.filter((task): task is TodoistTask => task !== 'skip'),
       completed: completed.value,
@@ -311,7 +313,7 @@ export async function listActiveTodoistTasks(client: TodoistClient, projectId?: 
   return tasks.ok ? { ok: true, value: tasks.value.filter((task): task is TodoistTask => task !== 'skip') } : tasks;
 }
 
-// creates have no idempotency key, so an unknown outcome is settled by finding this nonce before any retry
+// REST creates have no idempotency key, so an unknown outcome is settled by finding this nonce before any retry
 export const nonceLine = (nonce: string) => `Fox-Focus-ID: ${nonce}`;
 
 export async function createTodoistTask(client: TodoistClient, input: {
@@ -328,6 +330,32 @@ export async function createTodoistTask(client: TodoistClient, input: {
   } catch {
     return { ok: false, failure: 'invalid-response' };
   }
+}
+
+// Todoist never runs a successful command UUID twice and remembers it for at least 14 days,
+// so resending the same command returns the first task's ID instead of adding another
+export async function addTodoistTaskOnce(client: TodoistClient, input: {
+  commandId: string; tempId: string; content: string; description: string; projectId: string; dueOn: string | null;
+}): Promise<TodoistResult<string>> {
+  const response = await request(client, WRITE, '/sync', {}, new URLSearchParams({
+    commands: JSON.stringify([{
+      type: 'item_add', uuid: input.commandId, temp_id: input.tempId,
+      args: {
+        content: input.content, description: input.description, project_id: input.projectId,
+        ...(input.dueOn ? { due: { date: input.dueOn } } : {}),
+      },
+    }]),
+  }));
+  if (!response.ok) return response;
+  let body: unknown;
+  try { body = await response.value.json(); } catch { return { ok: false, failure: 'invalid-response' }; }
+  if (!isRecord(body) || !isRecord(body.sync_status)) return { ok: false, failure: 'invalid-response' };
+  const status = body.sync_status[input.commandId];
+  if (isRecord(status)) {
+    return { ok: false, failure: 'remote-error', ...(typeof status.http_code === 'number' ? { status: status.http_code } : {}) };
+  }
+  const id = isRecord(body.temp_id_mapping) ? body.temp_id_mapping[input.tempId] : null;
+  return status === 'ok' && isId(id) ? { ok: true, value: id } : { ok: false, failure: 'invalid-response' };
 }
 
 export async function createTodoistProject(client: TodoistClient, name: string): Promise<TodoistResult<TodoistProject>> {

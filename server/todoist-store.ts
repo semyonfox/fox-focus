@@ -2,7 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TaskRow } from '../src/row-model.ts';
 import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
+import { actionFromSql } from './row-action-records.ts';
 import { insertChange, insertPlan, insertTask, planSnapshot, taskRowFromSql, taskSnapshot } from './row-store.ts';
+import {
+  asTaskCreateAction, createProvider, createTaskBindingRows, hasTaskCreateMarker, taskCreateReadback,
+  type TaskCreateRemoteSnapshot,
+} from './row-task-bindings.ts';
 import type { TodoistSnapshot, TodoistTask } from './todoist.ts';
 
 export type StoredTodoistTask = TodoistTask & {
@@ -33,8 +38,20 @@ export function todoistObserved(task: TodoistTask, completedAt: string | null, o
   };
 }
 
+export function todoistCreateSnapshot(task: TodoistTask, completedAt: string | null, at: string): TaskCreateRemoteSnapshot {
+  const { status, observedAt: _observedAt, doOn, etag, ...observed } = todoistObserved(task, completedAt, at);
+  return { ...observed, state: status, dueOn: doOn, version: etag ?? task.addedAt ?? at, updatedAt: task.updatedAt };
+}
+
 function todoistTaskId(accountId: string, taskId: string): string {
   return `task-todoist-${createHash('sha256').update(`${accountId}\0${taskId}`).digest('hex').slice(0, 32)}`;
+}
+
+export function todoistCandidate({ task, completedAt }: { task: TodoistTask; completedAt: string | null }) {
+  return {
+    externalId: task.id, title: task.content, state: completedAt ? 'completed' as const : 'open' as const,
+    dueDate: task.dueOn, updatedAt: task.updatedAt, version: task.updatedAt,
+  };
 }
 
 export type TodoistSyncStatus = {
@@ -82,6 +99,8 @@ function ensureSchema(db: DatabaseSync): void {
       last_error TEXT
     ) STRICT;
   `);
+  const columns = db.prepare('PRAGMA table_info(todoist_sync)').all() as Record<string, unknown>[];
+  if (!columns.some(column => column.name === 'inbox_project_id')) db.exec('ALTER TABLE todoist_sync ADD COLUMN inbox_project_id TEXT');
 }
 
 function text(value: unknown): string | null {
@@ -127,6 +146,7 @@ function taskFromSql(row: Record<string, unknown>): StoredTodoistTask | null {
 
 export function createTodoistStore(db: DatabaseSync) {
   ensureSchema(db);
+  const { bindCreatedTask, transitionTaskCreateAction } = createTaskBindingRows(db);
 
   function ensureSyncRow(now: string): void {
     prepareCached(db, 'INSERT OR IGNORE INTO todoist_sync (id, first_seen_at) VALUES (1, ?)').run(now);
@@ -141,6 +161,32 @@ export function createTodoistStore(db: DatabaseSync) {
       lastSuccessAt: text(row.last_success_at),
       lastError: text(row.last_error),
     };
+  }
+
+  function inbox(): { accountId: string; projectId: string } | null {
+    const row = prepareCached(db, 'SELECT account_id, inbox_project_id FROM todoist_sync WHERE id=1').get() as Record<string, unknown> | undefined;
+    const accountId = text(row?.account_id), projectId = text(row?.inbox_project_id);
+    return accountId && projectId ? { accountId, projectId } : null;
+  }
+
+  // a create whose answer was lost may already be in this snapshot. Its marker joins it to the waiting row
+  function bindWaitingCreates(accountId: string, entries: readonly { task: TodoistTask; completedAt: string | null }[], at: string): void {
+    const rows = prepareCached(db, `SELECT actions.* FROM actions
+      JOIN tasks ON tasks.id=actions.task_id AND tasks.binding_kind='pending'
+      WHERE actions.kind='task-create' AND actions.state IN ('running', 'unknown') AND tasks.account_id=?`).all(accountId) as Record<string, unknown>[];
+    for (const row of rows) {
+      const action = asTaskCreateAction(actionFromSql(row));
+      if (!action || createProvider(action) !== 'todoist') continue;
+      const matches = entries.filter(({ task }) => hasTaskCreateMarker(task.description, action.payload.nonce));
+      if (matches.length > 1) {
+        transitionTaskCreateAction(action, 'conflict', at, { candidates: matches.map(todoistCandidate), verifiedAt: at, via: 'snapshot' },
+          'More than one Todoist task matches this create. Review the candidates.', null, 'provider');
+      } else if (matches[0]) {
+        const current = todoistCreateSnapshot(matches[0].task, matches[0].completedAt, at);
+        bindCreatedTask(action, matches[0].task.id, current, at, 'snapshot', taskCreateReadback(action, current) === 'approved'
+          ? null : 'The Todoist task changed before its creation was confirmed. Review it.');
+      }
+    }
   }
 
   function observedMatches(a: Observed | null, b: Observed): boolean {
@@ -239,6 +285,7 @@ export function createTodoistStore(db: DatabaseSync) {
     try {
       ensureSyncRow(fetchedAt);
       prepareCached(db, 'DELETE FROM todoist_tasks WHERE account_id<>?').run(snapshot.accountId);
+      bindWaitingCreates(snapshot.accountId, entries, fetchedAt);
       const existingRaw = prepareCached(db, "SELECT * FROM tasks WHERE binding_kind='todoist'").all() as Record<string, unknown>[];
       const allTodoistRows: TaskRow[] = [];
       const existingByExternalId = new Map<string, TaskRow>();
@@ -275,8 +322,8 @@ export function createTodoistStore(db: DatabaseSync) {
       }
       prepareCached(db, 'DELETE FROM todoist_tasks WHERE account_id=? AND sync_marker<>?').run(snapshot.accountId, marker);
       retireAbsentRows(snapshot.accountId, seen, fetchedAt, allTodoistRows);
-      prepareCached(db, 'UPDATE todoist_sync SET account_id=?, last_success_at=?, last_error=NULL WHERE id=1')
-        .run(snapshot.accountId, fetchedAt);
+      prepareCached(db, 'UPDATE todoist_sync SET account_id=?, inbox_project_id=?, last_success_at=?, last_error=NULL WHERE id=1')
+        .run(snapshot.accountId, snapshot.inboxProjectId, fetchedAt);
       db.exec('COMMIT');
       return entries.length;
     } catch (error) {
@@ -303,7 +350,7 @@ export function createTodoistStore(db: DatabaseSync) {
     return out;
   }
 
-  return { status, publishSnapshot, markFailed, listTasks };
+  return { status, inbox, publishSnapshot, markFailed, listTasks };
 }
 
 export type TodoistStore = ReturnType<typeof createTodoistStore>;

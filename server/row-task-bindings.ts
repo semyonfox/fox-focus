@@ -43,6 +43,19 @@ export function asTaskCreateAction(action: ActionRow | null): TaskCreateAction |
   return null;
 }
 
+export function hasTaskCreateMarker(notes: string | null | undefined, nonce: string): boolean {
+  if (typeof notes !== 'string') return false;
+  const marker = `Fox-Focus-ID: ${nonce}`;
+  return notes.split(/\r\n|\r|\n/).some(line => line === marker);
+}
+
+// creates approved before new tasks moved to Todoist carry no provider and still settle in Google
+export function createProvider(action: TaskCreateAction): 'google' | 'todoist' {
+  return action.payload.kind === 'task-create' && action.payload.provider === 'todoist' ? 'todoist' : 'google';
+}
+
+export const createOwner = (action: TaskCreateAction) => createProvider(action) === 'todoist' ? 'Todoist' : 'Google';
+
 export function createTaskBindingRows(db: DatabaseSync) {
   const { getAction } = createActionRows(db);
   const { getTask } = createTaskRows(db);
@@ -79,33 +92,35 @@ export function createTaskBindingRows(db: DatabaseSync) {
     via: 'worker' | 'snapshot',
     forceConflict: string | null = null,
   ): ActionRow {
+    const provider = createProvider(action);
+    const owner = createOwner(action);
     const task = getTask(action.payload.taskId);
     if (!task) {
       return transitionTaskCreateAction(action, 'conflict', now, null, 'The pending task no longer exists.', null, 'provider');
     }
-    const occupiedRow = db.prepare(`SELECT * FROM tasks WHERE binding_kind='google' AND account_id=? AND list_id=? AND external_id=?`)
-      .get(action.payload.destination.accountId, action.payload.destination.listId, externalId) as Record<string, unknown> | undefined;
+    const occupiedRow = db.prepare(`SELECT * FROM tasks WHERE binding_kind=? AND account_id=? AND list_id=? AND external_id=?`)
+      .get(provider, action.payload.destination.accountId, action.payload.destination.listId, externalId) as Record<string, unknown> | undefined;
     const occupied = occupiedRow ? taskRowFromSql(occupiedRow) : null;
     if (occupied && occupied.id !== task.id) {
       return transitionTaskCreateAction(action, 'conflict', now, {
         providerId: externalId, matchingTaskId: occupied.id, verifiedAt: now, via,
-      }, 'The created Google task is already bound to another Fox Focus row.', null, 'provider');
+      }, `The created ${owner} task is already bound to another Fox Focus row.`, null, 'provider');
     }
     if (task.binding.kind !== 'pending' && !(
-      task.binding.kind === 'google' && task.binding.ref.accountId === action.payload.destination.accountId &&
+      task.binding.kind === provider && task.binding.ref.accountId === action.payload.destination.accountId &&
       task.binding.ref.listId === action.payload.destination.listId && task.binding.ref.externalId === externalId
     )) {
       return transitionTaskCreateAction(action, 'conflict', now, { providerId: externalId, verifiedAt: now, via },
         'The pending task binding changed before creation was confirmed.', null, 'provider');
     }
 
-    const syncRow = db.prepare(`SELECT container_name, connection_generation FROM sync_state
+    const syncRow = provider === 'todoist' ? undefined : db.prepare(`SELECT container_name, connection_generation FROM sync_state
       WHERE provider='google' AND resource_kind='task-list' AND account_id=?
         AND container_id=? AND state='fresh' AND successful_fetch_at IS NOT NULL`).get(
       action.payload.destination.accountId,
       action.payload.destination.listId,
     ) as Record<string, unknown> | undefined;
-    const destinationUnavailable = via === 'worker' && !syncRow;
+    const destinationUnavailable = provider === 'google' && via === 'worker' && !syncRow;
     const observed: NonNullable<TaskRow['observed']> = {
       title: current.title,
       notes: current.notes,
@@ -120,11 +135,12 @@ export function createTaskBindingRows(db: DatabaseSync) {
       completionWritable: current.completionWritable,
     };
     const taskVersion = task.version + 1;
-    db.prepare(`UPDATE tasks SET version=?, binding_kind='google', account_id=?, list_id=?, external_id=?,
+    db.prepare(`UPDATE tasks SET version=?, binding_kind=?, account_id=?, list_id=?, external_id=?,
       create_action_id=NULL, legacy_source_json=NULL, title=?, notes=?, status=?, completed_at=?, do_on=?,
       parent_id=?, position=?, source_url=?, etag=?, observed_at=?, completion_writable=?, unavailable_at=?,
       updated_at=? WHERE id=? AND version=?`).run(
       taskVersion,
+      provider,
       action.payload.destination.accountId,
       action.payload.destination.listId,
       externalId,

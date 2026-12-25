@@ -154,6 +154,8 @@ async function approveAndRun(
     updateGoogleTaskCompletion: unused,
     createGoogleTask: unused,
     reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
+    createTodoistTask: service.createTodoistTask,
+    reconcileTodoistTaskCreate: service.reconcileTodoistTaskCreate,
   }, { now: () => NOW });
   const action = await worker.runOnce();
   const writes = transport.requests.filter(request => request.init.method === 'POST').map(request => request.url.pathname);

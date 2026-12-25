@@ -2,7 +2,7 @@
 
 Fox Focus uses server-side OAuth for Google Calendar, Google Tasks, Microsoft Calendar, and Microsoft To Do. Tokens are encrypted before SQLite storage and never returned to the browser. Todoist and Linear use a personal API key, read from a private file, an environment variable, or saved encrypted from Sources.
 
-Google Tasks and Todoist own task content and completion. The only provider writes are Google task creation, Google or Todoist status changes, and the tasks and missing projects in an approved Todoist migration. Google Calendar and both Microsoft imports remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
+Google Tasks and Todoist own task content and completion. The only provider writes are Todoist task creation, Google or Todoist status changes, Google creates in an approved task migration, and the tasks and missing projects in an approved Todoist migration. Google Calendar and both Microsoft imports remain read-only. Fox Focus has no direct Gmail client; Hermes handles approved email sends under the separate contract in [Hermes integration contract](hermes-task-sync-request.md).
 
 ## Private configuration
 
@@ -43,7 +43,7 @@ For a private Google app with an external consent screen, use the production pub
 
 ### Task destinations and area
 
-Fox Focus discovers current Google task-list IDs. `listAreas` maps each list to a Fox Focus area; area is derived and is not stored on a task. New manual, Inbox, and briefing tasks use the chosen fresh list. If there is no explicit area mapping, automatic fallback is allowed only when the connected account has one fresh list whose exact name is `My Tasks`; otherwise the owner must choose.
+Fox Focus discovers current Google task-list IDs. `listAreas` maps each list to a Fox Focus area; area is derived and is not stored on a task. New manual, Inbox, and briefing tasks go to [Todoist](#new-tasks), not to a Google list.
 
 The creation screen shows the account, destination list, title, notes, and do-on date before submission. The action appends:
 
@@ -89,7 +89,7 @@ Do not add application permissions or `Tasks.ReadWrite`. Microsoft refresh curre
 
 ## Todoist
 
-Todoist owns its task content and completion. Fox Focus talks to the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1`. Its only writes are owner-approved `POST /tasks/{id}/close` and `/reopen`, plus the creates from an approved migration. There is no edit, move, or delete path.
+Todoist owns its task content and completion. Fox Focus talks to the [Todoist API v1](https://developer.todoist.com/api/v1/) at `https://api.todoist.com/api/v1`. Its only writes are owner-approved `POST /tasks/{id}/close` and `/reopen`, one `item_add` command per approved new task through `POST /sync`, and the creates from an approved migration. There is no edit, move, or delete path.
 
 ### Token
 
@@ -112,6 +112,16 @@ Every 15 minutes, on its own timer, and from the connection drawer's Refresh but
 A snapshot is published in one transaction, only when every page arrives and every task parses. A failure keeps the previous rows and shows the error in the drawer. It never touches Google or Microsoft data, because Todoist has its own timer and freshness record.
 
 A task in neither the active nor the completed snapshot was deleted, moved to another account, or finished more than 30 days ago. Its row and plan stay, marked unavailable. It leaves the open lists, and a completed one stays in Done. Switching to a token for another Todoist account marks every row from the old account unavailable.
+
+### New tasks
+
+Every new manual, Inbox, and briefing task goes to the Todoist inbox. There is no project picker and no fallback to Google. The form shows the account, project ID, title, notes, and due date before the owner submits. Submitting stores the approval and the exact command before anything is sent. If Todoist is not connected or has never synced, the form says so and keeps the text.
+
+If Todoist cannot be reached, rejects the key, or asks for a pause, the task stays in the list as "Waiting for Todoist" with its text. Fox Focus retries with a growing delay of up to five minutes until Todoist accepts it. A task Todoist refuses outright stops there and also keeps its text.
+
+A create whose answer is lost is `unknown`. Fox Focus looks for the `Fox-Focus-ID` marker in active and completed tasks first. If it is not there, the same command is sent again with the same command ID. Todoist [runs a command ID once](https://developer.todoist.com/api/v1/#tag/Sync/Overview/Command-UUID) and remembers it for at least 14 days, so the repeat returns the first task. After 13 days Fox Focus stops and asks the owner to check. A sync that sees the task first joins it to the waiting row.
+
+Google creates approved before this change still finish in Google.
 
 ### Complete and reopen
 
@@ -157,4 +167,4 @@ Use disposable records before trusting a real connection:
 - confirm one failed Google list or calendar retains its rows without blocking another scope;
 - confirm an expired email send is reconciliation-only and can never be sent again;
 - confirm a failed Todoist refresh keeps its previous tasks and leaves Google imports untouched;
-- confirm no provider delete, move, clear, calendar write, Microsoft write, Todoist write other than an approved close, reopen or migration create, direct Gmail request, or Hermes database write occurs.
+- confirm no provider delete, move, clear, calendar write, Microsoft write, Todoist write other than an approved create, close, reopen or migration, direct Gmail request, or Hermes database write occurs.

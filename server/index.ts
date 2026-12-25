@@ -106,6 +106,8 @@ const migration = createTodoistMigration(store, {
 connections.routes.route('/todoist/migration', migration.routes);
 const actionWorker = createTaskStatusActionWorker(store, {
   updateTodoistTaskCompletion: todoist.updateTodoistTaskCompletion,
+  createTodoistTask: todoist.createTodoistTask,
+  reconcileTodoistTaskCreate: todoist.reconcileTodoistTaskCreate,
   ...integrations ?? {
   updateGoogleTaskCompletion: async () => ({
     outcome: 'failed',
@@ -151,6 +153,7 @@ const app = createApp(store, password, hermes, integrations, {
   taskStatusToken,
   emailSendEnabled,
   connections,
+  todoistInbox: todoist.inbox,
   actionWorker,
   agentWorker,
   mcpToken,
