@@ -13,20 +13,21 @@ function open(opened: string[] = []) {
       { id: "hermes", name: "Hermes", role: "", engine: "hermes", available: false },
     ],
     tasks: [{ id: "t1", title: "Return library books 2026" }],
+    questions: [{ id: "q1", question: "Ship the dark theme tonight?" }],
     categories: [{ id: "all", label: "All" }, { id: "Health", label: "Health" }],
     sources: [{ id: "all", label: "All sources" }, { id: "todoist", label: "Todoist" }],
     themeTarget: "light",
     openView: record("view"), openTask: record("task"), addTask: record("add"), addBlock: record("block"), ask: record("ask"),
     openReminders: record("reminders"), openConnections: record("connections"), toggleTheme: record("theme"), showTasks: record("tasks"),
-    searchTasks: record("search"), showCalendar: record("calendar"), showInbox: record("inbox"), showThreads: record("threads"), showAssistant: record("assistant"),
+    searchTasks: record("search"), showCalendar: record("calendar"), showInbox: record("inbox"), showThreads: record("threads"), showQuestions: record("questions"), showAssistant: record("assistant"),
   });
 }
 
 test("search opens the exact view, setting or dialog", () => {
   const opened: string[] = [];
   const search = commandSearch(open(opened));
-  for (const query of ["stop sending stats", "calednar by month", "library books", "schedulde jobs", "block out time"]) search(query).results[0]?.run();
-  assert.deepEqual(opened, ['connections "anonymous-usage"', 'calendar "month"', 'task "t1"', 'assistant "hermes" "routines"', "block"]);
+  for (const query of ["stop sending stats", "calednar by month", "library books", "ship the drak theme", "yes or no", "schedulde jobs", "block out time"]) search(query).results[0]?.run();
+  assert.deepEqual(opened, ['connections "anonymous-usage"', 'calendar "month"', 'task "t1"', 'questions "q1"', "questions", 'assistant "hermes" "routines"', "block"]);
   assert.equal(search("2025").closest, true);
 });
 

@@ -1,16 +1,17 @@
 import { Bell, Bot, CalendarDays, Clock3, Inbox, ListTodo, Moon, Plus, Search, Sun, type LucideIcon } from "lucide-react";
-import { paletteViews, type View } from "./palette-commands.ts";
+import { paletteViews } from "./palette-commands.ts";
+import type { WorkspaceView } from "./workspace-view.ts";
 
-const viewIcons: Record<View, LucideIcon> = { today: Clock3, agenda: CalendarDays, tasks: ListTodo, review: Inbox, assistants: Bot };
-const viewOrder: View[] = ["today", "agenda", "tasks", "review", "assistants"];
+const viewIcons: Record<WorkspaceView, LucideIcon> = { today: Clock3, agenda: CalendarDays, tasks: ListTodo, review: Inbox, assistants: Bot };
+const viewOrder: WorkspaceView[] = ["today", "agenda", "tasks", "review", "assistants"];
 
 export function WorkspaceHeader({ inert, active, reviewCount, reminderCount, themeTarget, onView, onSearch, onReminders, onTheme, onAddTask }: {
   inert: boolean;
-  active: View;
+  active: WorkspaceView;
   reviewCount: number;
   reminderCount: number;
   themeTarget: "light" | "dark";
-  onView: (view: View) => void;
+  onView: (view: WorkspaceView) => void;
   onSearch: () => void;
   onReminders: () => void;
   onTheme: () => void;

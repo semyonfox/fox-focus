@@ -2,21 +2,22 @@ import type { AssistantTab } from "./assistants-page.tsx";
 import type { CalendarMode } from "./calendar.tsx";
 import type { Command } from "./command-search.ts";
 import { connectionSections, type ConnectionSection } from "./connection-sections.ts";
-import { taskFilters, taskSorts, type SectionAnchor, type TaskFilter, type TaskSort } from "./model.ts";
+import { taskFilters, taskSorts, type TaskFilter, type TaskSort } from "./model.ts";
 import type { AssistantId, AssistantInfo } from "./row-model.ts";
 import { taskFilterLabel, taskSortLabel } from "./task-sources.ts";
+import type { WorkspaceView } from "./workspace-view.ts";
 
-export type View = Exclude<SectionAnchor, "signals">;
 type InboxView = "review" | "automation" | "history" | "threads";
 
 type PaletteApp<Category extends string, Source extends string> = {
   /** null in the sample-data mode, which has no server features */
   assistants: AssistantInfo[] | null;
   tasks: Array<{ id: string; title: string }>;
+  questions: Array<{ id: string; question: string }>;
   categories: Array<{ id: Category; label: string }>;
   sources: Array<{ id: Source; label: string }>;
   themeTarget: string;
-  openView: (view: View) => void;
+  openView: (view: WorkspaceView) => void;
   openTask: (id: string) => void;
   addTask: () => void;
   addBlock: () => void;
@@ -29,11 +30,12 @@ type PaletteApp<Category extends string, Source extends string> = {
   showCalendar: (mode: CalendarMode) => void;
   showInbox: (view: InboxView) => void;
   showThreads: (change: { board?: boolean; assistant?: AssistantId | "all" }) => void;
+  showQuestions: (id?: string) => void;
   showAssistant: (assistant: AssistantId, tab: AssistantTab) => void;
 };
 
 // a view or tab added to these types fails the type check until it can be found here
-export const paletteViews: Record<View, { name: string; examples: string[] }> = {
+export const paletteViews: Record<WorkspaceView, { name: string; examples: string[] }> = {
   today: { name: "Today", examples: ["home", "what's next", "my day", "briefing", "overview"] },
   agenda: { name: "Calendar", examples: ["agenda", "schedule", "events", "meetings", "timetable"] },
   tasks: { name: "Tasks", examples: ["to do list", "todos", "things to do", "chores"] },
@@ -97,6 +99,7 @@ export function paletteCommands<Category extends string, Source extends string>(
       id: `inbox:${view}`, name: inboxViews[view].name, group: "Inbox view", examples: inboxViews[view].examples, typedOnly: true, run: () => app.showInbox(view),
     })),
     ...(app.assistants ? [
+      { id: "questions", name: "Questions from your agents", group: "Inbox view", examples: ["yes or no", "cards", "approve something", "what do my agents need", "earlier answers"], typedOnly: true, run: () => app.showQuestions() },
       { id: "threads:board", name: "Thread board", group: "Inbox view", examples: ["threads in columns"], typedOnly: true, run: () => app.showThreads({ board: true }) },
       { id: "threads:list", name: "Thread list", group: "Inbox view", examples: ["threads in a list"], typedOnly: true, run: () => app.showThreads({ board: false }) },
       { id: "threads:all", name: "Threads from all assistants", group: "Inbox view", examples: ["every thread"], typedOnly: true, run: () => app.showThreads({ assistant: "all" }) },
@@ -107,6 +110,7 @@ export function paletteCommands<Category extends string, Source extends string>(
         id: `assistant:${assistant.id}:${tab}`, name: `${assistant.name} ${assistantTabs[tab].name}`, group: "Assistants", examples: assistantTabs[tab].examples, typedOnly: true, run: () => app.showAssistant(assistant.id, tab),
       })),
     ]),
+    ...app.questions.map(({ id, question }): Command => ({ id: `question:${id}`, name: question, group: "Questions", typedOnly: true, run: () => app.showQuestions(id) })),
     ...app.tasks.map(({ id, title }): Command => ({ id: `task:${id}`, name: title, group: "Tasks", typedOnly: true, run: () => app.openTask(id) })),
   ];
 }

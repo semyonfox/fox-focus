@@ -14,15 +14,17 @@ function whenReady<T>(find: () => T | null, run: (found: T) => void): void {
   observer.observe(document.body, { childList: true, subtree: true });
 }
 
+// two frames, so it lands after the view's own heading focus
+const afterViewFocus = (run: () => void) => window.requestAnimationFrame(() => window.requestAnimationFrame(run));
+
 export function revealSection(id: string): void {
-  whenReady(() => document.getElementById(id), (section) => {
+  whenReady(() => document.getElementById(id), (section) => afterViewFocus(() => {
     section.scrollIntoView({ block: "start" });
     section.tabIndex = -1;
     section.focus({ preventScroll: true });
-  });
+  }));
 }
 
 export function focusWhenReady(find: () => HTMLElement | null): void {
-  // two frames, so it lands after the view's own heading focus
-  whenReady(find, (element) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => element.focus())));
+  whenReady(find, (element) => afterViewFocus(() => element.focus()));
 }

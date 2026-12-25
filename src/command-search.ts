@@ -2,7 +2,7 @@ export type Command = {
   id: string;
   name: string;
   /** where it lives, shown beside the name */
-  group: "Go to" | "Actions" | "Tasks view" | "Calendar view" | "Inbox view" | "Assistants" | "Connections" | "Tasks";
+  group: "Go to" | "Actions" | "Tasks view" | "Calendar view" | "Inbox view" | "Assistants" | "Connections" | "Tasks" | "Questions";
   /** what people say when they want it. saved tasks have none */
   examples?: readonly string[];
   /** hidden until something is typed, so the opening list stays short */

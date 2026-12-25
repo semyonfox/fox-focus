@@ -114,7 +114,6 @@ import {
   type PrototypeData,
   type Reminder,
   type ResolvedTheme,
-  type SectionAnchor,
   type Task,
   type TaskDraft,
   type TaskFilter,
@@ -213,18 +212,11 @@ import {
 } from "./workspace-format.ts";
 import { importedTaskArea, inboxLane, isUniversityWork, localTaskArea, type InboxLane } from "./workspace-rules.ts";
 import { DialogFrame, PaneHeader, WorkspaceUnavailable } from "./workspace-shell.tsx";
+import { workspaceViewFromLocation, type WorkspaceView } from "./workspace-view.ts";
 
 function makeId(prefix: string): string {
   const randomPart = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${randomPart}`;
-}
-
-type WorkspaceView = Exclude<SectionAnchor, "signals">;
-
-function workspaceViewFromLocation(): WorkspaceView {
-  if (typeof window === "undefined") return "today";
-  const value = window.location.hash.slice(1);
-  return value === "agenda" || value === "tasks" || value === "review" || value === "assistants" ? value : "today";
 }
 
 type CompletionUndo = { taskId: string; state: ActiveTaskState; reminder?: Reminder };
@@ -1174,9 +1166,10 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       : []).filter(task => task.title.toLocaleLowerCase().includes(taskNeedle) && (!taskDueDay || task.dueOn === taskDueDay)), [combinedImportedTasks, taskDueDay, taskNeedle, taskSource]);
 
   const reminderCount = activeReminders.length;
+  const waitingQuestions = useMemo(() => openQuestions(workRows?.questions ?? []), [workRows]);
   const reviewCount = useMemo(() => initial && workRows
-    ? workThreads.filter(thread => thread.attention).length + openQuestions(workRows.questions).length
-    : inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").length, [inboxItems, initial, workRows, workThreads]);
+    ? workThreads.filter(thread => thread.attention).length + waitingQuestions.length
+    : inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").length, [inboxItems, initial, waitingQuestions, workRows, workThreads]);
   const automationCount = useMemo(() => inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "automation").length, [inboxItems]);
   const plannedTaskCount = useMemo(() => activeTasks.filter((task) => Boolean(task.scheduledTime || task.scheduledDate ||
     (task.linkedEventId && eventById.has(task.linkedEventId)))).length +
@@ -1253,9 +1246,15 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   }
 
   function buildPaletteCommands(): Command[] {
+    const openInbox = (threads: boolean) => {
+      setWorkControlsOpen(threads);
+      setWorkDetailOpen(false);
+      openWorkspaceView("review");
+    };
     return paletteCommands({
       assistants: initial && workRows ? workRows.capabilities.assistants : null,
       tasks: activeTasks,
+      questions: waitingQuestions,
       categories: taskCategoryOptions,
       sources: taskSourceOptions,
       themeTarget,
@@ -1276,24 +1275,18 @@ function App({ initial }: { initial?: ServerSnapshot }) {
         if (layout) setTaskLayout(layout);
         openWorkspaceView("tasks");
       },
-      searchTasks: () => {
-        openWorkspaceView("tasks");
-        focusWhenReady(() => taskSearchRef.current);
-      },
+      searchTasks: () => { openWorkspaceView("tasks"); focusWhenReady(() => taskSearchRef.current); },
       showCalendar: (mode) => { setCalendarMode(mode); openWorkspaceView("agenda"); },
       showInbox: (view) => {
         if (view !== "threads") { setInboxView(view); setSelectedInboxId(null); }
-        setWorkControlsOpen(view === "threads");
-        setWorkDetailOpen(false);
-        openWorkspaceView("review");
+        openInbox(view === "threads");
       },
       showThreads: ({ board, assistant }) => {
         if (board !== undefined) setInboxBoard(board);
         if (assistant) setAssistantFilter(assistant);
-        setWorkControlsOpen(true);
-        setWorkDetailOpen(false);
-        openWorkspaceView("review");
+        openInbox(true);
       },
+      showQuestions: (id) => { openInbox(false); revealSection(id ? `question-${id}` : "agent-questions"); },
       showAssistant: (assistant, tab) => { setSelectedAssistant(assistant); setAssistantTab(tab); openWorkspaceView("assistants"); },
     });
   }
@@ -2656,7 +2649,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           </div>
         </article>
 
-        <TodayInboxCard count={reviewCount} questions={openQuestions(workRows?.questions ?? [])} items={openReviewItems} onOpenItem={openTodayInbox}
+        <TodayInboxCard count={reviewCount} questions={waitingQuestions} items={openReviewItems} onOpenItem={openTodayInbox}
           onOpen={() => { setInboxView("review"); setWorkControlsOpen(false); openWorkspaceView("review"); }} />
         </div>
         <div className="today-column">
