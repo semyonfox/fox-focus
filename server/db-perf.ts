@@ -99,6 +99,7 @@ const TRACKED_TABLES = [
   'tasks',
   'task_plans',
   'inbox_items',
+  'agent_questions',
   'reply_drafts',
   'jobs',
   'job_updates',

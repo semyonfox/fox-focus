@@ -1,3 +1,4 @@
+import { openQuestions } from "@shared/agent-questions";
 import { calendarEntries, daySegment, type CalendarEntry } from "@shared/calendar-layout";
 import { emailSendUiState, type EmailSendUiState } from "@shared/inbox-client";
 import type { TimelineEvent } from "@shared/model";
@@ -130,7 +131,7 @@ export function threads(rows: Rows, now = Date.now()): WorkThread[] {
   return buildWorkThreads(rows.inbox, rows.jobs, latestSendActions(rows.actions), now);
 }
 
-export const needsCount = (rows: Rows) => threads(rows).filter(thread => thread.attention).length;
+export const needsCount = (rows: Rows) => threads(rows).filter(thread => thread.attention).length + openQuestions(rows.questions).length;
 
 export function jobThread(job: Job, now = Date.now()): WorkThread {
   return {

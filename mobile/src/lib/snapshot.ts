@@ -1,3 +1,4 @@
+import { isAgentQuestion } from "@shared/agent-questions";
 import { areas, isOneOf, isRecord, isTask, isTimelineEvent, type Area } from "@shared/model";
 import {
   isBriefingRow,
@@ -234,6 +235,7 @@ function readRows(value: unknown): Rows | null {
   const tasks = keep(value.tasks, isTaskRow);
   const taskPlans = keep(value.taskPlans, isPlan);
   const inbox = keep(value.inbox, isInboxItem);
+  const questions = keep(value.questions, isAgentQuestion) ?? [];
   const drafts = keep(value.drafts, isDraft);
   const jobs = keep(value.jobs, isJob);
   const jobUpdates = keep(value.jobUpdates, isJobUpdate);
@@ -250,7 +252,7 @@ function readRows(value: unknown): Rows | null {
   if (!destinations || !taskRecords || !failedScopes || !listNames || !assistants || !capabilities) return null;
   if (typeof capabilities.emailSendEnabled !== "boolean") return null;
   return {
-    tasks, taskPlans, inbox, drafts, jobs, jobUpdates, actions, reminders, briefings, destinations, taskRecords, failedScopes, listNames,
+    tasks, taskPlans, inbox, questions, drafts, jobs, jobUpdates, actions, reminders, briefings, destinations, taskRecords, failedScopes, listNames,
     capabilities: { emailSendEnabled: capabilities.emailSendEnabled, assistants },
   };
 }

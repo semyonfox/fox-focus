@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createInitialData, isInboxItem, isPrototypeData, type InboxItem, type PrototypeData } from '../src/model.ts';
+import { createAgentQuestionStore } from './agent-questions.ts';
 import { apiStores } from './connections.ts';
 import {
   dbVersionStamp,
@@ -105,6 +106,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
   }
 
   const apis = apiStores(db);
+  const questions = createAgentQuestionStore(db);
   ensurePerformanceIndexes(db);
   installTableVersionTracker(db);
 
@@ -123,6 +125,7 @@ export function openStore(path: string, initialData: PrototypeData = createIniti
     saveInboxItems,
     addAgentProposal,
     ...apis,
+    questions,
     ping: () => {
       try { return prepareArrayCached(db, 'SELECT 1').get()?.[0] === 1; } catch { return false; }
     },

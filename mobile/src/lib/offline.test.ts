@@ -79,7 +79,7 @@ function record(overrides: Partial<ImportedRecord> = {}): ImportedRecord {
 
 function rows(overrides: Partial<Rows> = {}): Rows {
   return {
-    inbox: [], drafts: [], jobs: [], jobUpdates: [], actions: [], reminders: [], briefings: [],
+    inbox: [], questions: [], drafts: [], jobs: [], jobUpdates: [], actions: [], reminders: [], briefings: [],
     capabilities: { emailSendEnabled: false, assistants: [] },
     tasks: [task()],
     taskPlans: [plan()],

@@ -125,6 +125,7 @@ type RowsSectionLoaders = {
   tasks: () => unknown;
   taskPlans: () => unknown;
   inbox: () => unknown;
+  questions: () => unknown;
   drafts: () => unknown;
   jobs: () => unknown;
   jobUpdates: () => unknown;
@@ -154,7 +155,7 @@ export function serveRowsSectionsCached(
 ): Response {
   const t = versions.tables;
   const dv = versions.dataVersion;
-  const routeKey = `rows:${dv}:${t.tasks},${t.task_plans},${t.inbox_items},${t.reply_drafts},${t.jobs},${t.job_updates},${t.actions},${t.reminders},${t.briefings},${t.sync_state}`;
+  const routeKey = `rows:${dv}:${t.tasks},${t.task_plans},${t.inbox_items},${t.agent_questions},${t.reply_drafts},${t.jobs},${t.job_updates},${t.actions},${t.reminders},${t.briefings},${t.sync_state}`;
   const ifNoneMatch = c.req.header('If-None-Match');
   let entry = cache.route.current?.key === routeKey ? cache.route.current : null;
   if (entry && etagMatches(ifNoneMatch, entry.etag)) return notModified(c, entry.etag);
@@ -174,6 +175,7 @@ export function serveRowsSectionsCached(
       `,"tasks":${readPart('tasks', t.tasks, loaders.tasks)}` +
       `,"taskPlans":${readPart('taskPlans', t.task_plans, loaders.taskPlans)}` +
       `,"inbox":${readPart('inbox', t.inbox_items, loaders.inbox)}` +
+      `,"questions":${readPart('questions', t.agent_questions, loaders.questions)}` +
       `,"drafts":${readPart('drafts', t.reply_drafts, loaders.drafts)}` +
       `,"jobs":${readPart('jobs', t.jobs, loaders.jobs)}` +
       `,"jobUpdates":${readPart('jobUpdates', t.job_updates, loaders.jobUpdates)}` +

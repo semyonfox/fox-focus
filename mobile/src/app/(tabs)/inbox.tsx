@@ -3,6 +3,7 @@ import type { AssistantId } from "@shared/row-model";
 import { assistantName, threadTitleFrom, type WorkThreadShelf } from "@shared/work-threads";
 import { useState } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import { AgentQuestions } from "@/components/questions";
 import { ThreadItem } from "@/components/rows";
 import { DockScene } from "@/components/dock";
 import { ConnectPrompt, StatusLine } from "@/components/status-line";
@@ -68,6 +69,7 @@ export default function Inbox() {
         ListHeaderComponent={<>
           {actionError ? <T tone="amber" accessibilityRole="alert" accessibilityLiveRegion="polite">{actionError}</T> : null}
           <StatusLine />
+          <AgentQuestions />
           {composing ? (
             <>
               {roster.filter(assistant => assistant.available).length > 1 ? (
@@ -99,7 +101,7 @@ export default function Inbox() {
           />
         )}
         renderItem={({ item }) => <ThreadItem thread={item} />}
-        ListEmptyComponent={<T size="small" tone="faint" style={styles.empty}>{!ready || loading && !loadedAt ? "Loading Inbox…" : error && !loadedAt ? "Inbox unavailable · pull down to retry" : "Inbox is clear"}</T>}
+        ListEmptyComponent={<T size="small" tone="faint" style={styles.empty}>{!ready || loading && !loadedAt ? "Loading Inbox…" : error && !loadedAt ? "Inbox unavailable · pull down to retry" : "No open threads"}</T>}
       />
     </DockScene>
   );

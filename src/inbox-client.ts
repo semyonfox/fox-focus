@@ -1,11 +1,13 @@
+import { parseQuestions, type AgentQuestion } from "./agent-questions.ts";
 import { apiFetch, apiFetchCachedJson } from "./api-transport.ts";
-import { keepEqual, mergeLatest, mergeVersioned } from "./row-client.ts";
+import { isNullableString, isPositiveVersion, keepEqual, mergeLatest, mergeVersioned } from "./row-client.ts";
 import { dublinDateKey, dublinDateTimeToInstant, dublinTimeValue, isDateKey } from "./calendar-time.ts";
 import { areas, isOneOf, isRecord, priorities, type Area } from "./model.ts";
 import {
   isAssistantId,
   isBriefingRow,
   isJobPrompt,
+  isNullableUtcInstant,
   isReplyEnvelope,
   isUtcInstant,
   type ActionRow,
@@ -48,6 +50,7 @@ export type TaskDestination = {
 
 export type WorkRowsSnapshot = {
   inbox: InboxItemRow[];
+  questions: AgentQuestion[];
   drafts: DraftRevision[];
   jobs: Job[];
   jobUpdates: JobUpdate[];
@@ -59,8 +62,6 @@ export type WorkRowsSnapshot = {
 
 export type EmailSendUiState = "disabled" | "ready" | "sending" | "reconciling" | "unknown" | "failed" | "sent";
 
-type CreateTaskInput = TaskCreateInput;
-
 export function preferredTaskDestination(
   destinations: readonly TaskDestination[],
   area: Area,
@@ -69,14 +70,6 @@ export function preferredTaskDestination(
   if (explicit.length === 1) return explicit[0];
   const fallbacks = destinations.filter(destination => destination.isFallback);
   return fallbacks.length === 1 ? fallbacks[0] : null;
-}
-
-function isPositiveVersion(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
-}
-
-function isNullableString(value: unknown): value is string | null {
-  return value === null || typeof value === "string";
 }
 
 function isOneLine(value: unknown, maximum: number): value is string {
@@ -113,18 +106,14 @@ function isDraftRevision(value: unknown): value is DraftRevision {
     isReplyEnvelope(value.reply) && isUtcInstant(value.createdAt);
 }
 
-function isNullableInstant(value: unknown): boolean {
-  return value === null || isUtcInstant(value);
-}
-
 function isJob(value: unknown): value is Job {
   return isRecord(value) && typeof value.id === "string" && isPositiveVersion(value.version) &&
     isOneLine(value.title, 200) && typeof value.instruction === "string" && value.instruction.length <= 2_000 &&
     isNullableString(value.taskId) && isNullableString(value.inboxId) && isAssistantId(value.assistant) &&
     (value.prompt === null || isJobPrompt(value.prompt)) &&
     (value.resultKind === null || value.resultKind === "complete" || value.resultKind === "failed") &&
-    isNullableString(value.resultNote) && isNullableInstant(value.snoozedUntil) &&
-    isNullableInstant(value.snoozedAt) && isNullableInstant(value.attentionAt) &&
+    isNullableString(value.resultNote) && isNullableUtcInstant(value.snoozedUntil) &&
+    isNullableUtcInstant(value.snoozedAt) && isNullableUtcInstant(value.attentionAt) &&
     ["queued", "working", "needs_you", "review", "settled"].includes(String(value.state)) &&
     (value.outcome === null || value.outcome === "accepted" || value.outcome === "dropped") &&
     (value.question === null || isOneLine(value.question, 280)) && isNullableString(value.claimId) &&
@@ -237,11 +226,13 @@ export function mergeWorkRows(current: WorkRowsSnapshot | null, incoming: WorkRo
       (first, second) => first.fireAt.localeCompare(second.fireAt) || first.id.localeCompare(second.id)),
     briefings: mergeVersioned(current.briefings, incoming.briefings, (briefing) => briefing.day,
       (first, second) => second.day.localeCompare(first.day)),
+    questions: keepEqual(current.questions, incoming.questions),
     capabilities: keepEqual(current.capabilities, incoming.capabilities),
   };
   const unchanged = next.inbox === current.inbox && next.drafts === current.drafts && next.jobs === current.jobs &&
     next.jobUpdates === current.jobUpdates && next.actions === current.actions && next.reminders === current.reminders &&
-    next.briefings === current.briefings && next.capabilities === current.capabilities;
+    next.briefings === current.briefings && next.capabilities === current.capabilities &&
+    next.questions === current.questions;
   return unchanged ? current : next;
 }
 
@@ -312,6 +303,7 @@ export function parseWorkRows(value: unknown): WorkRowsSnapshot {
   }
   return {
     inbox: value.inbox,
+    questions: parseQuestions(value.questions),
     drafts: value.drafts,
     jobs: value.jobs,
     jobUpdates: value.jobUpdates,
@@ -371,7 +363,7 @@ export function loadTaskDestinations(signal?: AbortSignal): Promise<{
   }, signal);
 }
 
-export async function createGoogleTask(input: CreateTaskInput): Promise<unknown> {
+export async function createGoogleTask(input: TaskCreateInput): Promise<unknown> {
   if (!isOneOf(input.plan.priority, priorities)) throw new Error("Choose a valid priority");
   return request("/api/v1/tasks", "POST", input);
 }

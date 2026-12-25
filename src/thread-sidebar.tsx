@@ -133,7 +133,7 @@ export function ThreadSidebar(props: ThreadSidebarProps) {
     </label>
     <ul className="thread-list">
       {active.map(row)}
-      {!active.length ? <li className="thread-empty">{query ? "No matching threads." : "Nothing needs you."}</li> : null}
+      {!active.length ? <li className="thread-empty">{query ? "No matching threads." : "No open threads."}</li> : null}
       <Shelf label="Snoozed" tone="snoozed" count={snoozed.length} open={props.shelves.snoozed} onToggle={() => props.onShelf("snoozed")} />
       {props.shelves.snoozed ? snoozed.map(row) : null}
       <Shelf label="Settled" tone="settled" count={settled.length} open={props.shelves.settled} onToggle={() => props.onShelf("settled")} />

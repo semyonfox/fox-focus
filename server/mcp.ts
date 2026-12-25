@@ -1,15 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { dublinDateKey } from '../src/calendar-time.ts';
-import { isRecord } from '../src/model.ts';
-import { JOB_MESSAGE_LIMIT, isUtcInstant, type AssistantId, type Job } from '../src/row-model.ts';
+import { isUtcInstant, type AssistantId, type Job } from '../src/row-model.ts';
 import { buildWorkThreads, hermesThreadEntries, latestSendActions, type WorkThread } from '../src/work-threads.ts';
 import { threadEntries } from './agent-worker.ts';
 import { readBoards, searchBoards } from './boards.ts';
+import { argString, createRpcHandler, ToolError, type Tool } from './mcp-rpc.ts';
 import type { Store } from './store.ts';
 
-// keep MCP stateless and tools-only. Streamable HTTP returns JSON here without opening an SSE stream
-// ADR-0004
-const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const todayLabel = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', dateStyle: 'full', timeStyle: 'short' });
 
 type McpStore = Pick<Store,
@@ -21,13 +18,6 @@ type McpOptions = {
   now: () => Date;
   foxAvailable: boolean;
   kickFox: () => void;
-};
-
-type Tool = {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  readOnly: boolean;
 };
 
 const keyProperty = { type: 'string', description: 'Thread key from list_threads, such as "job:..." or "inbox:...".' };
@@ -97,15 +87,6 @@ const MCP_TOOLS: Tool[] = [
     },
   },
 ];
-
-class ToolError extends Error {}
-
-function argString(args: Record<string, unknown>, name: string, maximum = JOB_MESSAGE_LIMIT): string {
-  const value = args[name];
-  if (typeof value !== 'string' || !value.trim()) throw new ToolError(`${name} is required.`);
-  if (value.length > maximum) throw new ToolError(`${name} is longer than ${maximum} characters.`);
-  return value.trim();
-}
 
 function oneLineTitle(text: string): string {
   const line = text.split(/\r?\n/)[0]?.replace(/\s+/g, ' ').trim() ?? '';
@@ -349,51 +330,9 @@ export function createMcpHandler(store: McpStore, options: McpOptions) {
     }
   }
 
-  function handle(message: unknown): Record<string, unknown> | null {
-    if (!isRecord(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
-      return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } };
-    }
-    const hasId = typeof message.id === 'string' || typeof message.id === 'number';
-    if (!hasId) return null;
-    const id = message.id;
-    const params = isRecord(message.params) ? message.params : {};
-    const result = (value: unknown) => ({ jsonrpc: '2.0', id, result: value });
-    switch (message.method) {
-      case 'initialize': {
-        const requested = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
-        return result({
-          protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0],
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'fox-focus', version: '1.0.0' },
-          instructions: "Semyon's Fox Focus: tasks, calendar and an Inbox of threads with Fox and Hermes. Tools only read context or make local Inbox decisions; nothing here writes to Google, Gmail or calendars.",
-        });
-      }
-      case 'ping':
-        return result({});
-      case 'tools/list':
-        return result({
-          tools: MCP_TOOLS.map(tool => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            annotations: { readOnlyHint: tool.readOnly, destructiveHint: false, openWorldHint: false },
-          })),
-        });
-      case 'tools/call': {
-        const name = typeof params.name === 'string' ? params.name : '';
-        const args = isRecord(params.arguments) ? params.arguments : {};
-        try {
-          const value = callTool(name, args);
-          return result({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value });
-        } catch (error) {
-          if (error instanceof ToolError) return result({ content: [{ type: 'text', text: error.message }], isError: true });
-          throw error;
-        }
-      }
-      default:
-        return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${message.method}` } };
-    }
-  }
-
-  return { handle };
+  return createRpcHandler({
+    tools: MCP_TOOLS,
+    instructions: "Semyon's Fox Focus: tasks, calendar and an Inbox of threads with Fox and Hermes. Tools only read context or make local Inbox decisions; nothing here writes to Google, Gmail or calendars.",
+    callTool,
+  });
 }
