@@ -56,6 +56,8 @@ import { saveDevicePushSubscription, urlBase64ToArrayBuffer } from "./device-pus
 import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
 import { ImportedTaskRow } from "./imported-task-row.tsx";
+import { openQuestions } from "./agent-questions.ts";
+import { TodayInboxCard } from "./today-inbox-card.tsx";
 import {
   answerJob,
   approveEmailSend,
@@ -1180,7 +1182,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   const reminderCount = activeReminders.length;
   const reviewCount = useMemo(() => initial && workRows
-    ? workThreads.filter(thread => thread.attention).length
+    ? workThreads.filter(thread => thread.attention).length + openQuestions(workRows.questions).length
     : inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").length, [inboxItems, initial, workRows, workThreads]);
   const automationCount = useMemo(() => inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "automation").length, [inboxItems]);
   const plannedTaskCount = useMemo(() => activeTasks.filter((task) => Boolean(task.scheduledTime || task.scheduledDate ||
@@ -2147,7 +2149,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   // the created thread shows at once instead of waiting for the next rows refresh
   function showCreatedJob(job: Job) {
     setWorkRows((current) => mergeWorkRows(current, {
-      inbox: [], drafts: [], jobs: [job], jobUpdates: [], actions: [], reminders: [], briefings: [],
+      inbox: [], questions: current?.questions ?? [], drafts: [], jobs: [job], jobUpdates: [], actions: [], reminders: [], briefings: [],
       capabilities: current?.capabilities ?? { emailSendEnabled: false, assistants: [] },
     }));
   }
@@ -2611,13 +2613,8 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           </div>
         </article>
 
-        <article className="pane today-card">
-          <PaneHeader eyebrow="Needs review" title={reviewCount ? `Inbox · ${reviewCount}` : "Inbox is clear"} action={<button className="pane-link" type="button" onClick={() => { setInboxView("review"); setWorkControlsOpen(false); openWorkspaceView("review"); }}>Open Inbox <ChevronRight size={12} /></button>} />
-          <div className="today-inbox-list">
-            {openReviewItems.map((item) => <button type="button" key={item.id} onClick={() => openTodayInbox(item)}><i className={`area-dot area-dot--${areaClass(item.accent)}`} /><span><strong>{item.title}</strong><small>{item.source}</small></span><ChevronRight size={14} /></button>)}
-            {!openReviewItems.length ? <div className="today-empty"><Inbox size={17} /><span><strong>Inbox is clear</strong><small>New proposals will appear here.</small></span></div> : null}
-          </div>
-        </article>
+        <TodayInboxCard count={reviewCount} questions={openQuestions(workRows?.questions ?? [])} items={openReviewItems} onOpenItem={openTodayInbox}
+          onOpen={() => { setInboxView("review"); setWorkControlsOpen(false); openWorkspaceView("review"); }} />
         </div>
         <div className="today-column">
         <article className="pane today-card">
@@ -2799,6 +2796,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
       jobReply={jobReply}
       setJobReply={setJobReply}
       reviewCount={reviewCount}
+      onAnswered={refreshRowSnapshots}
       setRowsRetry={setRowsRetry}
       workThreadRefs={workThreadRefs}
       workDetailHeadingRef={workDetailHeadingRef}

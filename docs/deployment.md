@@ -95,6 +95,8 @@ To add it to Claude Code:
 claude mcp add --transport http fox-focus https://focus.example/mcp --header "Authorization: Bearer $(cat /absolute/private/mcp-token)"
 ```
 
+Agents can also post yes or no cards with their own keys. See [Yes or no cards](agent-questions.md) for the setup and who can post, read and answer.
+
 ## Logs and errors
 
 The server writes one JSON object per line to stdout, with `time`, `level` and `message`. Each request line adds `request_id`, `method`, `route`, `status` and `duration_ms`. `route` is the matched pattern such as `/api/v1/tasks/:taskId/plan`, never the raw path or query. A valid incoming `X-Request-Id` is reused, otherwise one is generated, and it is returned on every response. `/healthz` is not logged.

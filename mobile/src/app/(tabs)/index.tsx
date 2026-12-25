@@ -1,3 +1,4 @@
+import { openQuestions } from "@shared/agent-questions";
 import { minuteOfDay } from "@shared/calendar-layout";
 import { dublinTimeValue } from "@shared/calendar-time";
 import { router } from "expo-router";
@@ -34,6 +35,8 @@ export default function Today() {
     return key !== null && key <= addDays(today, 3);
   }).slice(0, 5);
   const needs = threads(rows).filter(thread => thread.attention);
+  const questions = openQuestions(rows.questions);
+  const waiting = needs.length + questions.length;
   const entries = calendarFor(rows, calendar, today);
   const nowMinute = minuteOfDay(dublinTimeValue(new Date()));
   const upcoming = timedOn(entries, today).filter(slot => slot.end > nowMinute).slice(0, 3);
@@ -45,9 +48,10 @@ export default function Today() {
         <UpdateBanner />
         <StatusLine />
 
-        <Section title="Needs you" count={needs.length} />
-        {needs.length ? needs.slice(0, 3).map(thread => <ThreadItem key={thread.key} thread={thread} />) : <T size="small" tone="faint">Nothing waiting</T>}
-        {needs.length > 3 ? <Button label={`All ${needs.length}`} tone="quiet" onPress={() => router.push("/inbox")} /> : null}
+        <Section title="Needs you" count={waiting} />
+        {questions.length ? <Button label={questions.length === 1 ? "1 yes or no question" : `${questions.length} yes or no questions`} onPress={() => router.push("/inbox")} /> : null}
+        {needs.length ? needs.slice(0, 3).map(thread => <ThreadItem key={thread.key} thread={thread} />) : waiting ? null : <T size="small" tone="faint">Nothing waiting</T>}
+        {needs.length > 3 ? <Button label={`All ${waiting}`} tone="quiet" onPress={() => router.push("/inbox")} /> : null}
 
         <Section
           title={upcoming.some(slot => slot.start <= nowMinute) ? "Now and next" : "Next today"}

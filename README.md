@@ -43,6 +43,7 @@ Fox Focus has no provider delete, Google move or clear, calendar write, Microsof
 - `/mcp` board and search tools: Todoist projects by section and Linear issues by state, plus search across every source.
 - An owner-facing, resumable migration preview for native Fox tasks and `personal-tasks` board items. It is built and fixture-tested, not run against live data.
 - Fox, an in-process Claude assistant that reads context, asks one question at a time and settles its own thread on the owner's word. It stays off until an API key file is mounted.
+- Yes or no cards at the top of the Inbox. An agent with its own key asks one question with its pick and reason, you tap Yes or No with an optional note, and the agent reads the answer once.
 - An optional owner-token `/mcp` endpoint for local Inbox and thread work from any MCP client.
 - JSON request logs and optional Sentry error reporting with request data collection turned off.
 - An Expo Android app in [`mobile/`](mobile/README.md) that shares the row clients and Inbox logic.
@@ -136,6 +137,7 @@ Fox worker
 
 MCP client
   -> owner token on /mcp, local Inbox and thread decisions only
+  -> agent key on /mcp, posts yes or no cards and reads its own answers
 
 Microsoft OAuth
   -> read-only calendar and To Do imports
@@ -155,6 +157,7 @@ The owner API uses HTTP Basic authentication in this single-owner release. Put i
 - Inbox item, draft, send, and job routes are owner-only.
 - Migration preview, approval, and status routes are owner-only.
 - The optional owner-only `/mcp` endpoint reads workspace context and manages local Inbox decisions and threads. See [MCP endpoint setup](docs/deployment.md#mcp-endpoint).
+- `POST /api/v1/questions/:id/answer` is the only route that answers an agent's card, and it is owner-only.
 - Hermes uses only `GET /api/v1/context`, `GET /api/v1/changes`, `PUT /api/v1/inbox/:proposalKey`, `POST /api/v1/requests/:id/claim`, `POST /api/v1/requests/:id/result`, and `PUT /api/v1/briefings/:day`.
 
 Compatibility workspace, mirror, annotation, adoption, old task-action, task-status, and task-proposal routes remain until the live migration is verified. They are not the current ownership path. Fox Focus publishes no public API catalog, OpenAPI document or `llms.txt`.
@@ -165,6 +168,7 @@ Compatibility workspace, mirror, annotation, adoption, old task-action, task-sta
 - [Hermes integration contract](docs/hermes-task-sync-request.md)
 - [Provider setup and boundaries](docs/integrations.md)
 - [Self-hosting notes](docs/deployment.md)
+- [Yes or no cards from agents](docs/agent-questions.md)
 - [Android app](mobile/README.md)
 
 Anonymous usage collection is off by default. A web build requires both

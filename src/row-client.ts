@@ -27,11 +27,11 @@ type TaskConflictSnapshot = {
 
 const ACTION_STATES = new Set(["queued", "running", "succeeded", "failed", "conflict", "unknown", "superseded", "cancelled"]);
 
-function isPositiveVersion(value: unknown): value is number {
+export function isPositiveVersion(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
-function isNullableString(value: unknown): value is string | null {
+export function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 

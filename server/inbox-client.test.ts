@@ -159,7 +159,7 @@ test('email send controls distinguish disabled, sending, unknown, failed, and se
 
 test('row polls keep unchanged state and apply only newer or changed rows', () => {
   const current: WorkRowsSnapshot = {
-    inbox: [emailItem()], drafts: [draft()], jobs: [], jobUpdates: [], actions: [sendAction('queued')],
+    inbox: [emailItem()], questions: [], drafts: [draft()], jobs: [], jobUpdates: [], actions: [sendAction('queued')],
     reminders: [], briefings: [], capabilities: { emailSendEnabled: true, assistants: [] },
   };
   assert.equal(mergeWorkRows(current, structuredClone(current)), current);

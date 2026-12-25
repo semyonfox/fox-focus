@@ -29,7 +29,7 @@ function plan(taskId: string, fields: Partial<TaskPlanRow> = {}): TaskPlanRow {
 
 function rows(tasks: TaskRow[], taskPlans: TaskPlanRow[] = []): Rows {
   return {
-    inbox: [], drafts: [], jobs: [], jobUpdates: [], actions: [], reminders: [], briefings: [],
+    inbox: [], questions: [], drafts: [], jobs: [], jobUpdates: [], actions: [], reminders: [], briefings: [],
     capabilities: { emailSendEnabled: false, assistants: [] },
     tasks, taskPlans, destinations: [], listNames: {}, failedScopes: [], taskRecords: [],
   };

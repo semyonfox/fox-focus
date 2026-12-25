@@ -38,7 +38,8 @@ import type { Connections } from './connections.ts';
 import { deviceAuth } from './session.ts';
 import { canonicalHash } from './row-store.ts';
 import { threadEntries } from './agent-worker.ts';
-import { createMcpHandler } from './mcp.ts';
+import { questionRoutes } from './agent-questions.ts';
+import { checkMcpKeys, mountMcp } from './mcp-route.ts';
 import { readJsonBody } from './json-body.ts';
 import { errorFields, log } from './log.ts';
 import { healthPayload, type HealthProbe } from './resilience.ts';
@@ -91,6 +92,7 @@ type AppOptions = {
   actionWorker?: { kick: () => void };
   agentWorker?: { kick: () => void };
   mcpToken?: string;
+  agentKeys?: ReadonlyMap<string, string>;
   connections?: Connections;
   health?: HealthProbe;
   resetProvider?: (provider: string) => void;
@@ -116,12 +118,7 @@ export function createApp(
   if (options.taskStatusToken !== undefined && options.taskStatusToken.length < 24) {
     throw new Error('Hermes API token must have at least 24 characters');
   }
-  if (options.mcpToken !== undefined && options.mcpToken.length < 24) {
-    throw new Error('MCP token must have at least 24 characters');
-  }
-  if (options.mcpToken !== undefined && options.mcpToken === options.taskStatusToken) {
-    throw new Error('The MCP token must differ from the Hermes API token');
-  }
+  checkMcpKeys({ ownerToken: options.mcpToken, agentKeys: options.agentKeys }, [password, options.taskStatusToken]);
   const now = options.now ?? (() => new Date());
   const emailSendEnabled = options.emailSendEnabled === true;
   const app = new Hono<{ Variables: { requestId: string } }>();
@@ -151,37 +148,13 @@ export function createApp(
   app.use('/app/*', auth);
   app.use('/sw.js', auth);
   app.use('/manifest.webmanifest', auth);
-  const mcpToken = options.mcpToken;
-  if (mcpToken) {
-    const mcp = createMcpHandler(store, {
-      now,
-      foxAvailable: options.agentWorker !== undefined,
-      kickFox: () => options.agentWorker?.kick(),
-    });
-    app.use('/mcp', bodyLimit({ maxSize: 256 * 1024 }));
-    app.all('/mcp', async (c) => {
-      const authorization = c.req.header('Authorization') ?? '';
-      const bearer = authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : '';
-      if (!tokenMatches(bearer, mcpToken)) return c.json({ error: 'Unauthorized' }, 401, { 'WWW-Authenticate': 'Bearer' });
-      // MCP clients send no Origin; a browser page on another site must not reach this endpoint
-      const origin = c.req.header('Origin');
-      if (origin) {
-        try {
-          if (new URL(origin).host !== c.req.header('Host')) return c.json({ error: 'Cross-origin requests are not allowed' }, 403);
-        } catch { return c.json({ error: 'Invalid origin' }, 403); }
-      }
-      if (c.req.method !== 'POST') return c.body(null, 405, { Allow: 'POST' });
-      if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({ error: 'Expected application/json' }, 415);
-      let body: unknown;
-      try { body = await c.req.json(); } catch {
-        return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
-      }
-      const replies = (Array.isArray(body) ? body : [body]).map(message => mcp.handle(message)).filter(reply => reply !== null);
-      if (!replies.length) return c.body(null, 202);
-      c.header('Cache-Control', 'no-store');
-      return c.json(Array.isArray(body) ? replies : replies[0]);
-    });
-  }
+  mountMcp(app, store, {
+    now,
+    ownerToken: options.mcpToken,
+    agentKeys: options.agentKeys,
+    foxAvailable: options.agentWorker !== undefined,
+    kickFox: () => options.agentWorker?.kick(),
+  });
   app.use('/api/*', async (c, next) => {
     const authorization = c.req.header('Authorization') ?? '';
     const bearer = authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : '';
@@ -233,10 +206,11 @@ export function createApp(
   }
   app.get('/api/v1/rows', (c) => serveRowsSectionsCached(c, rowsCache, store.tableVersions(), {
     capabilities: { emailSendEnabled, assistants },
-    tasks: store.listTasks, taskPlans: store.listTaskPlans, inbox: store.listInboxItems,
+    tasks: store.listTasks, taskPlans: store.listTaskPlans, inbox: store.listInboxItems, questions: store.questions.list,
     drafts: store.listDrafts, jobs: store.listJobs, jobUpdates: store.listJobUpdates,
     actions: store.listActions, reminders: store.listReminders, briefings: store.listBriefings, freshness: store.listSyncStates,
   }));
+  app.route('/api/v1/questions', questionRoutes(store.questions, now));
   app.get('/api/v1/context', (c) => {
     const from = c.req.query('from'), to = c.req.query('to');
     if (!from || !to || !isDateKey(from) || !isDateKey(to) || from > to) {

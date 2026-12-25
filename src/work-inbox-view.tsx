@@ -1,5 +1,6 @@
 import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import { Check, ChevronLeft, ChevronRight, CornerUpLeft, Inbox, ListTodo, MessageSquare, Plus, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { AgentQuestions } from "./agent-questions-view.tsx";
 import { emailSendUiState, type WorkRowsSnapshot } from "./inbox-client.ts";
 import type { Task } from "./model.ts";
 import type { ActionRow, DraftRevision, InboxItemRow, Job, JobUpdate, ThreadEntry } from "./row-model.ts";
@@ -38,6 +39,7 @@ type WorkInboxProps = {
   jobReply: string;
   setJobReply: Dispatch<SetStateAction<string>>;
   reviewCount: number;
+  onAnswered: () => Promise<void>;
   setRowsRetry: Dispatch<SetStateAction<number>>;
   workThreadRefs: RefObject<Map<string, HTMLButtonElement>>;
   workDetailHeadingRef: RefObject<HTMLHeadingElement | null>;
@@ -68,7 +70,7 @@ export function WorkInboxView(props: WorkInboxProps) {
     visibleWorkThreads, workThreads, workRows, workRowsError, workBusyKey, problemSendInboxIds, latestSendActionByInbox,
     assistantFilter, setAssistantFilter, inboxBoard, setInboxBoard, snoozedOpen, settledOpen, noiseOpen, setSnoozedOpen,
     setSettledOpen, setNoiseOpen, threadSearch, setThreadSearch, workDetailOpen, setWorkDetailOpen, jobReply, setJobReply,
-    reviewCount, setRowsRetry, workThreadRefs, workDetailHeadingRef, selectWorkThread, settleThread, snoozeThread,
+    reviewCount, onAnswered, setRowsRetry, workThreadRefs, workDetailHeadingRef, selectWorkThread, settleThread, snoozeThread,
     canSettleThread, canSnoozeThread, canMutateInboxItem, threadContextLabel, openJobComposer, openTaskComposer,
     entriesForJob, threadRetry, answerThreadJob, replyThreadJob, settleSelectedJob, moveWorkSelection, sendWorkItem, dismissWorkItem,
     answerSelectedJob, sendBackSelectedJob,
@@ -127,6 +129,7 @@ export function WorkInboxView(props: WorkInboxProps) {
 
     return <section className="workspace-page workspace-page--review" aria-labelledby="review-heading">
       <header className="workspace-heading"><div><p className="eyebrow">Threads</p><h1 id="review-heading">Inbox</h1><p>{reviewCount ? `${reviewCount} need${reviewCount === 1 ? "s" : ""} you` : "You're caught up"}</p></div><button className="page-primary-action" type="button" onClick={() => openJobComposer({ title: "" })}><Plus size={13} /> New thread</button></header>
+      <AgentQuestions questions={workRows?.questions ?? []} onAnswered={onAnswered} />
       <article className="pane review-workspace work-inbox thread-inbox">
         {workRowsError ? <p className="task-sync-note task-sync-note--warning" role="alert"><RefreshCw size={13} /> {workRows ? "Inbox could not refresh. Showing the last loaded state." : "Inbox could not load."} <button type="button" className="mini-action" onClick={() => setRowsRetry(value => value + 1)}>Retry</button></p> : null}
         <div className={`review-workbench thread-workbench${workDetailOpen ? " review-workbench--detail" : ""}${inboxBoard ? " thread-workbench--board" : ""}`}>
@@ -194,7 +197,7 @@ export function WorkInboxView(props: WorkInboxProps) {
                 <button className="danger-button" type="button" disabled={jobBusy} onClick={() => settleSelectedJob(selectedWorkJob, "dropped")}><Trash2 size={12} /> Drop</button>
               </> : null}
             </footer>
-          </section> : <section className="work-thread-detail work-thread-detail--empty"><Inbox size={19} /><span>{!workRows ? workRowsError ? "Inbox unavailable. Retry the read." : "Loading Inbox…" : workThreads.length ? "Choose a thread." : "Inbox is clear."}</span></section>}
+          </section> : <section className="work-thread-detail work-thread-detail--empty"><Inbox size={19} /><span>{!workRows ? workRowsError ? "Inbox unavailable. Retry the read." : "Loading Inbox…" : workThreads.length ? "Choose a thread." : "No open threads."}</span></section>}
         </div>
       </article>
     </section>;

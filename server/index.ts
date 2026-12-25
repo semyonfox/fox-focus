@@ -24,6 +24,7 @@ import { closedTaskReminderIds, taskReminderTitle } from '../src/task-projection
 import { adoptedTaskIdForHermes } from './task-management.ts';
 import { createTaskStatusActionWorker } from './action-worker.ts';
 import Anthropic from '@anthropic-ai/sdk';
+import { parseAgentKeys } from './agent-mcp.ts';
 import { createAgentWorker, type AgentWorker } from './agent-worker.ts';
 import { isSentryActive, reportFailure } from './sentry.ts';
 import { errorFields, log } from './log.ts';
@@ -143,6 +144,8 @@ if (mcpTokenPath) {
   mcpToken = readFileSync(mcpTokenPath, 'utf8').trim();
   if (!mcpToken) throw new Error('MCP token file is empty');
 }
+const agentKeysPath = process.env.AGENT_KEYS_FILE;
+const agentKeys = agentKeysPath ? parseAgentKeys(readFileSync(agentKeysPath, 'utf8')) : undefined;
 const app = createApp(store, password, hermes, integrations, {
   pushPublicKey: vapid.publicKey,
   taskStatusToken,
@@ -151,6 +154,7 @@ const app = createApp(store, password, hermes, integrations, {
   actionWorker,
   agentWorker,
   mcpToken,
+  agentKeys,
   health: { startedAt: bootedAt, dbOk: () => store.ping() },
   resetProvider: (provider) => { guard.reset(provider); },
 });
@@ -240,6 +244,7 @@ listening = serve({
   sentry: isSentryActive(),
   agent: Boolean(agentWorker),
   mcp: Boolean(mcpToken),
+  asking_agents: agentKeys?.size ?? 0,
 }));
 let pushTickRunning = false;
 async function sendDuePushNotifications(): Promise<void> {
