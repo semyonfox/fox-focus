@@ -3,7 +3,7 @@ import type { BriefingEntry, TaskCreateInput } from "@shared/row-model";
 import { sourceCreationNonce } from "@shared/task-creation-guard";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
-import { defaultDestination, defaultPlan, oneLine } from "@/lib/api";
+import { defaultDestination, defaultPlan, noDestination, oneLine } from "@/lib/api";
 import { dublinDateKey, whenLabel } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { colors, space } from "@/lib/theme";
@@ -21,7 +21,7 @@ export function BriefingCard() {
   const save = (entry: BriefingEntry, remind: boolean) => {
     const destination = defaultDestination(rows);
     if (!destination) {
-      notify("No Google task list is available");
+      notify(noDestination);
       return;
     }
     const reminder = remind ? briefingReminderSuggestion(entry, new Date()) : null;

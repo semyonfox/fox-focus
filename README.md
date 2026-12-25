@@ -14,21 +14,21 @@ Task lists use the page scrollbar. Calendar keeps its date controls above a scro
 
 ## Ownership and safety
 
-Google Tasks and Todoist own task content and completion. New tasks created through Fox Focus go to Google Tasks. Fox Focus owns local planning, deadlines, reminders, Inbox decisions, and execution records. Pending Google creations are commands awaiting confirmation, not local-only tasks. Google Calendar, Gmail, and Canvas remain authoritative for their records.
+Google Tasks and Todoist own task content and completion. New tasks created through Fox Focus go to the Todoist inbox. Fox Focus owns local planning, deadlines, reminders, Inbox decisions, and execution records. Pending creations are commands awaiting confirmation, not local-only tasks. Google Calendar, Gmail, and Canvas remain authoritative for their records.
 
 The existing Hermes `personal-tasks` board remains canonical until the owner approves a Todoist migration, after which Todoist is the canonical task list. Installing this version does not run a migration.
 
-An owner checkbox click approves completing or reopening the displayed Google or Todoist task. Fox Focus records the exact status change and the version it was based on, applies only that status change, and reads the task back. New tasks show their Google account, destination list, and outgoing fields before approval. A nonce in the notes prevents a lost create response from causing a blind duplicate.
+An owner checkbox click approves completing or reopening the displayed Google or Todoist task. Fox Focus records the exact status change and the version it was based on, applies only that status change, and reads the task back. New tasks show their Todoist account, destination, and outgoing fields before approval. If Todoist cannot be reached, the task stays saved in Fox Focus and is added when Todoist answers. A marker in the notes and a fixed command ID stop a lost answer from adding it twice.
 
 Email sending is off by default. When enabled, the owner approves one immutable reply envelope; Hermes builds MIME and returns a receipt bound to the stored payload hash. An uncertain send becomes reconciliation-only and can never be resent by Fox Focus.
 
-Fox Focus has no provider delete, Google move or clear, calendar write, Microsoft or Linear write, Todoist write other than an approved complete, reopen or migration create, Canvas submission, direct Gmail access or Hermes database write path. Fox can settle its own thread when the owner says the work is finished.
+Fox Focus has no provider delete, Google move or clear, calendar write, Microsoft or Linear write, Todoist write other than an approved create, complete, reopen or migration, Canvas submission, direct Gmail access or Hermes database write path. Fox can settle its own thread when the owner says the work is finished.
 
 ## What is implemented
 
 - Strict SQLite rows for tasks, plans, Inbox items, immutable draft revisions, durable actions, jobs, job updates, reminders, changes, freshness, and daily briefings.
 - Google task imports with complete per-list snapshots, per-list and per-calendar failure isolation, source IDs, ETags, notes, parent, and position.
-- Google task creation for manual, Inbox, and briefing flows, with `Fox-Focus-ID` nonce reconciliation.
+- Todoist task creation for manual, Inbox, and briefing flows, with retries that never add a task twice.
 - Click-approved completion and reopening through a leased worker, `If-Match`, readback, restart recovery, superseding intents, and conflict review.
 - A T3 Code-style Inbox with message-ID identity, owner-protected drafts, explicit decisions, keyboard actions, and likely-noise rows kept available.
 - Hermes jobs with short progress, one-line questions and answers, owner review, send-back, accept, and drop. Hermes cannot settle a job or complete a linked task.

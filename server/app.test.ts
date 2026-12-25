@@ -1185,35 +1185,13 @@ test('opening the workspace catches up expired Inbox items without changing task
   } finally { store.close(); }
 });
 
-test('task creation exposes fresh destinations and durably queues the approved Google command', async () => {
+test('task creation offers only the Todoist inbox and durably queues the approved command', async () => {
   const store = openStore(':memory:', testData());
-  let providerCreates = 0;
   let kicks = 0;
   let destinationAvailable = true;
-  const integrations: IntegrationService = {
-    overview: () => emptyIntegrationOverview(),
-    listGoogleTaskDestinations: () => ({
-      accountId: 'google-connection-1',
-      connectionGeneration: 'google-generation-1',
-      destinations: destinationAvailable ? [{
-        accountId: 'google-connection-1', listId: 'list-personal', name: 'My Tasks',
-        area: 'Personal', fallback: true, fresh: true, explicitMapping: false,
-      }] : [],
-      fallbackListId: destinationAvailable ? 'list-personal' : null,
-    }),
-    startAuthorization: () => null,
-    completeAuthorization: async () => ({ outcome: 'failed', notice: 'unused' }),
-    sync: async () => ({ outcome: 'synced', recordCount: 0 }),
-    syncConnected: async () => {},
-    updateGoogleTaskCompletion: async () => ({ outcome: 'failed', notice: 'unused', retryable: false }),
-    createGoogleTask: async () => {
-      providerCreates += 1;
-      return { outcome: 'unknown', notice: 'unused' };
-    },
-    reconcileGoogleTaskCreate: async () => ({ outcome: 'unknown', notice: 'unused' }),
-  };
   try {
-    const app = createApp(store, password, undefined, integrations, {
+    const app = createApp(store, password, undefined, undefined, {
+      todoistInbox: () => destinationAvailable ? { accountId: 'todoist-user', projectId: 'inbox-project' } : null,
       now: () => new Date('2026-09-14T10:00:00.000Z'),
       actionWorker: { kick: () => { kicks += 1; } },
     });
@@ -1221,16 +1199,16 @@ test('task creation exposes fresh destinations and durably queues the approved G
     assert.equal(destinationsResponse.status, 200);
     assert.deepEqual(await destinationsResponse.json(), {
       destinations: [{
-        accountId: 'google-connection-1', listId: 'list-personal', listName: 'My Tasks',
+        accountId: 'todoist-user', listId: 'inbox-project', listName: 'Todoist Inbox',
         area: 'Personal', isFallback: true, explicitMapping: false,
       }],
       fallback: {
-        accountId: 'google-connection-1', listId: 'list-personal', listName: 'My Tasks',
+        accountId: 'todoist-user', listId: 'inbox-project', listName: 'Todoist Inbox',
         area: 'Personal', isFallback: true, explicitMapping: false,
       },
     });
     const body = {
-      destination: { accountId: 'google-connection-1', listId: 'list-personal' },
+      destination: { accountId: 'todoist-user', listId: 'inbox-project' },
       nonce: 'nonce_api_create', title: 'Create through API', notes: 'Exact owner notes', doOn: '2026-09-20',
       plan: {
         priority: 'medium', waiting: false, deadlineOn: null, plannedOn: '2026-09-19',
@@ -1253,7 +1231,6 @@ test('task creation exposes fresh destinations and durably queues the approved G
     assert.deepEqual(value.reminder.target, { kind: 'task', id: value.task.id });
     assert.equal(value.reminder.fireAt, '2026-10-25T01:30:00.000Z');
     assert.equal(store.getTask(value.task.id)?.binding.kind, 'pending');
-    assert.equal(providerCreates, 0, 'the request only persists and wakes the worker');
     assert.equal(kicks, 1);
 
     const replay = await app.request('/api/v1/tasks', {
@@ -1288,12 +1265,17 @@ test('task creation exposes fresh destinations and durably queues the approved G
     });
     assert.equal(pastReminder.status, 400);
 
+    const google = await app.request('/api/v1/tasks', {
+      method: 'POST', headers: { authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, nonce: 'nonce_google', destination: { accountId: 'google-account', listId: 'my-tasks' } }),
+    });
+    assert.equal(google.status, 409, 'an old open page cannot start a second list in Google');
     destinationAvailable = false;
     const stale = await app.request('/api/v1/tasks', {
       method: 'POST', headers: { authorization, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, nonce: 'nonce_stale_destination' }),
     });
-    assert.equal(stale.status, 409);
+    assert.equal(stale.status, 503);
     const forgedMarker = await app.request('/api/v1/tasks', {
       method: 'POST', headers: { authorization, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, nonce: 'nonce_marker', notes: 'Fox-Focus-ID: forged' }),

@@ -18,6 +18,8 @@ import { actionFromSql, actionSnapshot } from './row-action-records.ts';
 import { inboxSnapshot, planSnapshot, reminderSnapshot, taskSnapshot } from './row-records.ts';
 import {
   asTaskCreateAction,
+  createOwner,
+  createProvider,
   createTaskBindingRows,
   taskCreateReadback,
   type TaskCreateAction,
@@ -54,7 +56,10 @@ export type TaskCreateClaim = {
   mode: 'create' | 'reconcile';
 };
 
-type TaskCreateQueueInput = TaskCreateInput & { destinationName: string; finalNotes: string };
+type TaskCreateQueueInput = TaskCreateInput & { provider?: 'todoist'; destinationName: string; finalNotes: string };
+
+// a Todoist outage can last hours and the task keeps waiting for it, so its retries slow down instead of stopping
+const TODOIST_RETRY_CAP_MS = 5 * 60_000;
 
 type TaskCreateQueueResult =
   | {
@@ -89,6 +94,7 @@ export function createTaskCreateRows(db: DatabaseSync) {
     const payload: Extract<ActionRow['payload'], { kind: 'task-create' }> = {
       kind: 'task-create',
       taskId,
+      ...(input.provider ? { provider: input.provider } : {}),
       destination: input.destination,
       nonce: input.nonce,
       title: input.title.trim(),
@@ -171,7 +177,7 @@ export function createTaskCreateRows(db: DatabaseSync) {
         updatedAt: now,
       } : null;
       const previewLines = [
-        `Create Google task in account ${input.destination.accountId}, list "${input.destinationName}" (${input.destination.listId}).`,
+        `Create ${input.provider === 'todoist' ? 'Todoist' : 'Google'} task in account ${input.destination.accountId}, list "${input.destinationName}" (${input.destination.listId}).`,
         `Title: ${payload.title}`,
         `Notes: ${payload.notes}`,
         `Due: ${payload.doOn ?? 'none'}`,
@@ -360,7 +366,7 @@ export function createTaskCreateRows(db: DatabaseSync) {
       }
       if (action.state !== 'running' || action.claimId !== claimId) {
         const task = getTask(action.payload.taskId);
-        const sameSettledCreate = result.outcome === 'succeeded' && task?.binding.kind === 'google' &&
+        const sameSettledCreate = result.outcome === 'succeeded' && task?.binding.kind === createProvider(action) &&
           task.binding.ref.externalId === result.externalId &&
           (action.state === 'succeeded' || action.state === 'conflict');
         if (sameSettledCreate) {
@@ -372,6 +378,8 @@ export function createTaskCreateRows(db: DatabaseSync) {
       }
 
       let settled: ActionRow;
+      const todoist = createProvider(action) === 'todoist';
+      const retryCap = todoist ? TODOIST_RETRY_CAP_MS : 60_000;
       if (result.outcome === 'succeeded') {
         const readback = taskCreateReadback(action, result.current);
         const effect = !result.externalId ? 'unknown' as const : TASK_CREATE_WORKER_EFFECT[readback];
@@ -382,7 +390,7 @@ export function createTaskCreateRows(db: DatabaseSync) {
               providerId: result.externalId || null,
               candidateExternalId: result.externalId || null,
               verifiedAt: now,
-            }, 'Google returned an incomplete create readback. Reconciliation is required.', now);
+            }, `${createOwner(action)} returned an incomplete create readback. Reconciliation is required.`, now);
             break;
           case 'conflict':
             settled = bindCreatedTask(
@@ -391,7 +399,7 @@ export function createTaskCreateRows(db: DatabaseSync) {
               result.current,
               now,
               'worker',
-              'The created Google task changed before reconciliation completed. Review its current values.',
+              `The created ${createOwner(action)} task changed before reconciliation completed. Review its current values.`,
             );
             break;
           case 'bind':
@@ -403,7 +411,7 @@ export function createTaskCreateRows(db: DatabaseSync) {
           }
         }
       } else if (result.outcome === 'unknown') {
-        const nextAttemptAt = new Date(Date.parse(now) + Math.min(60_000, 2_000 * 2 ** Math.min(5, action.attemptCount))).toISOString();
+        const nextAttemptAt = new Date(Date.parse(now) + Math.min(retryCap, 2_000 * 2 ** Math.min(todoist ? 10 : 5, action.attemptCount))).toISOString();
         settled = transitionTaskCreateAction(action, 'unknown', now, {
           ...action.receipt,
           ...(result.candidateExternalId ? { candidateExternalId: result.candidateExternalId } : {}),
@@ -415,8 +423,8 @@ export function createTaskCreateRows(db: DatabaseSync) {
           verifiedAt: now,
         }, result.notice);
       } else {
-        const nextAttemptAt = result.retryable && action.attemptCount < 5
-          ? new Date(Date.parse(now) + Math.min(60_000, 1_000 * 2 ** Math.max(0, action.attemptCount - 1))).toISOString()
+        const nextAttemptAt = result.retryable && (todoist || action.attemptCount < 5)
+          ? new Date(Date.parse(now) + Math.min(retryCap, 1_000 * 2 ** Math.max(0, action.attemptCount - 1))).toISOString()
           : null;
         settled = transitionTaskCreateAction(action, 'failed', now, null, result.notice, nextAttemptAt);
       }

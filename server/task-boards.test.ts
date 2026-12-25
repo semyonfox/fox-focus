@@ -5,14 +5,15 @@ import { projectBoards } from '../src/task-boards.ts';
 test('project boards group Todoist sections, Linear states and local tasks', () => {
   const boards = projectBoards({
     places: [
-      { provider: 'todoist', externalId: 'a', containerName: 'Personal', sectionName: 'Errands' },
-      { provider: 'todoist', externalId: 'b', containerName: 'Personal', sectionName: null },
-      { provider: 'google', externalId: 'g', containerName: 'Work list', sectionName: null },
+      { provider: 'todoist', externalId: 'a', containerId: 'p', containerName: 'Personal', sectionName: 'Errands' },
+      { provider: 'todoist', externalId: 'b', containerId: 'p', containerName: 'Personal', sectionName: null },
+      { provider: 'google', externalId: 'g', containerId: 'w', containerName: 'Work list', sectionName: null },
     ],
     tasks: [
       { id: '1', provider: 'todoist', externalId: 'a', title: 'Milk', detail: 'Today', done: false, overdue: false, area: 'Personal', canToggle: true },
       { id: '2', provider: 'todoist', externalId: 'b', title: 'Call', detail: '', done: false, overdue: false, area: 'Personal', canToggle: true },
       { id: '3', provider: 'google', externalId: 'g', title: 'Invoice', detail: 'Fri', done: false, overdue: true, area: 'Work', canToggle: true },
+      { id: 'new', provider: 'todoist', externalId: null, listId: 'p', title: 'Not synced yet', detail: '', done: false, overdue: false, area: 'Inbox', canToggle: false },
       { id: '4', provider: 'fox', externalId: null, title: 'Note', detail: '', done: false, overdue: false, area: 'Admin', canToggle: false },
     ],
     imports: [
@@ -25,7 +26,7 @@ test('project boards group Todoist sections, Linear states and local tasks', () 
   });
 
   assert.deepEqual(boards.map(board => [board.source, board.name, board.columns.map(column => [column.name, column.cards.map(card => card.title)])]), [
-    ['Todoist', 'Personal', [['Tasks', ['Call']], ['Errands', ['Milk']]]],
+    ['Todoist', 'Personal', [['Tasks', ['Call', 'Not synced yet']], ['Errands', ['Milk']]]],
     ['Linear', 'Fox Focus', [['In Progress', ['Fix login']], ['Todo', ['Boards']]]],
     ['Google', 'Work list', [['Tasks', ['Invoice']]]],
     ['Fox Focus', 'Admin', [['Tasks', ['Note']]]],

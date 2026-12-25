@@ -103,6 +103,7 @@ export type DraftRevision = {
 export type TaskCreatePayload = {
   kind: "task-create";
   taskId: string;
+  provider?: "todoist";
   destination: { accountId: string; listId: string };
   nonce: string;
   title: string;
@@ -110,12 +111,7 @@ export type TaskCreatePayload = {
   doOn: DateOnly | null;
 };
 
-export type TaskCreateInput = {
-  destination: { accountId: string; listId: string };
-  nonce: string;
-  title: string;
-  notes: string;
-  doOn: DateOnly | null;
+export type TaskCreateInput = Pick<TaskCreatePayload, "destination" | "nonce" | "title" | "notes" | "doOn"> & {
   plan: {
     priority: Priority;
     waiting: boolean;

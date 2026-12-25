@@ -15,7 +15,9 @@ import { actionFromSql } from './row-action-records.ts';
 import { planSnapshot, taskRowFromSql, taskSnapshot } from './row-records.ts';
 import {
   asTaskCreateAction,
+  createProvider,
   createTaskBindingRows,
+  hasTaskCreateMarker,
   taskCreateReadback,
   type TaskCreateReadback,
 } from './row-task-bindings.ts';
@@ -37,12 +39,6 @@ export { insertChange, insertPlan, insertTask } from './row-writes.ts';
 
 function providerTaskId(accountId: string, record: ImportedRecord): string {
   return `task-google-${createHash('sha256').update(`${accountId}\0${record.containerId}\0${record.externalId}`).digest('hex').slice(0, 32)}`;
-}
-
-function hasTaskCreateMarker(notes: string | null | undefined, nonce: string): boolean {
-  if (typeof notes !== 'string') return false;
-  const marker = `Fox-Focus-ID: ${nonce}`;
-  return notes.split(/\r\n|\r|\n/).some(line => line === marker);
 }
 
 function taskCreateSnapshotFromRecord(record: ImportedRecord, observedAt: string): TaskStatusRemoteSnapshot {
@@ -256,7 +252,7 @@ export function createRowStore(db: DatabaseSync) {
         for (const row of pendingRows) {
           const parsed = actionFromSql(row);
           const action = asTaskCreateAction(parsed);
-          if (!action) continue;
+          if (!action || createProvider(action) !== 'google') continue;
           const matches = input.records.filter(record => record.provider === 'google' && record.kind === 'task' &&
             record.containerId === input.containerId &&
             hasTaskCreateMarker(record.notes, action.payload.nonce));

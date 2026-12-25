@@ -6,11 +6,11 @@ import type { DraftRevision, InboxItemRow, InboxOutcome, TaskCreateInput } from 
 import { inboxStateLabel, relativeTime } from "@shared/work-threads";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import { TaskCreationPreview } from "@/components/task-creation-preview";
 import { ThreadItem } from "@/components/rows";
-import { Actions, Button, Chip, Composer, Fact, Field, Missing, Panel, Screen, Section, T } from "@/components/ui";
-import { defaultDestination, defaultPlan, oneLine, randomKey } from "@/lib/api";
+import { Actions, Button, Composer, Fact, Field, Missing, Panel, Screen, Section, T } from "@/components/ui";
+import { defaultDestination, defaultPlan, noDestination, oneLine, randomKey } from "@/lib/api";
 import { tomorrowMorning } from "@/lib/dates";
 import { activeJobFor, assistantAvailable, currentDraft, jobsFor, jobThread, sendActionFor, sendState } from "@/lib/derive";
 import { useStore } from "@/lib/store";
@@ -31,7 +31,6 @@ export default function InboxItemScreen() {
   const [asking, setAsking] = useState(false);
   const [tasking, setTasking] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
-  const [destinationKey, setDestinationKey] = useState<string | null>(null);
   const [creation, setCreation] = useState<{ input: TaskCreateInput; listName: string } | null>(null);
   const item = rows.inbox.find(candidate => candidate.id === id);
   if (!item) return <Missing />;
@@ -45,7 +44,7 @@ export default function InboxItemScreen() {
   const previewDraft = edit?.draft ?? draft;
   const saveDisabled = !edit || stale || edit.saving || !edit.body.trim() || edit.body === edit.draft.reply.bodyText;
   const jobs = jobsFor(rows, { inboxId: item.id });
-  const destination = rows.destinations.find(entry => `${entry.accountId}:${entry.listId}` === destinationKey) ?? defaultDestination(rows);
+  const destination = defaultDestination(rows);
 
   const decide = async (decision: Decision, done: string) => {
     const ok = await run(() => decideInboxItem(item, decision), done);
@@ -142,13 +141,9 @@ export default function InboxItemScreen() {
       {tasking ? (
         <Panel>
           <Field label="Task title" value={taskTitle} onChangeText={setTaskTitle} placeholder="Task" autoFocus />
-          <View style={styles.chips}>
-            {rows.destinations.map(entry => (
-              <Chip key={`${entry.accountId}:${entry.listId}`} label={`${entry.listName} · ${entry.accountId}`} on={destination?.listId === entry.listId && destination.accountId === entry.accountId} onPress={() => setDestinationKey(`${entry.accountId}:${entry.listId}`)} />
-            ))}
-          </View>
+          {destination ? null : <T size="small" tone="amber">{noDestination}</T>}
           <Actions>
-            <Button label={destination ? "Review outgoing task" : "No task list"} tone="primary" disabled={!destination || !taskTitle.trim()} onPress={() => { void makeTask(); }} />
+            <Button label={destination ? "Review outgoing task" : "Todoist is not ready"} tone="primary" disabled={!destination || !taskTitle.trim()} onPress={() => { void makeTask(); }} />
             <Button label="Cancel" tone="quiet" onPress={() => setTasking(false)} />
           </Actions>
         </Panel>
@@ -185,5 +180,4 @@ export default function InboxItemScreen() {
 const styles = StyleSheet.create({
   summary: { marginTop: space.md },
   envelope: { marginVertical: space.sm },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginBottom: space.xs },
 });

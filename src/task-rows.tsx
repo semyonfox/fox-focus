@@ -6,11 +6,12 @@ import type { HermesTask } from "./hermes-model.ts";
 import type { Area, Task } from "./model.ts";
 import type { TaskStatusActionRow } from "./row-client.ts";
 import type { ActionRow } from "./row-model.ts";
-import { actionSource } from "./task-command-status.ts";
+import { actionSource, isWaitingForTodoist } from "./task-command-status.ts";
 import { areaClass, formatCreatedAt } from "./workspace-format.ts";
 
-export function actionStateLabel(action: Pick<ActionRow, "state" | "payload"> | undefined): string | null {
+export function actionStateLabel(action: Pick<ActionRow, "state" | "payload" | "nextAttemptAt"> | undefined): string | null {
   if (!action) return null;
+  if (isWaitingForTodoist(action)) return "Waiting for Todoist";
   const source = actionSource(action);
   if (action.state === "queued" || action.state === "running") return `${source} pending`;
   if (action.state === "succeeded") return `${source} confirmed`;

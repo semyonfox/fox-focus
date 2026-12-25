@@ -108,7 +108,7 @@ function actionPayloadFromJson(
   if (value.kind === 'task-create') {
     if (
       typeof value.taskId !== 'string' || value.taskId !== taskId || inboxId !== null ||
-      !isRecord(value.destination) || typeof value.destination.accountId !== 'string' ||
+      (value.provider !== undefined && value.provider !== 'todoist') || !isRecord(value.destination) || typeof value.destination.accountId !== 'string' ||
       typeof value.destination.listId !== 'string' || typeof value.nonce !== 'string' ||
       typeof value.title !== 'string' || typeof value.notes !== 'string' ||
       !(value.doOn === null || isDateKey(value.doOn))

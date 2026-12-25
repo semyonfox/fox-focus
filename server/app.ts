@@ -69,7 +69,9 @@ import {
   emptyIntegrationsOverview,
   integrationsKeyFromVersions,
   isHermesApiRequest,
-  mapTaskDestinations,
+  todoistDestination,
+  todoistOnly,
+  todoistNotReady,
   serveCachedJson,
   serveExpiringCachedJson,
   serveRowsSectionsCached,
@@ -94,6 +96,7 @@ type AppOptions = {
   mcpToken?: string;
   agentKeys?: ReadonlyMap<string, string>;
   connections?: Connections;
+  todoistInbox?: () => { accountId: string; projectId: string } | null;
   health?: HealthProbe;
   resetProvider?: (provider: string) => void;
 };
@@ -372,25 +375,27 @@ export function createApp(
     if (!('item' in result)) return c.json({ error: 'Request result failed' }, 409);
     return c.json({ kind: 'email-send', outcome: result.outcome, action: result.action, item: result.item });
   });
-  app.get('/api/v1/task-destinations', (c) => integrations
-    ? serveCachedJson(c, destCache, `dest:${store.dbStamp()}`, () => mapTaskDestinations(integrations.listGoogleTaskDestinations()))
-    : c.json({ error: 'Google Tasks is not configured' }, 503));
+  const newDestination = () => todoistDestination(options.todoistInbox?.(), store.read().data.listAreas);
+  app.get('/api/v1/task-destinations', (c) => {
+    const fallback = newDestination();
+    return fallback ? serveCachedJson(c, destCache, `dest:${store.dbStamp()}`, () => ({ destinations: [fallback], fallback }))
+      : c.json({ error: todoistNotReady }, 503);
+  });
   app.post('/api/v1/tasks', async (c) => {
     const body = await readJsonBody(c);
     if (body instanceof Response) return body;
     if (!isTaskCreateInput(body)) return c.json({ error: 'Invalid task create request' }, 400);
-    if (!integrations) return c.json({ error: 'Google Tasks is not configured' }, 503);
-    const catalogue = integrations.listGoogleTaskDestinations();
-    const destination = catalogue.destinations.find(candidate => candidate.fresh &&
-      candidate.accountId === body.destination.accountId && candidate.listId === body.destination.listId);
-    if (!destination || catalogue.accountId !== body.destination.accountId) {
-      return c.json({ error: 'The Google task destination changed. Refresh the list and try again.' }, 409);
+    const destination = newDestination();
+    if (!destination) return c.json({ error: todoistNotReady }, 503);
+    if (destination.accountId !== body.destination.accountId || destination.listId !== body.destination.listId) {
+      return c.json({ error: todoistOnly }, 409);
     }
     const finalNotes = taskCreateNotes(body.notes, body.nonce);
     if (finalNotes.length > 8_192) return c.json({ error: 'Task notes are too long' }, 400);
     const result = store.queueTaskCreateAction({
+      provider: 'todoist',
       destination: body.destination,
-      destinationName: destination.name,
+      destinationName: destination.listName,
       nonce: body.nonce,
       title: body.title.trim(),
       notes: body.notes,

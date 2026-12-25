@@ -4,6 +4,8 @@ export type BoardTask = {
   id: string;
   provider: "todoist" | "google" | "fox";
   externalId: string | null;
+  // places a task its provider has not listed yet beside the others in the same project
+  listId?: string | null;
   title: string;
   detail: string;
   done: boolean;
@@ -65,16 +67,19 @@ function sourceRank(source: string) {
 }
 
 export function projectBoards(input: {
-  places: readonly Pick<ImportedRecord, "provider" | "externalId" | "containerName" | "sectionName">[];
+  places: readonly Pick<ImportedRecord, "provider" | "externalId" | "containerId" | "containerName" | "sectionName">[];
   tasks: readonly BoardTask[];
   imports: readonly BoardImport[];
   hermes: readonly BoardHermes[];
 }): ProjectBoard[] {
   const places = new Map<string, { project: string; column: string }>();
+  const projects = new Map<string, string>();
   for (let i = 0; i < input.places.length; i += 1) {
     const record = input.places[i]!;
+    const project = record.containerName.trim() || "Untitled";
+    projects.set(placeKey(record.provider, record.containerId), project);
     places.set(placeKey(record.provider, record.externalId), {
-      project: record.containerName.trim() || "Untitled",
+      project,
       column: record.sectionName?.trim() || openColumn,
     });
   }
@@ -99,7 +104,8 @@ export function projectBoards(input: {
     const task = input.tasks[i]!;
     const place = task.externalId ? places.get(placeKey(task.provider, task.externalId)) : undefined;
     const source = task.provider === "todoist" ? "Todoist" : task.provider === "google" ? "Google" : "Fox Focus";
-    addCard(source, place?.project ?? task.area, place?.column ?? openColumn, {
+    const project = place?.project ?? (task.listId ? projects.get(placeKey(task.provider, task.listId)) : undefined);
+    addCard(source, project ?? task.area, place?.column ?? openColumn, {
       key: `task:${task.id}`, title: task.title, detail: task.detail, done: task.done, overdue: task.overdue,
       canToggle: task.canToggle, taskId: task.id, hermesId: null, href: null,
     });

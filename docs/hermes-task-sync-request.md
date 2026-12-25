@@ -258,7 +258,7 @@ Content-Type: application/json
 
 Use `expectedVersion: null` to create and the current positive version to replace. The day must be `YYYY-MM-DD`, entries are limited to 50, URLs are `null` or HTTPS, and all instants are UTC. An expiry at or before server time is rejected. Repeating identical content returns the stored row; stale different content returns `409` with the current row.
 
-Briefing publication creates no Inbox item and performs no provider write. The owner's Save as task and Remind me actions use the normal Google task creation route. Remind me adds a local timed reminder in the same transaction.
+Briefing publication creates no Inbox item and performs no provider write. The owner's Save as task and Remind me actions use the normal task creation route. Remind me adds a local timed reminder in the same transaction.
 
 ## Migration boundary
 

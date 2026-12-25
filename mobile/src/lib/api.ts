@@ -1,5 +1,5 @@
 import { apiFetch, setApiFetch } from "@shared/api-transport";
-import { loadTaskDestinations, parseWorkRows, preferredTaskDestination, type TaskDestination, type WorkRowsSnapshot } from "@shared/inbox-client";
+import { loadTaskDestinations, parseWorkRows, type TaskDestination, type WorkRowsSnapshot } from "@shared/inbox-client";
 import { isOverview, type ImportedRecord } from "@shared/integration-model";
 import { isPrototypeData, isRecord, type PrototypeData } from "@shared/model";
 import { parseTaskRows, type RowResponse } from "@shared/row-client";
@@ -222,9 +222,10 @@ export function expectOk(result: RowResponse, fallback: string): void {
 }
 
 export function defaultDestination(rows: Rows): TaskDestination | null {
-  return preferredTaskDestination(rows.destinations, "Personal") ??
-    rows.destinations.find(destination => destination.isFallback) ?? rows.destinations[0] ?? null;
+  return rows.destinations[0] ?? null;
 }
+
+export const noDestination = "New tasks go to Todoist, which is not ready. Your text is still here. Check Todoist under Sources on the website, then try again.";
 
 export const defaultPlan: TaskCreateInput["plan"] = {
   priority: "medium", waiting: false, deadlineOn: null, plannedOn: null, plannedAt: null, estimateMinutes: null,

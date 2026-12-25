@@ -60,7 +60,7 @@ export function rowTaskProjection(
       scheduledTime,
       ...(scheduledDate ? { scheduledDate } : {}),
       origin: row.originInboxId ? "inbox" : "manual",
-      source: "Google Tasks · pending",
+      source: createAction.payload.kind === "task-create" && createAction.payload.provider === "todoist" ? "Todoist · pending" : "Google Tasks · pending",
       createdAt: row.createdAt,
       ...(plan?.deadlineOn ? { deadlineDate: plan.deadlineOn } : {}),
     };

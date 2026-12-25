@@ -383,7 +383,7 @@ button[aria-busy="true"] {
 .task-create-preview dl > div, .reply-preview dl > div { font-size: var(--text-body); line-height: 1.5; }
 .task-create-preview pre, .reply-preview pre { font-size: var(--text-body); line-height: 1.5; }
 .task-create-preview > p { padding: 10px; color: var(--muted); }
-.destination-recovery { padding: 12px; margin-bottom: 12px; background: var(--panel-muted); border-radius: 8px; }
+.destination-recovery { padding: 12px; margin: 17px 0 12px; background: var(--panel-muted); border-radius: 8px; }
 .destination-recovery button { margin: 6px 8px 0 0; }
 .task-compact-toolbar { flex-wrap: wrap; }
 @media (max-width: 620px) {

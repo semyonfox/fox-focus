@@ -173,7 +173,7 @@ function workspace(titles: { todoist: string; linear: string }) {
   const linear = createLinearService(store.linear, { token: () => keys.token('linear'), fetch: fetchImpl, now: () => new Date(at) });
   const connections = createConnections(keys, { todoist, linear }, { fetch: fetchImpl, now: () => new Date(at) });
   const app = createApp(store, password, undefined, integrationsFor(store), {
-    connections, now: () => new Date(at), mcpToken, taskStatusToken: hermesToken,
+    connections, todoistInbox: () => ({ accountId: 'user-1', projectId: 'p1' }), now: () => new Date(at), mcpToken, taskStatusToken: hermesToken,
   });
   return { store, app, titles };
 }
@@ -293,7 +293,7 @@ test('each write drops only the ETags whose payload it changes', async () => {
       method: 'POST',
       headers: { authorization: basic, 'content-type': 'application/json' },
       body: JSON.stringify({
-        destination: { accountId: 'acct-1', listId: 'list-1' },
+        destination: { accountId: 'user-1', listId: 'p1' },
         nonce: 'nonce-e2e-1', title: 'Buy oat milk', notes: 'Two litres', doOn: '2026-12-20',
         plan: { priority: 'medium', waiting: false, deadlineOn: null, plannedOn: '2026-12-20', plannedAt: null, estimateMinutes: 30 },
       }),

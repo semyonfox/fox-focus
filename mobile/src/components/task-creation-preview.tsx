@@ -1,4 +1,4 @@
-import { createGoogleTask } from "@shared/inbox-client";
+import { createTask } from "@shared/inbox-client";
 import { taskCreateNotes, type TaskCreateInput } from "@shared/row-model";
 import { hasCreationAttempt, heldCreationInput, holdCreationAttempt } from "@shared/task-creation-guard";
 import { useRef, useState } from "react";
@@ -25,7 +25,7 @@ export function TaskCreationPreview({ input: providedInput, listName, onClose, o
     if (started.current || alreadySubmitted() || !holdCreationAttempt(input)) { setUnconfirmed(true); return; }
     started.current = true;
     setBusy(true);
-    const ok = await run(() => createGoogleTask(input), "Creation queued · waiting for Google confirmation");
+    const ok = await run(() => createTask(input), "Saved · waiting for Todoist to confirm");
     setBusy(false);
     if (ok) onCreated();
     else setUnconfirmed(true);
@@ -34,20 +34,20 @@ export function TaskCreationPreview({ input: providedInput, listName, onClose, o
     <Modal visible animationType="none" onRequestClose={close}>
       <View style={styles.page} accessibilityViewIsModal>
         <ScrollView contentContainerStyle={styles.content}>
-          <T size="title" bold accessibilityRole="header">Create in Google</T>
+          <T size="title" bold accessibilityRole="header">Create in Todoist</T>
           <T>Review the exact outgoing task. Planning and reminders stay in Fox Focus.</T>
           <Fact label="Account" value={input.destination.accountId} />
           <Fact label="List" value={listName} />
-          <Fact label="List ID" value={input.destination.listId} />
+          <Fact label="Project ID" value={input.destination.listId} />
           <Fact label="Title" value={input.title} />
-          <Fact label="Google due" value={input.doOn ?? "None"} />
+          <Fact label="Due" value={input.doOn ?? "None"} />
           <Fact label="Reminder" value={input.reminder ? `${whenLabel(input.reminder.fireAt)} · ${input.reminder.fireAt}` : "None"} />
-          <T bold>Notes sent to Google</T>
+          <T bold>Notes sent to Todoist</T>
           <T>{taskCreateNotes(input.notes, input.nonce)}</T>
           <T size="small" tone="muted">The Fox-Focus-ID marker prevents duplicate creation.</T>
-          {unconfirmed ? <T tone="amber" accessibilityRole="alert" accessibilityLiveRegion="polite">This creation was already submitted. Check Tasks for its result. An unknown outcome needs reconciliation; a new creation is blocked.</T> : null}
+          {unconfirmed ? <T tone="amber" accessibilityRole="alert" accessibilityLiveRegion="polite">This creation was already submitted. Check Tasks for its result. If Todoist has not confirmed it, Fox Focus keeps checking and will not add it twice.</T> : null}
           <Actions>
-            <Button label={busy ? "Recording approval…" : "Create in Google"} tone="primary" disabled={busy || unconfirmed} onPress={() => { void approve(); }} />
+            <Button label={busy ? "Recording approval…" : "Create in Todoist"} tone="primary" disabled={busy || unconfirmed} onPress={() => { void approve(); }} />
             <Button label={unconfirmed ? "Close and check Tasks" : "Cancel"} disabled={busy} onPress={close} />
             {unconfirmed ? <Button label="Refresh task state" onPress={() => { void refresh(); }} /> : null}
           </Actions>
