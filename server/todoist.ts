@@ -1,4 +1,4 @@
-import { dublinDateKey, isDateKey } from '../src/calendar-time.ts';
+import { dublinDateKey, isDateKey, isTimeValue } from '../src/calendar-time.ts';
 import { toUtcInstant } from '../src/instant.ts';
 import { isRecord } from '../src/model.ts';
 
@@ -77,8 +77,8 @@ export function parseTodoistDue(value: unknown): ParsedDue | null {
   const dueAt = value.date.endsWith('Z') ? toUtcInstant(value.date) : null;
   if (dueAt) return { dueOn: dublinDateKey(new Date(dueAt)), dueAt, dueTime: null, dueString, recurring };
   if (isDateKey(value.date)) return { dueOn: value.date, dueAt: null, dueTime: null, dueString, recurring };
-  const floating = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(value.date);
-  if (floating && isDateKey(floating[1])) {
+  const floating = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::[0-5]\d(?:\.\d+)?)?$/.exec(value.date);
+  if (floating && isDateKey(floating[1]) && isTimeValue(floating[2])) {
     return { dueOn: floating[1], dueAt: null, dueTime: floating[2], dueString, recurring };
   }
   return null;
