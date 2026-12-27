@@ -234,9 +234,8 @@ export function buildWorkspaceResponse(
   let snapshot = store.read();
   if (snapshot.data.inboxItems.length > 0) {
     const needsEnrich = snapshot.data.inboxItems.some(i => i.sourceContext?.containerId && i.sourceContext.connectionId);
-    const enriched = needsEnrich
-      ? snapshot.data.inboxItems.map(item => enrich(item, store.listProviderRecords(2000)))
-      : snapshot.data.inboxItems;
+    const records = needsEnrich ? store.listProviderRecords(2000) : null;
+    const enriched = records ? snapshot.data.inboxItems.map(item => enrich(item, records)) : snapshot.data.inboxItems;
     const inboxItems = expire(enriched, currentNow);
     if (inboxItems !== snapshot.data.inboxItems && JSON.stringify(inboxItems) !== JSON.stringify(snapshot.data.inboxItems)) {
       snapshot = store.saveInboxItems(inboxItems);
