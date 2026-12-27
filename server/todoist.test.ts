@@ -58,6 +58,10 @@ test('Todoist due values keep date-only, floating and fixed times apart across t
   assert.equal(parseTodoistDue({ date: 'tomorrow', is_recurring: false }), null);
   assert.equal(parseTodoistDue({ date: '2026-12-11' }), null);
   assert.equal(parseTodoistDue({ date: '2026-02-30T09:00:00Z', is_recurring: false }), null);
+  assert.equal(parseTodoistDue({ date: '2028-02-29T23:59:59.999999', is_recurring: false })?.dueTime, '23:59');
+  for (const time of ['24:00', '09:60', '09:30:60']) {
+    assert.equal(parseTodoistDue({ date: `2026-12-11T${time}`, is_recurring: false }), null);
+  }
 });
 
 test('a Todoist snapshot reads every page with the bearer token and only sends GET requests', async () => {
