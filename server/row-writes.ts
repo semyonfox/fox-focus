@@ -34,7 +34,7 @@ export function insertChange(
 export function insertTask(db: DatabaseSync, task: TaskRow): void {
   const binding = task.binding;
   const observed = task.observed;
-  db.prepare(`INSERT INTO tasks (
+  prepareCached(db, `INSERT INTO tasks (
     id, version, binding_kind, account_id, list_id, external_id, create_action_id, legacy_source_json,
     title, notes, status, completed_at, do_on, parent_id, position, source_url, etag, observed_at,
     completion_writable, unavailable_at, intent_version, origin_inbox_id, created_at, updated_at
@@ -67,7 +67,7 @@ export function insertTask(db: DatabaseSync, task: TaskRow): void {
 }
 
 export function insertPlan(db: DatabaseSync, plan: TaskPlanRow): void {
-  db.prepare(`INSERT INTO task_plans (
+  prepareCached(db, `INSERT INTO task_plans (
     task_id, version, priority, waiting, deadline_on, planned_on, planned_at,
     estimate_minutes, created_at, updated_at
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(

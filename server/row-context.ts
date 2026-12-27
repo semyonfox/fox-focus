@@ -12,7 +12,7 @@ import type {
   SyncStateRow,
   TaskWithPlan,
 } from '../src/row-model.ts';
-import { prepareArrayCached, rollbackOpenTransaction } from './db-perf.ts';
+import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
 import { createActionRows } from './row-actions.ts';
 import { createInboxRows } from './row-inbox.ts';
 import { createJobRows } from './row-jobs.ts';
@@ -32,11 +32,11 @@ export function createContextRows(db: DatabaseSync) {
 
   function listChanges(after: number, limit: number): { changes: ChangeRow[]; cursor: number; resetRequired: boolean } {
     const safeLimit = Math.max(1, Math.min(limit, 500));
-    const bounds = db.prepare('SELECT MIN(seq) AS first_seq, MAX(seq) AS last_seq FROM changes').get() as Record<string, unknown>;
-    const first = typeof bounds.first_seq === 'number' ? bounds.first_seq : 0;
-    const last = typeof bounds.last_seq === 'number' ? bounds.last_seq : 0;
+    const bounds = prepareArrayCached(db, 'SELECT (SELECT MIN(seq) FROM changes), (SELECT MAX(seq) FROM changes)').get();
+    const first = typeof bounds?.[0] === 'number' ? bounds[0] : 0;
+    const last = typeof bounds?.[1] === 'number' ? bounds[1] : 0;
     if (after > 0 && first > 0 && after < first - 1) return { changes: [], cursor: last, resetRequired: true };
-    const rows = db.prepare('SELECT * FROM changes WHERE seq>? ORDER BY seq LIMIT ?').all(after, safeLimit) as Record<string, unknown>[];
+    const rows = prepareCached(db, 'SELECT * FROM changes WHERE seq>? ORDER BY seq LIMIT ?').all(after, safeLimit);
     const changes = rows.flatMap(row => {
       if (
         typeof row.seq !== 'number' || typeof row.actor !== 'string' || typeof row.mutation_key !== 'string' ||
