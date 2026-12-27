@@ -7,14 +7,16 @@ import { insertChange } from './row-writes.ts';
 import { jsonRecord, numberOrNull, stringOrNull } from './sql-values.ts';
 
 export function createTaskRows(db: DatabaseSync) {
-  function listTasks(): TaskRow[] {
-    const rows = prepareArrayCached(
-      db,
-      `SELECT id, version, binding_kind, account_id, list_id, external_id, create_action_id, legacy_source_json,
+  function taskRows(todoist?: { accountId: string; seen: ReadonlySet<string> }): TaskRow[] {
+    const select = `SELECT id, version, binding_kind, account_id, list_id, external_id, create_action_id, legacy_source_json,
         title, notes, status, completed_at, do_on, parent_id, position, source_url, etag, observed_at,
         completion_writable, unavailable_at, intent_version, origin_inbox_id, created_at, updated_at
-      FROM tasks ORDER BY created_at DESC, id`,
-    ).all();
+      FROM tasks`;
+    const rows = todoist
+      ? prepareArrayCached(db, `${select} WHERE binding_kind='todoist'
+          AND (unavailable_at IS NULL OR (account_id=? AND external_id IN (SELECT value FROM json_each(?))))`)
+          .all(todoist.accountId, JSON.stringify([...todoist.seen]))
+      : prepareArrayCached(db, `${select} ORDER BY created_at DESC, id`).all();
     const out: TaskRow[] = [];
     for (let i = 0; i < rows.length; i += 1) {
       const r = rows[i]!;
@@ -62,6 +64,14 @@ export function createTaskRows(db: DatabaseSync) {
       });
     }
     return out;
+  }
+
+  function listTasks(): TaskRow[] {
+    return taskRows();
+  }
+
+  function listTodoistRowsForSnapshot(accountId: string, seen: ReadonlySet<string>): TaskRow[] {
+    return taskRows({ accountId, seen });
   }
 
   function getTask(id: string): TaskRow | null {
@@ -142,5 +152,5 @@ export function createTaskRows(db: DatabaseSync) {
     }
   }
 
-  return { listTasks, getTask, listTaskPlans, getTaskPlan, listReminders, getReminder, updateTaskPlan };
+  return { listTasks, listTodoistRowsForSnapshot, getTask, listTaskPlans, getTaskPlan, listReminders, getReminder, updateTaskPlan };
 }
