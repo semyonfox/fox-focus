@@ -150,7 +150,7 @@ import {
   type ThreadEntry,
 } from "./row-model.ts";
 import { projectBoards } from "./task-boards.ts";
-import { actionSource, isProviderTaskRow, isWaitingForTodoist, pendingTodoistList } from "./task-command-status.ts";
+import { actionSource, isProviderTaskRow, isWaitingForTodoist, pendingTodoistList, taskOwnerName } from "./task-command-status.ts";
 import { closedTaskReminderIds, deadlineDateLabel, rowTaskProjection, taskReminderTitle } from "./task-projection.ts";
 import { actionStateLabel, HermesTaskRow, TaskRow } from "./task-rows.tsx";
 import {
@@ -1573,9 +1573,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
           ? value.error
           : "Could not record the task change.");
       }
-      setStatusMessage(desiredState === "completed"
-        ? `Completing "${task.title}" in Google Tasks.`
-        : `Reopening "${task.title}" in Google Tasks.`);
+      setStatusMessage(`${desiredState === "completed" ? "Completing" : "Reopening"} "${task.title}" in ${taskOwnerName(row)}.`);
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : "Could not record the task change.");
     } finally {
@@ -2531,7 +2529,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     const row = taskRowById.get(task.id);
     const action = latestActionByTask.get(task.id);
     const googleOwned = isProviderTaskRow(row);
-    const ownerName = row?.binding.kind === "todoist" ? "Todoist" : "Google Tasks";
+    const ownerName = taskOwnerName(row);
     const createAction = createActionByTask.get(task.id);
     const pendingCreate = row?.binding.kind === "pending" ? createAction : undefined;
     const descriptionAction = action ?? createAction;

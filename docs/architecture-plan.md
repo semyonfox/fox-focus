@@ -113,7 +113,7 @@ The full hash contract is in [the Hermes integration contract](hermes-task-sync-
 
 Hermes may publish one expiring briefing for a Dublin date. It contains short news and event entries with optional HTTPS source URLs and optional UTC event times. Today shows it as a small collapsed card rather than creating Inbox items.
 
-"Save as task" goes through the normal Google creation flow and shows the destination before approval. "Remind me" creates the same Google-bound task and a local timed reminder. The source entry itself remains provider-owned.
+"Save as task" goes through the normal Todoist creation flow and shows the destination before approval. "Remind me" creates the same Todoist task and a local timed reminder. The source entry itself remains provider-owned.
 
 ## API boundaries
 

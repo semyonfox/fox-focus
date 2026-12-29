@@ -33,7 +33,7 @@ Fox Focus has no provider delete, Google move or clear, calendar write, Microsof
 - A T3 Code-style Inbox with message-ID identity, owner-protected drafts, explicit decisions, keyboard actions, and likely-noise rows kept available.
 - Hermes jobs with short progress, one-line questions and answers, owner review, send-back, accept, and drop. Hermes cannot settle a job or complete a linked task.
 - Guarded email-send actions with exact envelopes, deterministic hashes, receipts, and unknown-outcome reconciliation. `EMAIL_SEND_ENABLED` defaults off.
-- Expiring news and event briefings on Today. Save as task uses normal Google creation; Remind me also creates a local timed reminder.
+- Expiring news and event briefings on Today. Save as task creates a Todoist task, and Remind me also creates a local timed reminder.
 - Read-only Google Calendar, Microsoft Calendar, and Microsoft To Do adapters. Microsoft controls stay hidden from daily views while unconfigured.
 - Native Todoist tasks. An API token imports projects, sections, active tasks and the last 30 days of completions as Fox Focus task rows with their own plans. The checkbox completes or reopens a task in Todoist after a readback. It stays hidden until a token is connected.
 - Connect buttons for Todoist and Linear. Paste a personal API key once and Fox Focus checks it, stores it encrypted and starts syncing.
@@ -117,11 +117,11 @@ Browser owner and Android app
 
 Google OAuth
   -> full paginated task-list snapshots and bounded calendar reads
-  <- approved task creates and status-only changes
+  <- status-only changes, earlier approved task creates and the Hermes task migration
 
 Todoist API token
   -> projects, sections, active tasks and recent completions
-  <- approved status changes and migration creates
+  <- approved task creates, status changes and migration creates
 
 Linear API key
   -> read-only assigned issues
@@ -152,7 +152,7 @@ The owner API uses HTTP Basic authentication in this single-owner release. Put i
 
 - `GET /healthz` is the unauthenticated health check.
 - `GET /api/v1/rows` returns current row state and feature capabilities.
-- `GET /api/v1/task-destinations` and `POST /api/v1/tasks` drive approved Google creation.
+- `GET /api/v1/task-destinations` and `POST /api/v1/tasks` drive approved Todoist creation.
 - `POST /api/v1/tasks/:taskId/status` records an approved completion or reopen.
 - Inbox item, draft, send, and job routes are owner-only.
 - Migration preview, approval, and status routes are owner-only.
