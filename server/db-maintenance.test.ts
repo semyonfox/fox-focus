@@ -125,7 +125,7 @@ test('inspect reports pages, wal size, quick_check and change breakdown', () => 
   }
 });
 
-test('offline archive keeps the latest cursor and entity history, then shrinks the file', () => {
+test('offline archive removes only old provider task copies, then shrinks the file', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fox-db-archive-'));
   const path = join(dir, 'focus.db');
   const archive = join(dir, 'changes.jsonl.gz');
@@ -149,6 +149,16 @@ test('offline archive keeps the latest cursor and entity history, then shrinks t
     insert.run('e-1', 'e', 1, small('e1'), old);
     insert.run('e-2', 'e', 2, small('e2'), recent);
     insert.run('e-3', 'e', 3, small('e3'), recent);
+    const insertOther = db.prepare(`INSERT INTO changes (
+      actor, mutation_key, mutation_hash, entity_kind, entity_id, entity_version, operation, snapshot_json, details_json, at
+    ) VALUES (?, ?, 'hash', ?, ?, ?, ?, '{}', NULL, ?)`);
+    insertOther.run('hermes', 'hermes:inbox:proposal:one', 'inbox', 'inbox', 1, 'upsert', old);
+    insertOther.run('owner', 'owner:inbox:one', 'inbox', 'inbox', 2, 'transition', old);
+    insertOther.run('owner', 'owner:job-create:one', 'job', 'job', 1, 'upsert', old);
+    insertOther.run('hermes', 'hermes:job-result:one', 'job', 'job', 2, 'transition', old);
+    insertOther.run('owner', 'owner:task:one', 'task', 'task', 1, 'upsert', old);
+    insertOther.run('provider', 'provider:task:two', 'task', 'task', 2, 'transition', old);
+    insertOther.run('provider', 'provider:task:three', 'task', 'task', 3, 'upsert', recent);
     const cursor = cursorOf(db);
     const deleteTrigger = triggerSql(db, 'changes_immutable_delete');
     const updateTrigger = triggerSql(db, 'changes_immutable_update');
@@ -168,7 +178,7 @@ test('offline archive keeps the latest cursor and entity history, then shrinks t
 
     const dry = summaryFrom(runCli(['--archive-changes-before', cutoff, '--archive-out', archive, path]));
     assert.equal(dry.applied, false);
-    assert.equal(dry.pruned, beforeCount - 5);
+    assert.equal(dry.pruned, beforeCount - 12);
     assert.equal(dry.cursor, cursor);
     const dryDb = new DatabaseSync(path);
     try {
@@ -184,7 +194,7 @@ test('offline archive keeps the latest cursor and entity history, then shrinks t
     const bytesBefore = statSync(path).size;
     const applied = summaryFrom(runCli(['--archive-changes-before', cutoff, '--archive-out', archive, '--apply', path]));
     assert.equal(applied.applied, true);
-    assert.equal(applied.pruned, beforeCount - 5);
+    assert.equal(applied.pruned, beforeCount - 12);
     assert.equal(applied.cursor, cursor);
     assert.equal(applied.integrity, 'ok');
     assert.ok(applied.bytesAfter < bytesBefore - 100_000, `size ${bytesBefore} -> ${applied.bytesAfter}`);
@@ -206,7 +216,9 @@ test('offline archive keeps the latest cursor and entity history, then shrinks t
     const after = new DatabaseSync(path);
     try {
       assert.equal(cursorOf(after), cursor);
-      assert.deepEqual(versions(after), ['a:3', 'b:2', 'd:81', 'e:2', 'e:3']);
+      assert.deepEqual(versions(after), [
+        'a:3', 'b:2', 'd:81', 'e:2', 'e:3', 'inbox:1', 'inbox:2', 'job:1', 'job:2', 'task:1', 'task:2', 'task:3',
+      ]);
       assert.equal(triggerSql(after, 'changes_immutable_delete'), deleteTrigger);
       assert.equal(triggerSql(after, 'changes_immutable_update'), updateTrigger);
       const integrity = after.prepare('PRAGMA integrity_check').all();

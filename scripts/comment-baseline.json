@@ -31,6 +31,7 @@
   "server/boards.ts": 2,
   "server/connections.test.ts": 1,
   "server/connections.ts": 4,
+  "server/db-maintenance.ts": 2,
   "server/db-perf.ts": 1,
   "server/hermes-db.test.ts": 1,
   "server/hermes-db.ts": 2,
