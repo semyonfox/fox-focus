@@ -131,6 +131,11 @@ test("Today only suggests a task that needs time today, in the first gap it fits
     return found && `${found.time} ${found.task.id}`;
   };
   assert.equal(pick([task("late", "2026-10-01"), task("today", "2026-10-14")]), "10:15 late");
+  assert.equal(pick([task("fifteen-days", "2026-09-29"), task("fourteen-days", "2026-09-30")]), "10:15 fourteen-days");
+  assert.equal(pick([task("fifteen-days", "2026-09-29"), task("last-year", "2025-10-14")]), null);
+  assert.equal(pick([task("new-plan", "2026-09-01", { scheduledDate: "2026-10-14" })]), "10:15 new-plan");
+  const afterDublinMidnight = new Date("2026-10-13T23:30:00Z");
+  assert.equal(pick([task("fifteen-days", "2026-09-29"), task("fourteen-days", "2026-09-30")], [], afterDublinMidnight), "08:00 fourteen-days");
   assert.equal(pick([task("long", "2026-10-14", { duration: "40 min" })]), "12:15 long");
   assert.equal(pick([
     task("waiting", "2026-10-14", { state: "waiting" }), task("tomorrow", "2026-10-15"),
