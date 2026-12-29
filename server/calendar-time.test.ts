@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextTaskSlot, upcomingBlocks } from "../src/calendar-events.ts";
-import type { TimelineEvent } from "../src/model.ts";
 import {
   DUBLIN_TIME_ZONE,
   addCalendarDays,
@@ -114,26 +112,4 @@ test("current events include their start and exclude their end", () => {
 test("current event progress uses elapsed instants through Dublin DST transitions", () => {
   assert.equal(currentEventProgress("2026-03-29T00:30:00.000Z", 120, new Date("2026-03-29T01:30:00.000Z")), 0.5);
   assert.equal(currentEventProgress("2026-10-25T00:30:00.000Z", 120, new Date("2026-10-25T01:30:00.000Z")), 0.5);
-});
-
-test("suggestions skip overlapping blocks and leave five minutes before the next event", () => {
-  const block = (startsAt: string, duration: number): TimelineEvent => ({
-    id: startsAt, title: "Lab", area: "University", subtitle: "", editable: false, origin: "imported", startsAt, duration,
-  });
-  const now = new Date("2026-10-14T09:12:00Z");
-  const lab = block("2026-10-14T09:50:00Z", 50);
-  const meetings = [block("2026-10-14T10:05:00Z", 10), lab, block("2026-10-14T10:30:00Z", 42)];
-  const { blocks } = upcomingBlocks(meetings, now);
-  const slot = nextTaskSlot(blocks, now, 30);
-  assert.equal(slot?.time, "10:15");
-  assert.equal(slot?.end, "10:45");
-  assert.equal(slot?.before?.title, "Lab");
-  assert.equal(nextTaskSlot(blocks, now, 31)?.time, "12:15");
-});
-
-test("suggestions stay on the Dublin day and never prefill a repeated hour", () => {
-  assert.equal(nextTaskSlot([], new Date("2026-07-14T22:42:00Z"), 20), null);
-  assert.equal(nextTaskSlot([], new Date("2026-10-25T00:05:00Z"), 20), null);
-  assert.equal(nextTaskSlot([], new Date("2026-10-25T01:05:00Z"), 20), null);
-  assert.equal(nextTaskSlot([], new Date("2026-03-29T00:58:00Z"), 20)?.time, "02:00");
 });

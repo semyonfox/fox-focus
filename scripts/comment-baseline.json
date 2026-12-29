@@ -85,7 +85,7 @@
   "src/agent-questions-view.tsx": 1,
   "src/agent-questions.ts": 3,
   "src/api-connections.tsx": 1,
-  "src/calendar-events.ts": 4,
+  "src/calendar-events.ts": 3,
   "src/calendar-layout.ts": 3,
   "src/calendar-time.ts": 5,
   "src/calendar.css": 1,
