@@ -32,11 +32,11 @@ export type OnlineMaintenanceResult = {
 const DAY_MS = 86_400_000;
 const utcInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
+// other rows stay because their mutation keys are how a repeated request is recognised
+// the + stops SQLite looking up every row through the entity index
 export const prunableChangeWhere = `at < ?
-  AND seq < (
-    SELECT MAX(seq) FROM changes AS newest
-    WHERE newest.entity_kind = changes.entity_kind AND newest.entity_id = changes.entity_id
-  )`;
+  AND +entity_kind = 'task' AND actor = 'provider' AND operation = 'upsert'
+  AND seq NOT IN (SELECT MAX(seq) FROM changes GROUP BY entity_kind, entity_id)`;
 
 export const prunableChangeSelect = `SELECT seq, actor, mutation_key, mutation_hash, entity_kind, entity_id, entity_version, operation, snapshot_json, details_json, at
 FROM changes

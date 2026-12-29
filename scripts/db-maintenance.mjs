@@ -12,6 +12,7 @@ const usage = `Usage:
   node scripts/db-maintenance.mjs --inspect <db>
   node scripts/db-maintenance.mjs --archive-changes-before <iso> --archive-out <file.jsonl.gz> [--apply] <db>
 
+Only task copies saved by a provider sync are pruned, and the newest change of every task stays.
 --apply deletes pruned changes from that database file. Pass a copy, not a live Fox Focus database.
 The archive is written and its SHA-256 and row count are checked before any row is deleted.`;
 
