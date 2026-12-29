@@ -1,106 +1,13 @@
+@import "./tokens.css";
+
 :root {
-  --text-caption: 0.75rem;
-  --text-body: 0.875rem;
-  --text-heading: 1.0625rem;
-  --control-line: #737373;
-  --page: #171717;
-  --page-glow: rgba(255, 255, 255, 0.035);
-  --panel: #1d1d1d;
-  --panel-solid: #1f1f1f;
-  --panel-muted: #292929;
-  --line: rgba(255, 255, 255, 0.09);
-  --line-soft: rgba(255, 255, 255, 0.055);
-  --text: #ececec;
-  --text-strong: #fafafa;
-  --muted: #b0b0b0;
-  --muted-light: #a3a3a3;
-  --header: #232323;
-  --header-text: #f0f0f0;
-  --header-muted: rgba(240, 240, 240, 0.78);
-  --focus: rgba(235, 234, 226, 0.52);
-  --accent: #dedede;
-  --accent-hover: #f3f3f3;
-  --accent-soft: #303030;
-  --stone-soft: #2c2c2c;
-  --stone-text: #c9c9c9;
-  --blue-soft: #282b31;
-  --blue-text: #b9c2d0;
-  --amber-soft: #342d22;
-  --amber-text: #d8b477;
-  --now: #ff747c;
-  --now-soft: rgba(255, 78, 91, 0.11);
-  --shadow: rgba(0, 0, 0, 0.34);
   color: var(--text);
   background: var(--page);
-  color-scheme: dark;
   font-family: "Instrument Sans Variable", "Avenir Next", "Segoe UI", sans-serif;
   font-synthesis: none;
   font-optical-sizing: auto;
   text-rendering: optimizeLegibility;
   line-height: 1.5;
-}
-
-:root[data-theme="light"] {
-  --page: #edf1f5;
-  --page-glow: rgba(255, 255, 255, 0.74);
-  --panel: rgba(255, 255, 255, 0.92);
-  --panel-solid: #ffffff;
-  --panel-muted: #f4f6f8;
-  --line: rgba(31, 47, 63, 0.18);
-  --line-soft: rgba(31, 47, 63, 0.1);
-  --text: #182534;
-  --text-strong: #101c29;
-  --muted: #526477;
-  --muted-light: #596b7d;
-  --control-line: #8190a0;
-  --header: #ffffff;
-  --header-text: #182534;
-  --header-muted: rgba(24, 37, 52, 0.8);
-  --focus: #1769b0;
-  --accent: #315f91;
-  --accent-hover: #244c78;
-  --accent-soft: #e5edf6;
-  --stone-soft: #edf0f3;
-  --stone-text: #435467;
-  --blue-soft: #e5edf8;
-  --blue-text: #24558c;
-  --amber-soft: #fff1d8;
-  --amber-text: #805800;
-  --now: #c92f3d;
-  --now-soft: rgba(201, 47, 61, 0.09);
-  --shadow: rgba(18, 35, 51, 0.14);
-  color-scheme: light;
-}
-
-:root[data-theme="black"] {
-  --page: #090909;
-  --page-glow: rgba(255, 255, 255, 0.022);
-  --panel: #141414;
-  --panel-solid: #171717;
-  --panel-muted: #212121;
-  --line: rgba(255, 255, 255, 0.085);
-  --line-soft: rgba(255, 255, 255, 0.05);
-  --text: #efefef;
-  --text-strong: #ffffff;
-  --muted: #b0b0b0;
-  --muted-light: #a3a3a3;
-  --header: #161616;
-  --header-text: #f2f2f2;
-  --header-muted: rgba(240, 240, 240, 0.78);
-  --focus: rgba(242, 241, 233, 0.54);
-  --accent: #d7d7d7;
-  --accent-hover: #f2f2f2;
-  --accent-soft: #292929;
-  --stone-soft: #252525;
-  --stone-text: #c7c7c7;
-  --blue-soft: #22252c;
-  --blue-text: #b7bfce;
-  --amber-soft: #30291f;
-  --amber-text: #d6b176;
-  --now: #ff747c;
-  --now-soft: rgba(255, 78, 91, 0.12);
-  --shadow: rgba(0, 0, 0, 0.48);
-  color-scheme: dark;
 }
 
 * {
@@ -318,23 +225,23 @@ p {
 }
 
 .area-dot--university {
-  background: #8192bd;
+  background: var(--area-university);
 }
 
 .area-dot--work {
-  background: #b87862;
+  background: var(--area-work);
 }
 
 .area-dot--personal {
-  background: #cf936d;
+  background: var(--area-personal);
 }
 
 .area-dot--health {
-  background: #c6a461;
+  background: var(--area-health);
 }
 
 .area-dot--admin {
-  background: #aa8bbb;
+  background: var(--area-admin);
 }
 
 :root[data-theme="light"] .page-primary-action,
@@ -375,23 +282,23 @@ p {
 }
 
 .task-check--university {
-  color: #8192bd;
+  color: var(--area-university);
 }
 
 .task-check--work {
-  color: #b87862;
+  color: var(--area-work);
 }
 
 .task-check--personal {
-  color: #cf936d;
+  color: var(--area-personal);
 }
 
 .task-check--health {
-  color: #c6a461;
+  color: var(--area-health);
 }
 
 .task-check--admin {
-  color: #aa8bbb;
+  color: var(--area-admin);
 }
 
 .task-check:hover:not(:disabled) {
@@ -675,11 +582,7 @@ textarea:focus-visible {
 .danger-button {
   border-color: rgba(193, 83, 66, 0.22);
   background: rgba(193, 83, 66, 0.1);
-  color: #b65e4d;
-}
-
-:root[data-theme="black"] .danger-button {
-  color: #e59a8d;
+  color: var(--danger);
 }
 
 .calendar-event-mark {
@@ -690,23 +593,23 @@ textarea:focus-visible {
 }
 
 .calendar-event-mark--university {
-  background: #8192bd;
+  background: var(--area-university);
 }
 
 .calendar-event-mark--work {
-  background: #b87862;
+  background: var(--area-work);
 }
 
 .calendar-event-mark--personal {
-  background: #cf936d;
+  background: var(--area-personal);
 }
 
 .calendar-event-mark--health {
-  background: #c6a461;
+  background: var(--area-health);
 }
 
 .calendar-event-mark--admin {
-  background: #aa8bbb;
+  background: var(--area-admin);
 }
 
 .inbox-list-item strong {

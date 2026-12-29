@@ -1,11 +1,12 @@
 import { eventStartInstant } from "./calendar-events.ts";
-import { dublinDateKey, dublinDateTimeToInstant, dublinTimeValue } from "./calendar-time.ts";
+import { addCalendarDays, dublinDateKey, dublinDateTimeToInstant, dublinTimeValue } from "./calendar-time.ts";
 import type { HermesFeed } from "./hermes-model.ts";
 import { taskDueDate, type Task, type TimelineEvent } from "./model.ts";
 import type { OverviewState } from "./overview.ts";
 import { parseDuration } from "./workspace-format.ts";
 
 const step = 5 * 60_000;
+const maxDaysOverdue = 14;
 
 // a calendar that did not load or refresh cannot say when a task fits
 export function scheduleIsKnown({ overview, failed }: OverviewState, hermes: { feed: HermesFeed | null; failed: boolean }): boolean {
@@ -18,7 +19,7 @@ function needsTimeToday(task: Task, today: string): boolean {
   if (task.completed || task.state === "waiting") return false;
   if (task.scheduledDate && task.scheduledDate >= today) return task.scheduledDate === today && !task.scheduledTime;
   const due = taskDueDate(task, today);
-  return due !== null && due <= today;
+  return due !== null && due <= today && due >= addCalendarDays(today, -maxDaysOverdue);
 }
 
 // takes tasks in the order the page shows them, and only offers times between 08:00 and 22:00 in Dublin
