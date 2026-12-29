@@ -34,6 +34,49 @@
   line-height: 1.45;
 }
 
+.today-heading > div {
+  max-width: 100%;
+}
+
+.today-heading .today-suggestion:last-child {
+  display: flex;
+  gap: 6px;
+  max-width: none;
+  white-space: nowrap;
+}
+
+.today-suggestion b,
+.today-suggestion button {
+  flex: none;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.today-suggestion b {
+  font-variant-numeric: tabular-nums;
+}
+
+.today-suggestion strong {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+
+/* the padding gives a finger room, the margin keeps the line as tall as the sentence it replaces */
+.today-suggestion button {
+  margin-block: -12px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.today-suggestion button:hover {
+  text-decoration: underline;
+}
+
 .workspace-heading .page-primary-action {
   flex: 0 0 auto;
 }

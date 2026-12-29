@@ -13,7 +13,6 @@ import {
   Link2,
   ListTodo,
   MessageSquare,
-  Newspaper,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -63,7 +62,10 @@ import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
 import { ImportedTaskRow } from "./imported-task-row.tsx";
 import { openQuestions } from "./agent-questions.ts";
+import { TodayBriefing } from "./today-briefing.tsx";
+import { TodayHeading } from "./today-heading.tsx";
 import { TodayInboxCard } from "./today-inbox-card.tsx";
+import { scheduleIsKnown, suggestTask } from "./today-suggestion.ts";
 import {
   answerJob,
   approveEmailSend,
@@ -183,7 +185,6 @@ import {
   inboxSourceLabel,
   isRoutineMirror,
   latestSendActions,
-  relativeTime,
   threadTitleFrom,
   type WorkThread,
 } from "./work-threads.ts";
@@ -1187,8 +1188,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const shownTaskCount = shownLocalTasks.length + shownHermesTasks.length + shownImportedTasks.length;
   const todayBriefing = (workRows?.briefings ?? []).find((briefing) =>
     briefing.day === todayDate && Date.parse(briefing.expiresAt) > Date.now()) ?? null;
-  const briefingNewsCount = todayBriefing?.entries.filter((entry) => entry.kind === "news").length ?? 0;
-  const briefingEventCount = todayBriefing?.entries.filter((entry) => entry.kind === "event").length ?? 0;
   const todayEvents = sortedEvents.filter((event) => eventOccursOnDate(event, todayDate, todayDate));
   const currentEvents = todayEvents.filter(isCurrentCalendarEvent);
   const currentEvent = currentEvents[0];
@@ -1495,6 +1494,13 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     setModalError("");
     setShowTaskDetails(Boolean(task || inboxRow));
     setModal({ kind: "task", taskId: task?.id, inboxId: inboxRow?.id });
+  }
+
+  // only fills in the editor, saving it is still a separate press
+  function reviewSuggestion(task: Task, time: string) {
+    openTaskComposer(task);
+    setTaskPlannedInstant(null);
+    setTaskDraft(current => ({ ...current, state: "scheduled", scheduledDate: todayDate, scheduledTime: time }));
   }
 
   function openBriefingTask(entry: BriefingEntry, withReminder: boolean) {
@@ -2594,43 +2600,20 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   function renderTodayView() {
     const openReviewItems = inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").slice(0, 2);
+    const plannable = attentionTasks.filter(task => {
+      const state = latestActionByTask.get(task.id)?.state;
+      return !initial || isProviderTaskRow(taskRowById.get(task.id)) && !taskRowById.get(task.id)?.unavailableAt &&
+        !busyTaskIds.has(task.id) && state !== "queued" && state !== "running";
+    });
+    const suggestion = !initial || !taskRowsError && scheduleIsKnown(dailyIntegrations, hermes)
+      ? suggestTask(plannable, todayEvents.filter(event => !taskById.get(event.taskId ?? "")?.completed), now) : null;
 
     return <section className="workspace-page" aria-labelledby="today-heading">
-      <header className="workspace-heading today-heading">
-        <div>
-          <p className="eyebrow">{formatDublinDateKey(todayDate, { weekday: "long", day: "numeric", month: "long" })}</p>
-          <h1 id="today-heading">Today</h1>
-          <p>A short view of what needs your attention now.</p>
-        </div>
-      </header>
+      <TodayHeading date={todayDate} suggestion={suggestion} onReview={reviewSuggestion} />
 
       {initial && hermes.failed ? <p className="workspace-alert"><Bot size={14} /> Hermes could not refresh. Your Fox Focus tasks are still available.</p> : null}
 
-      {todayBriefing ? <article className={`pane today-briefing${briefingOpen ? " today-briefing--open" : ""}`}>
-        <button className="today-briefing-toggle" type="button" aria-expanded={briefingOpen} onClick={() => setBriefingOpen((open) => !open)}>
-          <span className="today-briefing-title"><Newspaper size={14} /><strong>Briefing</strong><small>{relativeTime(todayBriefing.updatedAt)}</small></span>
-          <span className="today-briefing-counts">{[
-            briefingNewsCount ? `${briefingNewsCount} news` : "",
-            briefingEventCount ? `${briefingEventCount} event${briefingEventCount === 1 ? "" : "s"}` : "",
-          ].filter(Boolean).join(" · ")}</span>
-          <ChevronDown size={14} />
-        </button>
-        {briefingOpen ? <div className="today-briefing-entries">
-          {todayBriefing.entries.map((entry, index) => <article className="today-briefing-entry" key={`${entry.kind}:${entry.title}:${index}`}>
-            <i className={`inbox-thread-dot inbox-thread-dot--${entry.kind === "event" ? "working" : "settled"}`} />
-            <div className="today-briefing-copy">
-              <header><span>{entry.kind}</span>{entry.startsAt ? <time dateTime={entry.startsAt}>{formatDublinInstant(entry.startsAt)}</time> : null}</header>
-              <strong>{entry.url ? <a href={entry.url} target="_blank" rel="noreferrer">{entry.title}</a> : entry.title}</strong>
-              {entry.summary ? <p>{entry.summary}</p> : null}
-            </div>
-            <div className="today-briefing-actions">
-              <button type="button" onClick={() => openBriefingTask(entry, false)}><ListTodo size={12} /> Save as task</button>
-              <button type="button" onClick={() => openBriefingTask(entry, true)}><Bell size={12} /> Remind me</button>
-            </div>
-          </article>)}
-          {!todayBriefing.entries.length ? <p className="empty-line">No briefing items.</p> : null}
-        </div> : null}
-      </article> : null}
+      {todayBriefing ? <TodayBriefing briefing={todayBriefing} open={briefingOpen} onToggle={() => setBriefingOpen(open => !open)} onTask={openBriefingTask} /> : null}
 
       <div className="today-grid">
         <div className="today-column">

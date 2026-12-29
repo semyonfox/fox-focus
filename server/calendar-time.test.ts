@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Task, TimelineEvent } from "../src/model.ts";
+import { suggestTask } from "../src/today-suggestion.ts";
 import {
   DUBLIN_TIME_ZONE,
   addCalendarDays,
@@ -112,4 +114,30 @@ test("current events include their start and exclude their end", () => {
 test("current event progress uses elapsed instants through Dublin DST transitions", () => {
   assert.equal(currentEventProgress("2026-03-29T00:30:00.000Z", 120, new Date("2026-03-29T01:30:00.000Z")), 0.5);
   assert.equal(currentEventProgress("2026-10-25T00:30:00.000Z", 120, new Date("2026-10-25T01:30:00.000Z")), 0.5);
+});
+
+test("Today only suggests a task that needs time today, in the first gap it fits", () => {
+  const now = new Date("2026-10-14T09:12:00Z");
+  const task = (id: string, dueOn: string, more: Partial<Task> = {}): Task => ({
+    id, title: id, area: "University", due: "No deadline", dueOn, priority: "medium", duration: "30 min",
+    state: "up-next", completed: false, origin: "manual", scheduledTime: null, ...more,
+  });
+  const block = (startsAt: string, duration: number): TimelineEvent => ({
+    id: startsAt, title: "Lab", area: "University", subtitle: "", editable: false, origin: "imported", startsAt, duration,
+  });
+  const lab = [block("2026-10-14T10:30:00Z", 42), block("2026-10-14T09:45:00Z", 60)];
+  const pick = (tasks: Task[], events = lab, at = now) => {
+    const found = suggestTask(tasks, events, at);
+    return found && `${found.time} ${found.task.id}`;
+  };
+  assert.equal(pick([task("late", "2026-10-01"), task("today", "2026-10-14")]), "10:15 late");
+  assert.equal(pick([task("long", "2026-10-14", { duration: "40 min" })]), "12:15 long");
+  assert.equal(pick([
+    task("waiting", "2026-10-14", { state: "waiting" }), task("tomorrow", "2026-10-15"),
+    task("timed", "2026-10-14", { scheduledDate: "2026-10-14", scheduledTime: "15:00" }),
+    task("moved", "2026-10-14", { scheduledDate: "2026-10-16" }),
+  ]), null);
+  assert.equal(pick([task("today", "2026-10-14")], [block("2026-10-14T07:00:00Z", 14 * 60)]), null);
+  assert.equal(pick([task("early", "2026-10-14")], [], new Date("2026-10-14T00:20:00Z")), "08:00 early");
+  assert.equal(pick([task("night", "2026-10-14")], [], new Date("2026-10-14T20:40:00Z")), null);
 });
