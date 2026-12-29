@@ -212,10 +212,6 @@
   --line-soft: light-dark(rgb(28 54 51 / 10%), rgb(204 236 228 / 10%));
 }
 
-.control-room:has(.today-page) {
-  max-width: 1248px;
-}
-
 .today-page {
   --text-caption: 0.8125rem;
   --text-body: 0.9375rem;

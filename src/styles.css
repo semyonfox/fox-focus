@@ -110,6 +110,7 @@
 html {
   min-width: 320px;
   background: var(--page);
+  scrollbar-gutter: stable;
 }
 
 body {
