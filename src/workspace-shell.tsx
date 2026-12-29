@@ -1,5 +1,6 @@
 import { RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { swipeToClose } from "./swipe-to-close";
 
 export function PaneHeader({ eyebrow, title, action }: { eyebrow: string; title: string; action?: ReactNode }) {
   return (
@@ -42,6 +43,14 @@ export function DialogFrame({
   children: ReactNode;
   className?: string;
 }) {
+  const sheet = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
+  useEffect(() => {
+    if (!sheet.current) return;
+    return swipeToClose(sheet.current, ".sheet-handle, .editor-heading", () => close.current());
+  }, []);
+
   return (
     <div
       className="overlay"
@@ -50,7 +59,8 @@ export function DialogFrame({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section className={`editor-dialog ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <section ref={sheet} className={`editor-dialog ${className}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+        <div className="sheet-handle" aria-hidden="true" />
         {children}
       </section>
     </div>

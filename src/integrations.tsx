@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnonymousUsage } from './anonymous-usage.tsx';
 import { connectionSections } from './connection-sections.ts';
 import { ApiConnections } from './api-connections.tsx';
+import { DialogFrame } from './workspace-shell.tsx';
 import {
   areaForList,
   listAreaKey,
@@ -437,8 +438,7 @@ export function IntegrationsDrawer({
   const selectedLinkTarget = linkTargetId ? nativeTasks.find(task => task.id === linkTargetId) : undefined;
 
   return (
-    <div className="overlay" role="presentation" onMouseDown={(event) => { if (!approvingAdoption && event.target === event.currentTarget) onClose(); }}>
-      <section className="editor-dialog editor-dialog--drawer integrations-drawer" role="dialog" aria-modal="true" aria-label="Calendar and task connections">
+    <DialogFrame title="Calendar and task connections" onClose={() => { if (!approvingAdoption) onClose(); }} className="editor-dialog--drawer integrations-drawer">
         <div className="editor-heading">
           <div className="composer-icon"><Link2 size={17} /></div>
           <div><p className="eyebrow">Connections</p><h2>Calendars &amp; tasks</h2></div>
@@ -578,7 +578,6 @@ export function IntegrationsDrawer({
           </div>
         </div>
         <div className="editor-footer"><span>Legacy adoption remains available until the approved task migration is run. Calendar imports stay source-owned.</span><button className="secondary-action" type="button" disabled={approvingAdoption} onClick={onClose}>Close</button></div>
-      </section>
-    </div>
+    </DialogFrame>
   );
 }

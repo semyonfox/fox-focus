@@ -111,6 +111,7 @@
   "src/row-client.ts": 3,
   "src/row-model.ts": 6,
   "src/styles.css": 2,
+  "src/swipe-to-close.ts": 3,
   "src/task-boards.ts": 1,
   "src/task-command-status.ts": 3,
   "src/task-projection.ts": 2,
