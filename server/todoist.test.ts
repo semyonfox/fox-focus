@@ -134,6 +134,10 @@ test('Todoist tasks become native rows with a plan, a failed refresh keeps them 
     assert.deepEqual(todoistRows(store).map(row => [row[1], row[4]]), [['1', true], ['2', false], ['3', true]]);
     assert.deepEqual(service.records().map(record => record.externalId), ['2']);
 
+    pages = snapshotPages([task('1'), task('2')]);
+    assert.equal((await service.sync()).outcome, 'synced');
+    assert.deepEqual(todoistRows(store).map(row => [row[1], row[4]]), [['1', false], ['2', false], ['3', true]]);
+
     pages = snapshotPages([task('9')], 'user-2');
     await service.sync();
     assert.deepEqual(todoistRows(store).filter(row => !row[4]).map(row => [row[0], row[1]]), [['user-2', '9']]);
