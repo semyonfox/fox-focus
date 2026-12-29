@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { filterCalendarContextByDateRange, sortTodayCalendarContext, todayLinearIssues, type ImportedRecord } from "../src/integration-model.ts";
+import { filterCalendarContextByDateRange, isOverview, sortTodayCalendarContext, todayLinearIssues, type ImportedRecord } from "../src/integration-model.ts";
 import { openStore } from "./store.ts";
 
 test("a date-only start wins, an invalid date does not, and equal instants sort by title", () => {
@@ -49,7 +49,7 @@ test("today's Linear list keeps started work, dated open work, and urgent items 
   assert.deepEqual(issues.map(item => item.title), ["Overdue", "Urgent", "Low", "Started", "No due"]);
 });
 
-test("the context calendar includes events already under way and drops ones that ended before the range", () => {
+test("the context calendar includes events already under way, drops ones that ended, and the browser accepts them all", () => {
   const store = openStore(":memory:");
   const event = (title: string, span: { startsOn?: string; endsOn?: string; startsAt?: string; endsAt?: string }) => ({
     provider: "google" as const, kind: "calendar_event" as const, accountId: "a", containerId: "c", containerName: "Cal", externalId: title, title,
@@ -70,5 +70,6 @@ test("the context calendar includes events already under way and drops ones that
       coverageFrom: null, coverageTo: null, fetchedAt: "2026-07-09T20:00:00.000Z",
     });
     assert.deepEqual(store.readContext("2026-07-10", "2026-07-10").calendar.map(item => item.title), ["Trip", "Night shift"]);
+    assert.ok(isOverview({ providers: [], records: store.listProviderRecords(10).map(record => ({ ...record, adoptedTaskId: null })) }));
   } finally { store.close(); }
 });

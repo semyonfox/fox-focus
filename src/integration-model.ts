@@ -148,12 +148,12 @@ export type ImportedRecord = {
   dueOn: string | null;
   allDay: boolean;
   adoptedTaskId: string | null;
+  sourceUrl?: string | null;
   // Todoist and Linear only. For Linear the section is the workflow state
   sectionName?: string | null;
   priority?: number;
   labels?: string[];
   dueTime?: string | null;
-  sourceUrl?: string;
 };
 
 export type Overview = { providers: ProviderStatus[]; records: ImportedRecord[] };
@@ -199,7 +199,7 @@ function isImportedRecord(value: unknown): value is ImportedRecord {
     (value.priority === undefined || (typeof value.priority === 'number' && Number.isInteger(value.priority) && value.priority >= 1 && value.priority <= 4)) &&
     (value.labels === undefined || (Array.isArray(value.labels) && value.labels.every(label => typeof label === 'string'))) &&
     (value.dueTime === undefined || value.dueTime === null || isTimeValue(value.dueTime)) &&
-    (value.sourceUrl === undefined || (typeof value.sourceUrl === 'string' && value.sourceUrl.startsWith('https://linear.app/')));
+    (value.sourceUrl === undefined || value.sourceUrl === null || (typeof value.sourceUrl === 'string' && value.sourceUrl.startsWith('https://')));
 }
 
 export function todayLinearIssues(records: readonly ImportedRecord[], today: string): ImportedRecord[] {
