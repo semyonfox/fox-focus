@@ -7,6 +7,10 @@ export function isProviderTaskRow(row: TaskRow | null | undefined): row is Provi
   return row?.binding.kind === "google" || row?.binding.kind === "todoist";
 }
 
+export function taskOwnerName(row: TaskRow | null | undefined): "Todoist" | "Google Tasks" {
+  return row?.binding.kind === "todoist" ? "Todoist" : "Google Tasks";
+}
+
 export function actionSource(action: Pick<ActionRow, "payload">): "Todoist" | "Google" {
   return (action.payload.kind === "task-status" || action.payload.kind === "task-create") && action.payload.provider === "todoist" ? "Todoist" : "Google";
 }
