@@ -162,10 +162,6 @@ button[aria-busy="true"] {
   color: var(--muted);
 }
 
-.danger-button {
-  color: #9b4031;
-}
-
 @media (max-width: 980px) {
   .workspace-nav {
     justify-content: space-between;
