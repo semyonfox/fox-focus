@@ -48,3 +48,45 @@ export function eventOccursOnDate(event: TimelineEvent, date: string, legacyDate
   const endTime = startTime + event.duration * 60_000;
   return startTime < Date.parse(bounds.end) && endTime > Date.parse(bounds.start);
 }
+
+export type TimedBlock = { event: TimelineEvent; start: number; end: number };
+
+export function upcomingBlocks(events: readonly TimelineEvent[], now: Date) {
+  const today = dublinDateKey(now);
+  const blocks: TimedBlock[] = [];
+  let uncertain = false;
+  for (const event of events) {
+    const instant = eventStartInstant(event, today);
+    if (!instant) {
+      // a legacy time in the repeated hour cannot safely be treated as free
+      uncertain = true;
+      continue;
+    }
+    const start = Date.parse(instant);
+    const end = start + event.duration * 60_000;
+    if (end > now.getTime()) blocks.push({ event, start, end });
+  }
+  return { blocks: blocks.sort((a, b) => a.start - b.start), uncertain };
+}
+
+export function nextTaskSlot(blocks: readonly TimedBlock[], now: Date, minutes: number) {
+  const today = dublinDateKey(now);
+  const bounds = dublinDayBounds(today);
+  if (!bounds || !Number.isSafeInteger(minutes) || minutes < 1) return null;
+  const step = 5 * 60_000;
+  let start = (Math.floor(now.getTime() / step) + 1) * step;
+  const duration = minutes * 60_000;
+  let before: TimelineEvent | undefined;
+  for (const block of blocks) {
+    if (block.end <= start) continue;
+    if (start + duration + step <= block.start) {
+      before = block.event;
+      break;
+    }
+    start = Math.ceil(block.end / step) * step;
+  }
+  if (start + duration > Date.parse(bounds.end)) return null;
+  const time = dublinTimeValue(new Date(start));
+  if (dublinDateTimeToInstant(today, time) !== new Date(start).toISOString()) return null;
+  return { start, time, end: dublinTimeValue(new Date(start + duration)), before };
+}

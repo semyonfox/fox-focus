@@ -13,7 +13,6 @@ import {
   Link2,
   ListTodo,
   MessageSquare,
-  Newspaper,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -44,10 +43,9 @@ import { WorkspaceHeader } from "./workspace-header.tsx";
 import {
   compareCalendarEvents,
   eventDateKey,
-  eventIsCurrentAt,
   eventOccursOnDate,
-  eventStartInstant,
   eventTimeValue,
+  upcomingBlocks,
 } from "./calendar-events.ts";
 import type { CalendarEntry } from "./calendar-layout.ts";
 import {
@@ -63,6 +61,7 @@ import { hermesLabels, useHermesFeed } from "./hermes-feed.tsx";
 import { deduplicatedProviderIdentity, type HermesTask, type HermesTaskAnnotationInput } from "./hermes-model.ts";
 import { ImportedTaskRow } from "./imported-task-row.tsx";
 import { openQuestions } from "./agent-questions.ts";
+import { TodayAgenda, TodayBriefing, TodayPlan } from "./today.tsx";
 import { TodayInboxCard } from "./today-inbox-card.tsx";
 import {
   answerJob,
@@ -183,7 +182,6 @@ import {
   inboxSourceLabel,
   isRoutineMirror,
   latestSendActions,
-  relativeTime,
   threadTitleFrom,
   type WorkThread,
 } from "./work-threads.ts";
@@ -263,7 +261,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const [taskSort, setTaskSort] = useState<TaskSort>("due");
   const [selectedDate, setSelectedDate] = useState(() => dublinDateKey(new Date()));
   const [showTaskDetails, setShowTaskDetails] = useState(false);
-  const [briefingOpen, setBriefingOpen] = useState(false);
   const [showReminderTray, setShowReminderTray] = useState(false);
   const [activeReminderId, setActiveReminderId] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(() =>
@@ -950,8 +947,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
     ...importedCalendarEvents,
   ].sort((first, second) => compareCalendarEvents(first, second, todayDate)), [data.events, hermesPlannedEvents, importedCalendarEvents, rowPlannedEvents, rowTaskIds, staleRowEventIds, todayDate]);
   const eventById = useMemo(() => new Map(sortedEvents.map((event) => [event.id, event])), [sortedEvents]);
-  const isCurrentCalendarEvent = (event: TimelineEvent) =>
-    taskById.get(event.taskId ?? "")?.completed !== true && eventIsCurrentAt(event, now, todayDate);
   const inboxItems = useMemo<InboxItem[]>(() => {
     if (!initial || !workRows) return data.inboxItems;
     const metadata = new Map(data.inboxItems.map(item => [item.id, item]));
@@ -1187,16 +1182,6 @@ function App({ initial }: { initial?: ServerSnapshot }) {
   const shownTaskCount = shownLocalTasks.length + shownHermesTasks.length + shownImportedTasks.length;
   const todayBriefing = (workRows?.briefings ?? []).find((briefing) =>
     briefing.day === todayDate && Date.parse(briefing.expiresAt) > Date.now()) ?? null;
-  const briefingNewsCount = todayBriefing?.entries.filter((entry) => entry.kind === "news").length ?? 0;
-  const briefingEventCount = todayBriefing?.entries.filter((entry) => entry.kind === "event").length ?? 0;
-  const todayEvents = sortedEvents.filter((event) => eventOccursOnDate(event, todayDate, todayDate));
-  const currentEvents = todayEvents.filter(isCurrentCalendarEvent);
-  const currentEvent = currentEvents[0];
-  const nextEvents = todayEvents.filter((event) => {
-    const start = eventStartInstant(event, todayDate);
-    return start !== null && Date.parse(start) > now.getTime();
-  });
-  const todayFocusEvents = [...currentEvents, ...nextEvents].slice(0, 3);
   const attentionTasks = useMemo(() => {
     const priorityOrder: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
     const attentionDueOrder: Record<string, number> = { Today: 0, Tomorrow: 1, Friday: 2, Waiting: 4, "No deadline": 5 };
@@ -2594,79 +2579,75 @@ function App({ initial }: { initial?: ServerSnapshot }) {
 
   function renderTodayView() {
     const openReviewItems = inboxItems.filter(item => item.status !== "handled" && inboxLane(item) === "review").slice(0, 2);
+    const { blocks, uncertain } = upcomingBlocks(sortedEvents.filter(event =>
+      taskById.get(event.taskId ?? "")?.completed !== true && eventOccursOnDate(event, todayDate, todayDate)), now);
+    const missingEnd = dailyIntegrations.overview?.records.some(record => record.kind === "calendar_event" &&
+      !record.allDay && record.status !== "cancelled" && record.startsAt &&
+      dublinDateKey(new Date(record.startsAt)) === todayDate &&
+      (!record.endsAt || Date.parse(record.endsAt) <= Date.parse(record.startsAt)));
+    const tasksLoading = Boolean(initial && !taskRows && !taskRowsError);
+    const scheduleLoading = Boolean(initial && (!integrations.overview || !hermes.feed || tasksLoading));
+    const scheduleFailed = uncertain || Boolean(missingEnd) || integrations.failed || hermes.failed || hermes.feed?.state === "stale" ||
+      dailyIntegrations.overview?.providers.some(status => (status.provider === "google" || status.provider === "microsoft") &&
+        (status.sync.state === "failed" || status.connection?.state === "needs_reconnect")) === true;
+    const plannable = attentionTasks.filter(task => {
+      if (!initial) return true;
+      const row = taskRowById.get(task.id);
+      const action = latestActionByTask.get(task.id);
+      return isProviderTaskRow(row) && row.observed?.status === "open" && !row.unavailableAt &&
+        taskPlanById.has(task.id) && !busyTaskIds.has(task.id) &&
+        (!action || action.state === "succeeded" || action.state === "cancelled" || action.state === "superseded");
+    });
+    const retryRows = () => setRowsRetry(value => value + 1);
+    const openTasks = () => { resetTaskFilters(); openWorkspaceView("tasks"); };
+    const openCalendar = () => { setSelectedDate(todayDate); setSelectedEventId(null); openWorkspaceView("agenda"); };
 
-    return <section className="workspace-page" aria-labelledby="today-heading">
-      <header className="workspace-heading today-heading">
-        <div>
-          <p className="eyebrow">{formatDublinDateKey(todayDate, { weekday: "long", day: "numeric", month: "long" })}</p>
-          <h1 id="today-heading">Today</h1>
-          <p>A short view of what needs your attention now.</p>
-        </div>
+    return <section className="workspace-page today-page" aria-labelledby="today-heading">
+      <header className="today-heading">
+        <h1 id="today-heading">Today</h1>
+        <p>{formatDublinDateKey(todayDate, { weekday: "long", day: "numeric", month: "long" })}</p>
+        <time dateTime={now.toISOString()}><Clock3 size={15} /> {dublinTimeValue(now)} Dublin</time>
       </header>
 
-      {initial && hermes.failed ? <p className="workspace-alert"><Bot size={14} /> Hermes could not refresh. Your Fox Focus tasks are still available.</p> : null}
-
-      {todayBriefing ? <article className={`pane today-briefing${briefingOpen ? " today-briefing--open" : ""}`}>
-        <button className="today-briefing-toggle" type="button" aria-expanded={briefingOpen} onClick={() => setBriefingOpen((open) => !open)}>
-          <span className="today-briefing-title"><Newspaper size={14} /><strong>Briefing</strong><small>{relativeTime(todayBriefing.updatedAt)}</small></span>
-          <span className="today-briefing-counts">{[
-            briefingNewsCount ? `${briefingNewsCount} news` : "",
-            briefingEventCount ? `${briefingEventCount} event${briefingEventCount === 1 ? "" : "s"}` : "",
-          ].filter(Boolean).join(" · ")}</span>
-          <ChevronDown size={14} />
-        </button>
-        {briefingOpen ? <div className="today-briefing-entries">
-          {todayBriefing.entries.map((entry, index) => <article className="today-briefing-entry" key={`${entry.kind}:${entry.title}:${index}`}>
-            <i className={`inbox-thread-dot inbox-thread-dot--${entry.kind === "event" ? "working" : "settled"}`} />
-            <div className="today-briefing-copy">
-              <header><span>{entry.kind}</span>{entry.startsAt ? <time dateTime={entry.startsAt}>{formatDublinInstant(entry.startsAt)}</time> : null}</header>
-              <strong>{entry.url ? <a href={entry.url} target="_blank" rel="noreferrer">{entry.title}</a> : entry.title}</strong>
-              {entry.summary ? <p>{entry.summary}</p> : null}
-            </div>
-            <div className="today-briefing-actions">
-              <button type="button" onClick={() => openBriefingTask(entry, false)}><ListTodo size={12} /> Save as task</button>
-              <button type="button" onClick={() => openBriefingTask(entry, true)}><Bell size={12} /> Remind me</button>
-            </div>
-          </article>)}
-          {!todayBriefing.entries.length ? <p className="empty-line">No briefing items.</p> : null}
-        </div> : null}
-      </article> : null}
+      <TodayPlan now={now} tasks={plannable} events={blocks}
+        loading={scheduleLoading} unavailable={scheduleFailed || taskRowsError}
+        onReview={(task, time) => {
+          openTaskComposer(task);
+          setTaskDraft(current => ({ ...current, state: "scheduled", scheduledDate: todayDate, scheduledTime: time }));
+        }}
+        onCalendar={openCalendar} onTasks={openTasks}
+        onRetry={() => {
+          if (taskRowsError) retryRows();
+          if (scheduleFailed) { void integrations.refresh(); hermes.refresh(); }
+        }} />
 
       <div className="today-grid">
-        <div className="today-column">
-        <article className="pane today-card">
-          <PaneHeader eyebrow="Calendar" title={currentEvent ? "Now and next" : "Next today"} action={<button className="pane-link" type="button" onClick={() => openWorkspaceView("agenda")}>Full calendar <ChevronRight size={12} /></button>} />
-          <div className="today-event-list">
-            {todayFocusEvents.map((event) => <button className={`today-event-row${isCurrentCalendarEvent(event) ? " today-event-row--now" : ""}`} type="button" key={event.id} onClick={() => openTodayEvent(event)}>
-              <time dateTime={event.startsAt ?? eventTimeValue(event)}><span>{isCurrentCalendarEvent(event) ? "Now" : event.id === nextEvents[0]?.id ? "Next" : "Then"}</span><strong>{eventDateKey(event, todayDate) === todayDate ? eventTimeValue(event) : "Continues"}</strong></time>
-              <i className={`calendar-event-mark calendar-event-mark--${areaClass(event.area)}`} />
-              <span><strong>{event.title}</strong><small>{event.subtitle || event.source}</small></span>
-              <ChevronRight size={14} />
-            </button>)}
-            {!todayFocusEvents.length ? <div className="today-empty"><CalendarDays size={17} /><span><strong>Nothing else on today</strong><small>Add a block only if it helps.</small></span></div> : null}
+        <section className="today-tasks">
+          <PaneHeader title="Tasks" action={<button type="button" className="pane-link" onClick={openTasks}>All tasks <ChevronRight size={14} /></button>} />
+          {taskRowsError ? <p className="today-read-error" role="alert">{taskRows ? "Tasks couldn’t refresh. Showing the last list." : "Tasks couldn’t load."} <button type="button" onClick={retryRows}>Retry</button></p> : null}
+          <div className="today-task-list">
+            {attentionTasks.map(task => renderTaskRow(task, true))}
+            {todayLinear.map(task => <ImportedTaskRow key={`linear:${task.externalId}`} task={task} area={importedTaskArea(data.listAreas, task)} today={todayDate} />)}
+            {!attentionCount && !taskRowsError ? <div className="today-empty"><CheckCircle2 size={18} /><span><strong>{tasksLoading ? "Loading tasks…" : "No open tasks"}</strong>{!tasksLoading ? <small>{initial ? "Add a task to your Todoist inbox when you’re ready." : "Add a sample task to try planning."}</small> : null}</span></div> : null}
           </div>
-        </article>
+          {!tasksLoading && (!taskRowsError || taskRows) ? <div className="today-task-summary">
+            <button type="button" onClick={() => { resetTaskFilters(); selectTaskFilter("due-today"); openWorkspaceView("tasks"); }}><b>{dueTodayCount}</b> due today</button>
+            <button type="button" onClick={() => { resetTaskFilters(); selectTaskFilter("open"); setTaskDueDay(tomorrowDate); openWorkspaceView("tasks"); }}><b>{dueTomorrowCount}</b> due tomorrow</button>
+            <button type="button" onClick={() => { resetTaskFilters(); selectTaskFilter("waiting"); openWorkspaceView("tasks"); }}><b>{waitingTaskCount}</b> waiting</button>
+          </div> : null}
+          {todayBriefing ? <TodayBriefing briefing={todayBriefing} onTask={openBriefingTask} /> : null}
+        </section>
 
-        <TodayInboxCard count={reviewCount} questions={waitingQuestions} items={openReviewItems} onOpenItem={openTodayInbox}
-          onOpen={() => { setInboxView("review"); setWorkControlsOpen(false); openWorkspaceView("review"); }} />
-        </div>
         <div className="today-column">
-        <article className="pane today-card">
-          <PaneHeader eyebrow="Attention" title={attentionCount ? `${attentionCount} task${attentionCount === 1 ? "" : "s"}` : "All clear"} action={<button className="pane-link" type="button" onClick={() => { resetTaskFilters(); openWorkspaceView("tasks"); }}>All tasks <ChevronRight size={12} /></button>} />
-          <div className="task-browser-list today-task-list">
-            {attentionTasks.map((task) => renderTaskRow(task, true))}
-            {todayLinear.map((task) => <ImportedTaskRow key={`linear:${task.externalId}`} task={task} area={importedTaskArea(data.listAreas, task)} today={todayDate} />)}
-            {!attentionCount ? <div className="today-empty"><CheckCircle2 size={17} /><span><strong>{initial && !taskRows ? taskRowsError ? "Tasks could not load" : "Loading tasks…" : "No open tasks"}</strong><small>{initial ? "Todoist owns tasks; Fox Focus keeps your plan." : "Add a sample task when something comes up."}</small></span></div> : null}
-          </div>
-        </article>
-
-        <div className="today-task-summary"><button type="button" onClick={() => { resetTaskFilters(); selectTaskFilter("due-today"); openWorkspaceView("tasks"); }}>{dueTodayCount} due today</button><button type="button" onClick={() => { resetTaskFilters(); selectTaskFilter("open"); setTaskDueDay(tomorrowDate); openWorkspaceView("tasks"); }}>{dueTomorrowCount} due tomorrow</button><button type="button" onClick={() => { resetTaskFilters(); selectTaskFilter("waiting"); openWorkspaceView("tasks"); }}>{waitingTaskCount} waiting</button></div>
+          <TodayAgenda now={now} events={blocks} loading={scheduleLoading} unavailable={scheduleFailed}
+            onOpen={openCalendar} onEvent={openTodayEvent} />
+          <TodayInboxCard count={reviewCount} questions={waitingQuestions} items={openReviewItems}
+            loading={Boolean(initial && !workRows)} failed={workRowsError} onRetry={retryRows} onOpenItem={openTodayInbox}
+            onOpen={() => { setInboxView("review"); setWorkControlsOpen(false); setWorkDetailOpen(false); openWorkspaceView("review"); }} />
         </div>
       </div>
-
-      <div className="today-tools" aria-label="Workspace tools">
-        <button type="button" onClick={() => setShowIntegrations(true)}><Link2 size={14} /><span>Sources</span></button>
-        <button type="button" onClick={() => setShowReminderTray(true)}><Bell size={14} /><span>Reminders</span>{reminderCount ? <b>{reminderCount}</b> : null}</button>
+      <div className="today-tools">
+        <button type="button" onClick={() => setShowIntegrations(true)}><Link2 size={15} /> Sources</button>
       </div>
     </section>;
   }
@@ -3043,7 +3024,7 @@ function App({ initial }: { initial?: ServerSnapshot }) {
             {showTaskDetails ? <div className="editor-grid editor-grid--task-details" id="task-more-options">
               <label className="field"><span>{modalGoogleOwned || modalPending || modalCreating ? "Area · from list" : modalRowOwned ? "Area · from source" : "Area"}</span><select disabled={modalRowOwned || modalCreating} value={taskDraft.area} onChange={(event) => { const value = event.target.value; if (isOneOf(value, areas)) setTaskDraft((current) => ({ ...current, area: value })); }}><option value="University">University</option><option value="Work">Work</option><option value="Personal">Personal</option><option value="Health">Health</option><option value="Admin">Admin</option></select></label>
               <label className="field"><span>Priority</span><select value={taskDraft.priority} onChange={(event) => { const value = event.target.value; if (isOneOf(value, priorities)) setTaskDraft((current) => ({ ...current, priority: value })); }}><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-              <label className="field"><span>Duration</span><select value={taskDraft.duration} onChange={(event) => setTaskDraft((current) => ({ ...current, duration: event.target.value }))}><option value="5 min">5 min</option><option value="10 min">10 min</option><option value="20 min">20 min</option><option value="30 min">30 min</option><option value="40 min">40 min</option><option value="45 min">45 min</option><option value="60 min">60 min</option></select></label>
+              <label className="field"><span>Duration</span><select value={taskDraft.duration} onChange={(event) => setTaskDraft((current) => ({ ...current, duration: event.target.value }))}>{Array.from(new Set(["5 min", "10 min", "20 min", "30 min", "40 min", "45 min", "60 min", modalTask?.duration ?? taskDraft.duration])).map(duration => <option key={duration}>{duration}</option>)}</select></label>
               <label className="field"><span>Task state</span><select value={taskDraft.state} onChange={(event) => { const value = event.target.value; if (isOneOf(value, activeTaskStates)) setTaskDraft((current) => ({ ...current, state: value })); }}><option value="up-next">Up next</option><option value="scheduled">Scheduled</option><option value="waiting">Waiting</option></select></label>
               <label className="field"><span>Planned day</span><input type="date" value={taskDraft.scheduledDate} onChange={(event) => { setTaskPlannedInstant(null); setTaskDraft((current) => ({ ...current, scheduledDate: event.target.value })); }} /></label>
               <label className="field"><span>Planned time{taskPlannedInstant ? " · exact source" : ""}</span><input type="time" value={taskDraft.scheduledTime} onChange={(event) => { setTaskPlannedInstant(null); setTaskDraft((current) => ({ ...current, scheduledTime: event.target.value })); }} /></label>

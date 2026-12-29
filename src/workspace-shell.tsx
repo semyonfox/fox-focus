@@ -1,16 +1,8 @@
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function PaneHeader({ eyebrow, title, action }: { eyebrow: string; title: string; action?: ReactNode }) {
-  return (
-    <header className="pane-header">
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2>{title}</h2>
-      </div>
-      {action}
-    </header>
-  );
+export function PaneHeader({ title, action }: { title: ReactNode; action: ReactNode }) {
+  return <header className="pane-header"><h2>{title}</h2>{action}</header>;
 }
 
 export function WorkspaceUnavailable() {

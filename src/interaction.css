@@ -183,9 +183,10 @@ button[aria-busy="true"] {
   }
 
   .workspace-nav-item {
-    min-height: 44px;
-    padding-inline: 5px;
-    font-size: 13px;
+    min-width: 0;
+    min-height: 50px;
+    padding-inline: 0;
+    font-size: var(--text-caption);
   }
 
   .capture-button {
@@ -195,9 +196,8 @@ button[aria-busy="true"] {
   }
 
   .notification-action {
-    width: auto;
-    gap: 3px;
-    padding-inline: 11px 8px;
+    width: 44px;
+    padding: 0;
   }
 
   .workspace-heading {
@@ -329,13 +329,18 @@ button[aria-busy="true"] {
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 410px) {
+  .brand-lockup {
+    gap: 6px;
+  }
+
   .brand-lockup strong {
-    white-space: nowrap;
+    font-size: 16px;
   }
 
   .capture-button {
     width: 44px;
+    margin-left: 0;
   }
 
   .capture-button span {
@@ -347,9 +352,6 @@ button[aria-busy="true"] {
     white-space: nowrap;
   }
 
-  .workspace-nav-item > svg {
-    display: none;
-  }
 }
 
 .sr-only {
