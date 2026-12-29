@@ -162,6 +162,42 @@ html {
   }
 }
 
+.sheet-handle {
+  display: none;
+}
+
+@media (max-width: 620px) {
+  .sheet-handle {
+    position: sticky;
+    z-index: 1;
+    top: -20px;
+    display: grid;
+    place-items: center;
+    justify-self: stretch;
+    height: 44px;
+    margin: -20px -20px 0;
+    background: var(--panel-solid);
+    touch-action: none;
+  }
+
+  .sheet-handle::before {
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--muted);
+    content: "";
+    opacity: 0.6;
+  }
+
+  .editor-heading {
+    touch-action: none;
+  }
+
+  .command-palette .sheet-handle {
+    display: none;
+  }
+}
+
 @media (min-width: 769px) {
   .control-room {
     padding-left: max(24px, env(safe-area-inset-left));
