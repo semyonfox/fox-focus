@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TaskRow } from '../src/row-model.ts';
 import { prepareArrayCached, prepareCached, rollbackOpenTransaction } from './db-perf.ts';
+import { createTaskRows } from './row-tasks.ts';
 import { actionFromSql } from './row-action-records.ts';
-import { insertChange, insertPlan, insertTask, planSnapshot, taskRowFromSql, taskSnapshot } from './row-store.ts';
+import { insertChange, insertPlan, insertTask, planSnapshot, taskSnapshot } from './row-store.ts';
 import {
   asTaskCreateAction, createProvider, createTaskBindingRows, hasTaskCreateMarker, taskCreateReadback,
   type TaskCreateRemoteSnapshot,
@@ -107,45 +108,40 @@ function text(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function taskFromSql(row: Record<string, unknown>): StoredTodoistTask | null {
-  const priority = row.priority;
+function taskFromSql(row: unknown[]): StoredTodoistTask | null {
+  const [rowId, accountId, id, projectId, projectName, sectionId, sectionName, parentId, content, description,
+    priority, labelsJson, dueOn, dueAt, dueTime, dueString, recurring, childOrder, addedAt, updatedAt, completedAt, importedAt] = row;
   let labels: unknown;
-  try { labels = JSON.parse(String(row.labels_json)); } catch { return null; }
+  try { labels = JSON.parse(String(labelsJson)); } catch { return null; }
   if (
-    typeof row.id !== 'number' || typeof row.account_id !== 'string' || typeof row.task_id !== 'string' ||
-    typeof row.project_id !== 'string' || typeof row.project_name !== 'string' || typeof row.content !== 'string' ||
-    typeof row.description !== 'string' || typeof row.imported_at !== 'string' || typeof row.child_order !== 'number' ||
+    typeof rowId !== 'number' || typeof accountId !== 'string' || typeof id !== 'string' ||
+    typeof projectId !== 'string' || typeof projectName !== 'string' || typeof content !== 'string' ||
+    typeof description !== 'string' || typeof importedAt !== 'string' || typeof childOrder !== 'number' ||
     (priority !== 1 && priority !== 2 && priority !== 3 && priority !== 4) ||
     !Array.isArray(labels) || !labels.every(label => typeof label === 'string')
   ) return null;
   return {
-    rowId: row.id,
-    accountId: row.account_id,
-    id: row.task_id,
-    projectId: row.project_id,
-    projectName: row.project_name,
-    sectionId: text(row.section_id),
-    sectionName: text(row.section_name),
-    parentId: text(row.parent_id),
-    content: row.content,
-    description: row.description,
-    priority,
-    labels,
-    dueOn: text(row.due_on),
-    dueAt: text(row.due_at),
-    dueTime: text(row.due_time),
-    dueString: text(row.due_string),
-    recurring: row.recurring === 1,
-    childOrder: row.child_order,
-    addedAt: text(row.added_at),
-    updatedAt: text(row.updated_at),
-    completedAt: text(row.completed_at),
-    importedAt: row.imported_at,
+    rowId, accountId, id, projectId, projectName,
+    sectionId: text(sectionId),
+    sectionName: text(sectionName),
+    parentId: text(parentId),
+    content, description, priority, labels,
+    dueOn: text(dueOn),
+    dueAt: text(dueAt),
+    dueTime: text(dueTime),
+    dueString: text(dueString),
+    recurring: recurring === 1,
+    childOrder,
+    addedAt: text(addedAt),
+    updatedAt: text(updatedAt),
+    completedAt: text(completedAt),
+    importedAt,
   };
 }
 
 export function createTodoistStore(db: DatabaseSync) {
   ensureSchema(db);
+  const { listTodoistRowsForSnapshot } = createTaskRows(db);
   const { bindCreatedTask, transitionTaskCreateAction } = createTaskBindingRows(db);
 
   function ensureSyncRow(now: string): void {
@@ -252,8 +248,7 @@ export function createTodoistStore(db: DatabaseSync) {
     });
   }
 
-  // a task in neither the active nor the recent completed snapshot was deleted, moved to another
-  // account or finished long ago. Its row and local plan stay, marked unavailable
+  // tasks absent from both snapshots keep their row and plan even when the account changes
   function retireAbsentRows(accountId: string, seen: ReadonlySet<string>, fetchedAt: string, allTodoistRows: readonly TaskRow[]): void {
     const updateStmt = prepareCached(db, 'UPDATE tasks SET version=?, unavailable_at=?, updated_at=? WHERE id=?');
     for (const task of allTodoistRows) {
@@ -286,15 +281,12 @@ export function createTodoistStore(db: DatabaseSync) {
       ensureSyncRow(fetchedAt);
       prepareCached(db, 'DELETE FROM todoist_tasks WHERE account_id<>?').run(snapshot.accountId);
       bindWaitingCreates(snapshot.accountId, entries, fetchedAt);
-      const existingRaw = prepareCached(db, "SELECT * FROM tasks WHERE binding_kind='todoist'").all() as Record<string, unknown>[];
-      const allTodoistRows: TaskRow[] = [];
+      // keep active rows from every account for retirement and reload unavailable tasks that reappear
+      const allTodoistRows = listTodoistRowsForSnapshot(snapshot.accountId, seen);
       const existingByExternalId = new Map<string, TaskRow>();
-      for (const raw of existingRaw) {
-        const parsed = taskRowFromSql(raw);
-        if (!parsed || parsed.binding.kind !== 'todoist') continue;
-        allTodoistRows.push(parsed);
-        if (parsed.binding.ref.accountId === snapshot.accountId) {
-          existingByExternalId.set(parsed.binding.ref.externalId, parsed);
+      for (const row of allTodoistRows) {
+        if (row.binding.kind === 'todoist' && row.binding.ref.accountId === snapshot.accountId) {
+          existingByExternalId.set(row.binding.ref.externalId, row);
         }
       }
       const upsert = prepareCached(db, `INSERT INTO todoist_tasks (
@@ -341,7 +333,10 @@ export function createTodoistStore(db: DatabaseSync) {
     const accountRow = prepareArrayCached(db, 'SELECT account_id FROM todoist_sync WHERE id=1').get() as unknown[] | undefined;
     const accountId = text(accountRow?.[0]);
     if (!accountId) return [];
-    const rows = prepareCached(db, 'SELECT * FROM todoist_tasks WHERE account_id=? ORDER BY project_name, child_order, id').all(accountId) as Record<string, unknown>[];
+    const rows = prepareArrayCached(db, `SELECT id, account_id, task_id, project_id, project_name, section_id,
+      section_name, parent_id, content, description, priority, labels_json, due_on, due_at, due_time, due_string,
+      recurring, child_order, added_at, updated_at, completed_at, imported_at
+      FROM todoist_tasks WHERE account_id=? ORDER BY project_name, child_order, id`).all(accountId);
     const out: StoredTodoistTask[] = [];
     for (let i = 0; i < rows.length; i += 1) {
       const task = taskFromSql(rows[i]!);
