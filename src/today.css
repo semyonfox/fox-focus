@@ -390,3 +390,68 @@
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
+
+:root:has(.today-heading) {
+  --page: light-dark(#fbfcfa, #101617);
+}
+
+.workspace-page:has(> .today-heading) {
+  --text-caption: 0.8125rem;
+  --text-body: 0.9375rem;
+  --panel-solid: light-dark(#ffffff, #151d1e);
+  --panel-muted: light-dark(#eff3f0, #1b2425);
+  --line: light-dark(rgb(28 54 51 / 12%), rgb(204 236 228 / 12%));
+  --line-soft: light-dark(rgb(28 54 51 / 8%), rgb(204 236 228 / 8%));
+  --text: light-dark(#1c302f, #eef2ef);
+  --text-strong: light-dark(#172625, #f8faf8);
+  --muted: light-dark(#526460, #afc0bb);
+  --muted-light: var(--muted);
+  --stone-soft: light-dark(#e2ece7, #253335);
+  --stone-text: var(--muted);
+  --accent: light-dark(#26695c, #99d5c6);
+  --accent-soft: light-dark(#e1eee8, #28403a);
+  font-variant-numeric: tabular-nums;
+}
+
+.today-heading {
+  position: relative;
+}
+
+.today-heading::after {
+  content: "";
+  position: absolute;
+  right: 28px;
+  bottom: -2px;
+  width: 98px;
+  aspect-ratio: 149 / 128;
+  background: url("./today-fox.svg") no-repeat center / contain;
+  pointer-events: none;
+}
+
+.today-heading ~ * .eyebrow,
+.today-heading .eyebrow {
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.today-task-list .source-chip {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.today-task-list .task-sync-chip {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+@media (max-width: 620px) {
+  .today-heading::after {
+    top: 22px;
+    right: 6px;
+    bottom: auto;
+    width: 64px;
+  }
+}

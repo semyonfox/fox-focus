@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-41 -108 149 128" width="149" height="128">
+  <style>
+    svg { --fur:#e47029; --rust:#ad4521; --cream:#fff2d6; --ink:#2b292a }
+    @media(prefers-color-scheme:dark) {
+      svg { --fur:#ed8543; --rust:#b4542b; --cream:#ffebcf; --ink:#0d1213 }
+    }
+  </style>
+  <path fill="var(--ink)" d="M-12-50l-3 48-9 3v4h20l6-48Z"/>
+  <path fill="var(--rust)" d="M-11-51Q-25-72-23-95l15 13 13 9q5 14 12 20L30-29 34-3 9 2l-15-5z"/>
+  <path fill="var(--fur)" d="M-18-60L-39-72l18-6q1-8 12-13l9-21 8 21Q19-82 21-70q1 11 12 21l-7-1q17 12 18 32Q45 0 22 1H-7l-4-13-5-29z"/>
+  <path fill="var(--rust)" d="M4-49q7 8 10 13-3-1-6-4l4 15Q33-34 40-14 36 3 20 1H-6z"/>
+  <path fill="var(--cream)" d="M-39-72l19 2 15-1 10-6-5 12 1 9 6 9-7-2 2 8-6-2-5 21-7-13-5-18 1-8z"/>
+  <path fill="var(--ink)" d="M-40-72l7-1-2 6zM-22-80l8 2-3 2-4-1zM-4-91L0-107l5 18Z"/>
+  <path fill="var(--ink)" d="M-8-27L0-32 1 0l-6 2-2 3h-10q0-4 7-6z"/>
+  <path fill="var(--fur)" d="M29-13Q47-24 69-17q20 6 37-7Q97 7 71 10q-24 4-42-9-9-6 0-14z"/>
+  <path fill="var(--rust)" d="M24-7Q46 8 67 4l16-3Q68 18 37 8 23 3 24-7z"/>
+  <path fill="var(--cream)" d="M70-17q18 5 36-7Q97 6 71 10l5-7-9-2 8-5-6-4 7-1z"/>
+</svg>

@@ -329,6 +329,12 @@ button[aria-busy="true"] {
   }
 }
 
+@media (max-width: 480px) {
+  .workspace-nav-item > svg {
+    display: none;
+  }
+}
+
 @media (max-width: 360px) {
   .brand-lockup strong {
     white-space: nowrap;
@@ -347,8 +353,14 @@ button[aria-busy="true"] {
     white-space: nowrap;
   }
 
-  .workspace-nav-item > svg {
-    display: none;
+  .workspace-nav-item {
+    padding-inline: 2px;
+  }
+}
+
+@media (max-width: 340px) {
+  .workspace-nav-item {
+    font-size: 12px;
   }
 }
 
